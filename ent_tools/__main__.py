@@ -16,6 +16,17 @@ import runpy
 import sys
 from pathlib import Path
 
+# Windows 控制台（CI 跑的是 windows-latest）默认按 cp1252 / gbk 编码 stdout，
+# 而这个包每个脚本都往屏幕打中文：`python -m ent_tools build` 在 CI 上第一步就
+# UnicodeEncodeError，连带「构建产物与提交一致」那条断言根本没机会执行
+# （2026-11-19 起 main 的 ci 一直是红的）。这里统一改成 UTF-8，errors=replace
+# 兜底，个别怪符号也不会再炸。没有 reconfigure 的流（被重定向成非 TextIOWrapper）
+# 直接跳过，不做兜底吞异常。
+for _stream in (sys.stdout, sys.stderr):
+    _reconfigure = getattr(_stream, "reconfigure", None)
+    if _reconfigure is not None:
+        _reconfigure(encoding="utf-8", errors="replace")
+
 HERE = Path(__file__).resolve().parent
 
 COMMANDS = {
