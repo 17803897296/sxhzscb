@@ -1,8 +1,12 @@
 
 <script>
-/* ── 离线垫片：/api/fair/* 本地计算 ─────────────────────────────── */
+/* ── 浏览器垫片：questionnaire / profile 两个端点在无服务时本地模拟 ──
+   2026-11-29 起离线运行（双击 file://）已停用：本垫片只负责「问卷能填、
+   画像能暂存 localStorage」，打分/判定/匹配一律走服务端，file:// 下页面
+   顶部会挂拦截条提示改用同源地址。 */
 const QUESTIONNAIRE = __QUESTIONNAIRE__;
-/* v6：同源服务模式（http/https）启用真实写库与在线模型；file:// 双击仍完全离线 */
+/* v6：同源服务模式（http/https）启用真实写库与在线模型。
+   2026-11-29 起 file:// 双击已停用，页面顶部拦截条会提示改用同源地址。 */
 const FAIR_ONLINE = /^https?:$/.test(location.protocol);
 const TRI_KEYS = ["city","home","company_type","industry","scale","industry_status","growth"];
 const TRI_DEFAULT = { city: 18, home: 14, company_type: 16, industry: 14, scale: 14, industry_status: 12, growth: 12 };
@@ -27,7 +31,7 @@ const DEMO_RESUME = {
     { text: "校级科研项目：用 Python 处理十万级订单数据，产出需求预测模型" }
   ],
   certificates: ["英语六级"],
-  warnings: ["离线演示用的固定简历，不是你上传的文件"],
+  warnings: ["示例简历（非真实上传文件）"],
   llm: {}
 };
 
@@ -43,6 +47,15 @@ function _fairId() {
   return "FAIR-" + out;
 }
 
+/* 结果卡标题：原来把整串方向拼进来，交代经历时能长到两行，把版式压垮。
+   现在只取「专业 · 第一段经历 · 阶段」三个短要素。 */
+function headlineOf(a, fair) {
+  var first = (a.internships && a.internships[0] && a.internships[0].post)
+           || (a.competitions && a.competitions[0] && a.competitions[0].name) || "";
+  return [a.major || (a.identity && a.identity.major) || "", first, fair.stage_detail]
+    .filter(Boolean).join(" · ") || "未填完整";
+}
+
 function _buildDocument(body) {
   const a = body.answers || {};
   const fair = a.fair || {};
@@ -51,7 +64,7 @@ function _buildDocument(body) {
   const dims = QUESTIONNAIRE.value_dimensions || [];
   const sum = dims.reduce((n, [k]) => n + (Number(values[k]) || 0), 0);
   /* 采集端 -> 匹配端：学生填的五项分数直接归一成排序权重，不再硬编码。
-     离线未填（全 0）时用默认五项 100；同源服务写库后由 fair_ingest 重建 payload。 */
+     未填（全 0）时用默认五项 100；同源服务写库后由 fair_ingest 重建 payload。 */
   const tri_weights = {};
   const triRaw = {};
   TRI_KEYS.forEach(k => { triRaw[k] = Math.max(0, Number(values[k]) || 0); });
@@ -73,14 +86,21 @@ function _buildDocument(body) {
 
   const traits = [];
   if (a.intended_jobs && a.intended_jobs.length) traits.push("意向岗位：" + a.intended_jobs.join("、"));
-  if (a.direction_interest) traits.push("实习：" + a.direction_interest);
+  /* 经历只报数量：整串经历在下面「方向」那一行已经有了，标题区再复述一遍
+     会把首屏撑到三行。老画像没有结构化数组时退回原句。 */
+  const _expN = [["实习", (a.internships || []).length], ["竞赛", (a.competitions || []).length],
+                 ["论文", (a.papers || []).length]].filter(x => x[1] > 0)
+                   .map(x => x[0] + " " + x[1]).join("、");
+  if (_expN) traits.push("经历：" + _expN);
+  else if (a.direction_interest) traits.push("经历：" + a.direction_interest);
   if (a.region) traits.push("期望城市：" + a.region);
-  if (fair.stage_detail) traits.push("批次：" + fair.stage_detail);
-  else traits.push("批次：" + COHORT_DETAIL + "（研三 / 大四，按校招）");
+  /* 「秋招校招」两个词并排读着重复，显示层只留「秋招」；数据里仍是原值。 */
+  const _stage = String(fair.stage_detail || COHORT_DETAIL).replace(/校招$/, "") || "秋招";
+  traits.push("批次：" + _stage);
   if (sum > 0) {
     const top = dims.map(([k, l]) => [l, Number(values[k]) || 0])
                     .filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
-    traits.push("偏好权重（排序用）：" + top.map(x => x[0] + x[1]).join("、"));
+    traits.push("偏好权重：" + top.map(x => String(x[0]).replace(/（.*?）/g, "") + x[1]).join("、"));
   } else {
     traits.push("未填偏好权重，按默认五项 100 处理");
   }
@@ -128,6 +148,11 @@ function _buildDocument(body) {
       intended_jobs: a.intended_jobs || [],
       tri_weights,
       direction_interest: a.direction_interest || "",
+      /* 结构化经历原样带进画像：direction_interest 只是拼成一行的摘要，
+         「赛事等级」「作品内容」这些判别力最强的字段只有明细里有，不能在这一层丢掉。 */
+      internships: a.internships || [],
+      competitions: a.competitions || [],
+      papers: a.papers || [],
       region: a.region || "", timeline: a.timeline || "",
       major_fit: a.major_fit || "不限专业，都看看",
       values, skills: r.skills || [],
@@ -149,19 +174,19 @@ function _buildDocument(body) {
     },
     quality: {
       score,
-      level: score >= 85 ? "可直接进入匹配" : score >= 60 ? "建议补充几项" : "信息偏少",
+      level: score >= 85 ? "可直接进入匹配" : score >= 60 ? "建议补充信息" : "信息偏少",
       missing,
       warnings: [FAIR_ONLINE
-        ? "同源服务模式：画像会写入 careersafari.db，匹配端报告按最新画像重建"
-        : "离线模式：画像存在浏览器本地，点下载 JSON 后运行 fair_ingest.py 即可入库"]
+        ? "画像已存到本机；匹配端报告会按这份画像重算"
+        : "未连接服务：画像存在浏览器本地，点下载 JSON 后运行 fair_ingest.py 即可入库"]
     },
     summary: {
-      headline: [a.region, a.direction_interest, fair.stage_detail].filter(Boolean).join(" · ") || "未填完整",
+      headline: headlineOf(a, fair),
       traits
     },
     notes: [FAIR_ONLINE
       ? "同源服务模式：/api/fair/* 由 fair_server.py 提供，画像真实落库"
-      : "离线演示版：/api/fair/* 由本地垫片模拟，与服务端字段一致"],
+      : "未连接服务：画像只存浏览器 localStorage，不落库、不出匹配结果"],
     downstream: { match_ready: score >= 60 }
   };
 }
@@ -171,11 +196,11 @@ window.fetch = function (url, opts) {
   const u = String(url);
   if (u.indexOf("/api/fair/questionnaire") >= 0) return _resp(QUESTIONNAIRE);
   if (u.indexOf("/api/fair/resume") >= 0) {
-    /* v11：在线模式透传给 fair_server 的真实简历解析；离线双击明确告知不支持。
+    /* v11：在线模式透传给 fair_server 的真实简历解析；未连接服务时明确告知不支持。
        不再把任何上传都替换成 DEMO_RESUME 那份「管科 + 供应链实习」固定示例。 */
     if (FAIR_ONLINE) return _realFetch.call(window, url, opts);
     return _resp({ ok: false,
-      error: '离线双击模式无法解析简历；请用 统一入口首页（/） 打开本页，或选「没有简历，直接聊」' });
+      error: '未连接服务，无法解析简历；请通过 http://127.0.0.1:8102/fair.html 打开本页，或选「没有简历，直接聊」' });
   }
   if (u.indexOf("/api/fair/profile") >= 0) {
     let body = {};
@@ -186,9 +211,10 @@ window.fetch = function (url, opts) {
     };
     keepLocal();
     setTimeout(() => {
-      /* v12 分端（2026-11-17 用户拍板）：在线模式下名单导入在企业端、
-         匹配排行在匹配端（/match.html），学生端只管画像——聊完给跳转卡片。
-         离线双击模式没有匹配端页，保留原完整块（名单+匹配内联完成）。 */
+      /* v12 分端（2026-11-17）：在线模式下名单导入在企业端、匹配排行在匹配端
+         （/match.html），学生端只管画像——聊完给跳转卡片。
+         2026-11-29 离线运行停用后，下面的 !FAIR_ONLINE 分支只剩「服务不可达」时
+         的降级用途：它挂出的匹配块点下去会失败，页面顶部拦截条已提示改用同源地址。 */
       if (!FAIR_ONLINE) {
         if (window.__mountMatch) window.__mountMatch(doc);
         return;

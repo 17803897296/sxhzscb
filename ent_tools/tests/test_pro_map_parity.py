@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
-"""专业族 × 行业码：表本身（ind_code.fit）+ 前后端表一致性（MI_PRO_MAP ↔ PRO_MAP）。
+"""专业族 × 行业码：表本身（ind_code.fit）+ 表自洽。
 
-为什么单独立一条：这张表 2026-11-17 起是匹配端的第一判据，改一个格就等于
-改一整类学生的匹配结果。表里最怕两种错：
-  ① 前端 MI_PRO_MAP 与后端 PRO_MAP 漂移 —— 同一家企业两个结论（词表时代
-     已经翻过一次车，见 test_biz_table_parity）；
-  ② 表写漏了码 —— 20 个码只要有一个不在任何族里，那一类企业就永远被判
-     「不是这个方向」，而且不报错、静默错。
+这张表是匹配端第一判据，改一个格就等于改一整类学生的匹配结果。
+原有一条前后端 parity 测试（页面 MI_PRO_MAP ↔ 后端 PRO_MAP），补的是两份
+手写副本漂移的真实翻车。2026-11-29 去掉离线运行后页面本地引擎整块删除，
+MI_PRO_MAP 只留在 Python 一份 —— 漂移风险归零，parity 测试完成历史使命，
+删除。剩下的自洽测试（20 个码全覆盖、每族有 core、值合法）保留。
 """
 import json
 import os
@@ -17,28 +16,10 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import biz_recheck as B  # noqa: E402
-import fair_report_js as J  # noqa: E402
 import ind_code as I  # noqa: E402
 
 
-def js_pro_map():
-    s = J.REPORT_JS
-    a = s.index("const MI_PRO_MAP = ")
-    b = s.index("};", a) + 2
-    blob = s[a:b].split("=", 1)[1].strip().rstrip(";")
-    # JS 字面量是 {fam:{code:'core'}}：键不带引号，值单引号 → 补成 JSON 再解析
-    blob = re.sub(r"([{,])\s*([A-Za-z_][A-Za-z0-9_]*)\s*:", r'\1"\2":', blob)
-    return json.loads(blob.replace("'", '"'))
-
-
 class TestProMapParity(unittest.TestCase):
-    def test_js_table_matches_python(self):
-        js, py = js_pro_map(), I.PRO_MAP
-        self.assertEqual(sorted(js), sorted(py), "族名不一致")
-        for fam in py:
-            with self.subTest(family=fam):
-                self.assertEqual(js[fam], py[fam], "族 %s 的码表不一致" % fam)
-
     def test_every_code_covered(self):
         """20 个码必须至少被一个族收录，否则那类企业永远判「不是这方向」。"""
         codes = {c[0] for c in I.CODES}

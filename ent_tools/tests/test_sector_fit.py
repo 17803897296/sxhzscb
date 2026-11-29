@@ -129,7 +129,9 @@ class TestPreference(unittest.TestCase):
 
 
 def _row(name, score=70.0, state="hit", sector_rank=None, band=None):
-    r = {"name": name, "score": score, "state": state, "booth": "001",
+    r = {"name": name, "score": score, "state": state,
+         "decision": {"state": state},   # v3：排序键只读 decision.state
+         "booth": "001",
          "matched_jobs": ["生物研发工程师"], "biz_recheck": None,
          "feedback": None, "fit": "ask", "biz_fit": None,
          "ask_jobs": [], "infer_matches_backend": []}

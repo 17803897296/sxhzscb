@@ -14,7 +14,7 @@
        一个蓝 accent，不用深色终端风。
        ============================================================ */
     :root {
-      --bg: #f7f8f6;
+      --bg: #f7faff;
       --surface: #ffffff;
       --surface-2: #fbfcfe;
       --ink: #16181d;
@@ -29,14 +29,13 @@
       --ok: #1f7a4d;
       --ok-soft: #e8f3ec;
       --radius: 16px;
-      --shadow: 0 1px 2px rgba(16, 24, 40, .04),
-                0 14px 34px -14px rgba(30, 50, 110, .16);
+      --shadow: 0 18px 48px -30px rgba(47, 91, 211, .22);
     }
     * { box-sizing: border-box; }
     html { -webkit-text-size-adjust: 100%; }
     body {
       margin: 0;
-      background: var(--bg);
+      background: radial-gradient(circle at 50% 0, #ffffff 0, #f7faff 54%, #f3f7ff 100%);
       color: var(--ink);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
                    "Microsoft YaHei", sans-serif;
@@ -52,45 +51,20 @@
     }
 
     /* ── 顶栏 ─────────────────────────────────────────────── */
-    .topbar {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 30px;
-    }
-    .brand-mark {
-      display: grid;
-      place-items: center;
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      background: linear-gradient(145deg, #4268ee, #2f5bd3);
-      color: #fff;
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: .02em;
-      box-shadow: 0 4px 10px -4px rgba(47, 91, 211, .55);
-      flex: none;
-    }
-    .brand-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-    .brand-txt strong { font-size: 14.5px; font-weight: 650; letter-spacing: .01em; }
-    .brand-txt span { font-size: 12px; color: var(--muted); }
-    .topbar .back {
-      margin-left: auto;
-      color: var(--muted);
-      text-decoration: none;
-      font-size: 12.5px;
-      padding: 6px 10px;
-      border-radius: 8px;
-      border: 1px solid transparent;
-      transition: .16s ease;
-      flex: none;
-    }
-    .topbar .back:hover {
-      color: var(--accent);
-      border-color: var(--line-2);
-      background: var(--surface);
-    }
+    .topbar { position: sticky; top: 0; z-index: 50; background: rgba(247,250,255,.86);
+      backdrop-filter: saturate(180%) blur(12px); border-bottom: 1px solid var(--line); }
+    .topbar-in { max-width: 1120px; margin: 0 auto; padding: 12px 24px;
+      display: flex; align-items: center; gap: 20px; }
+    .brand { display: flex; align-items: center; gap: 9px; font-weight: 700;
+      font-size: 15px; letter-spacing: -.02em; }
+    .brand .mark { width: 22px; height: 22px; border-radius: 6px; background: var(--accent);
+      display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 800; }
+    .fair-tag { margin-left: 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+      color: var(--accent-ink); background: var(--accent-soft); border: 1px solid #c3cff5;
+      border-radius: 20px; padding: 2px 8px; }
+    .toplink { margin-left: auto; margin-right: 14px; font-size: 12.5px;
+      color: var(--muted); text-decoration: none; }
+    .toplink:hover { color: var(--accent); }
 
     /* ── 标题区 ───────────────────────────────────────────── */
     .hero { margin-bottom: 22px; }
@@ -162,6 +136,9 @@
       padding: 24px 26px 22px;
       box-shadow: var(--shadow);
     }
+    /* 卡里的 h3 也是「导入参会企业名单」，与页头 h1 一字不差地重复，
+       企业端这一页收掉它，留着蓝竖条反而像多了一个标题。 */
+    #matchbox .mb-card > h3 { display: none; }
     #matchbox h3 {
       margin: 0 0 16px;
       font-size: 16.5px;
@@ -189,62 +166,52 @@
       padding-left: 13px;
     }
 
-    /* 上传 / 网址一行 */
-    #matchbox .mb-inputs { display: flex; gap: 10px; align-items: stretch; margin-bottom: 12px; }
+    /* 企业端把网址、粘贴、上传收成一个聊天式输入框。原始控件保留供逻辑使用。 */
+    #matchbox .mb-inputs { display: none; }
+    #matchbox .roster-composer {
+      border: 1px solid #d9e2f2;
+      border-radius: 23px;
+      background: #fff;
+      box-shadow: 0 8px 28px -20px rgba(47, 91, 211, .24);
+      transition: border-color .16s ease, box-shadow .16s ease;
+      overflow: hidden;
+    }
+    #matchbox .roster-composer:focus-within {
+      border-color: #8fa8e4;
+      box-shadow: 0 0 0 4px rgba(47, 91, 211, .09), 0 12px 32px -22px rgba(47, 91, 211, .28);
+    }
+    #matchbox .composer-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 12px 12px;
+    }
+    #matchbox .composer-hint { color: var(--faint); font-size: 12px; }
     #matchbox .mb-plus {
       flex: none;
-      width: auto;
-      min-width: 132px;
-      height: 46px;
+      width: 38px;
+      height: 38px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      padding: 0 16px;
-      border-radius: 11px;
-      border: 1px dashed #c3cbd8;
-      background: var(--surface-2);
-      color: var(--accent);
-      font-size: 0;                 /* 藏掉原始「+」，用伪元素重排大小 */
-      font-weight: 600;
+      border-radius: 50%;
+      border: 1px solid #e1e7f3;
+      background: #f3f6fc;
+      color: #364153;
+      font-size: 28px;
+      font-weight: 300;
       line-height: 1;
       cursor: pointer;
       user-select: none;
       transition: .16s ease;
     }
-    #matchbox .mb-plus::before {
-      content: "+";
-      font-size: 17px;
-      font-weight: 400;
-      line-height: 1;
-      margin-top: -1px;
-    }
-    #matchbox .mb-plus::after { content: "上传名单文件"; font-size: 13px; font-weight: 600; }
     #matchbox .mb-plus:hover {
-      background: var(--accent-soft);
-      border-color: #9db2e0;
-      border-style: solid;
+      background: #e8effd;
+      border-color: #bcccf0;
+      color: var(--accent);
     }
-    #matchbox #murl {
-      flex: 1;
-      height: 46px;
-      min-width: 0;
-      border: 1px solid var(--line-2);
-      border-radius: 11px;
-      padding: 0 14px;
-      background: var(--surface-2);
-      font-size: 13px;
-      color: var(--ink);
-      transition: .16s ease;
-    }
-    #matchbox #murl::placeholder { color: var(--faint); }
-    #matchbox #murl:focus,
-    #matchbox #mnames:focus {
-      outline: none;
-      border-color: #8fa8e4;
-      background: #fff;
-      box-shadow: 0 0 0 3px rgba(47, 91, 211, .10);
-    }
+    #matchbox .mb-plus:focus-visible { outline: 3px solid #a9bff1; outline-offset: 2px; }
+    #matchbox #murl { display: none; }
 
     /* 已选文件的小 chip */
     #matchbox .chip {
@@ -262,29 +229,29 @@
     #matchbox .chip i { font-style: normal; cursor: pointer; opacity: .6; }
     #matchbox .chip i:hover { opacity: 1; }
 
-    /* 粘贴区：145 家是一屏放不下的，固定高度内部滚动，别把页面撑爆 */
-    #matchbox textarea {
+    /* 文本框随内容增长，大名单仍可在框内滚动。 */
+    #matchbox .roster-composer textarea {
       width: 100%;
-      min-height: 230px;
-      max-height: 320px;
-      border: 1px solid var(--line-2);
-      border-radius: 12px;
-      padding: 14px 16px;
-      background: var(--surface-2);
-      font-size: 13px;
-      line-height: 1.95;
-      color: var(--ink-2);
-      resize: vertical;
-      transition: min-height .2s ease, border-color .16s ease;
+      min-height: 110px;
+      max-height: 260px;
+      border: 0;
+      border-radius: 0;
+      padding: 19px 20px 8px;
+      background: transparent;
+      font-size: 15px;
+      line-height: 1.65;
+      color: var(--ink);
+      resize: none;
+      outline: none;
+      box-shadow: none;
     }
-    /* 还没放名单时收矮一点，别先摆一块大白板 */
-    #matchbox .mb-card.is-empty textarea { min-height: 150px; }
+    #matchbox .roster-composer textarea::placeholder { color: #929aaa; }
 
     /* 按钮组：搜索是主操作 */
     #matchbox .mb-row {
       display: flex;
       gap: 10px;
-      margin-top: 14px;
+      margin-top: 12px;
       flex-wrap: wrap;
       align-items: center;
     }
@@ -307,6 +274,8 @@
     #matchbox #mlookup {
       background: var(--accent);
       color: #fff;
+      border-radius: 999px;
+      margin-left: 0;
       box-shadow: 0 6px 14px -8px rgba(47, 91, 211, .7);
     }
     #matchbox #mlookup:hover { background: var(--accent-ink); }
@@ -337,10 +306,9 @@
     }
     #matchbox #mhint {
       margin-top: 14px;
-      padding: 11px 14px;
-      background: #f8faf9;
-      border: 1px solid var(--line);
-      border-radius: 10px;
+      padding: 0 2px;
+      background: transparent;
+      border: 0;
     }
     #matchbox #mthink:empty { display: none; }
     #matchbox #mstat {
@@ -416,10 +384,11 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      margin: 2px 0 8px;
+      margin: 0 0 0 auto;
       font-size: 12.5px;
       color: var(--muted);
     }
+    .mb-label > span:first-child { display: none; }
 
     /* ── 底部说明 ─────────────────────────────────────────── */
     .foot {
@@ -463,69 +432,49 @@
     }
 
     @media (max-width: 640px) {
+      .topbar-in { padding: 10px 14px; gap: 9px; }
+      .brand { font-size: 14px; white-space: nowrap; }
+      .fair-tag { font-size: 10px; padding: 1px 6px; white-space: nowrap; margin-left: 0; }
+      .toplink { margin-right: 0; font-size: 12px; white-space: nowrap; }
       .app { width: calc(100% - 28px); padding-top: 20px; }
       .hero h1 { font-size: 21px; }
       .flow li { font-size: 12px; }
       #matchbox .mb-card { padding: 20px 18px 18px; }
-      #matchbox .mb-inputs { flex-wrap: wrap; }
-      #matchbox .mb-plus { width: 100%; height: 44px; }
-      #matchbox #murl { height: 44px; }
-      #matchbox textarea { min-height: 180px; }
+      #matchbox .composer-hint { display: none; }
+      #matchbox .roster-composer textarea { min-height: 105px; }
       #matchbox .mb-view { margin-left: 0; }
-      .topbar .back { display: none; }
     }
   </style>
 </head>
 <body>
+<div class="topbar">
+  <div class="topbar-in">
+    <div class="brand"><span class="mark">C</span>CareerSafari<span class="fair-tag">双选会</span></div>
+    <a class="toplink" href="/" title="回到四端工作台（采集 / 企业 / 匹配）">← 四端工作台</a>
+  </div>
+</div>
 <main class="app">
-  <header class="topbar">
-    <div class="brand-mark" aria-hidden="true">企</div>
-    <div class="brand-txt">
-      <strong>企业端 · 参会企业名单</strong>
-      <span>双选会助手 · 名单导入与档案补齐</span>
-    </div>
-    <a class="back" href="/portal.html">← 返回工作台</a>
-  </header>
-
   <section class="hero">
-    <h1>把参会企业名单交上来</h1>
+    <h1>导入参会企业名单</h1>
     <p>上传名单文件、贴一个网址，或直接粘贴，<b>一行一家</b>。</p>
-    <p>搜索会按名单<b>逐家补齐企业档案与岗位</b>，补完的结论直接进匹配端排行。</p>
-    <ul class="flow">
-      <li class="now"><i>1</i>交名单</li>
-      <span class="arrow">→</span>
-      <li><i>2</i>搜索补全</li>
-      <span class="arrow">→</span>
-      <li><i>3</i>匹配端看排行</li>
-    </ul>
+    <p>搜索会按名单<b>逐家补齐企业档案与岗位</b>，没抓到的也保留在名单里；补完的结论直接进匹配端排行。</p>
   </section>
 
   <!-- 名单导入块挂在这里（rosterOnly 模式）。企业岗位信息统一由采集端
        从公开来源获取，这一页不再接受企业自助粘贴岗位。 -->
   <section id="chat"></section>
 
-  <div class="foot">
-    <div class="row"><span class="dot"></span><span><b>名单用途</b>：只用来补齐这家企业的档案与岗位，库内清单不在本页展示。</span></div>
-    <div class="row"><span class="dot"></span><span><b>岗位来源</b>：统一由采集端从公开校招公告获取，不需要企业自己上传。</span></div>
-    <div class="row"><span class="dot"></span><span><b>没抓到的企业</b>：照样保留在名单里，按已有资料参与匹配，不会凭空丢。</span></div>
-    <div class="sign">双选会助手 · 企业端 · 2026-11-17</div>
-  </div>
+ 
 </main>
 
 <script>
-  /* 名单导入块（三端分工）：源码来自 /js/match.js（服务端替换占位符）。
-     rosterOnly 模式只挂「导入参会企业名单」，不渲染开始匹配与结果区 ——
-     匹配排行归匹配端。
-
-     注意：match.js 里自带 <style>，注入时**样式必须一起搬**，否则名单块
-     在企业端是裸的（这正是之前「好丑」的原因：只搬了 script）。 */
   (async () => {
     const chat = document.querySelector("#chat");
     if (location.protocol === "file:") {
       const note = document.createElement("p");
       note.className = "offline-note";
-      note.textContent = "当前是离线双击模式，名单导入需要本地服务："
-        + "双击「启动离线版.bat」后从 http://127.0.0.1:8103/enterprises.html 打开。";
+      note.textContent = "名单导入要用本地服务，双击打开网页不行："
+        + "请从 http://127.0.0.1:8102/enterprises.html 打开本页。";
       chat.appendChild(note);
       return;
     }
@@ -560,21 +509,90 @@
       chat.appendChild(note);
     }
 
-    /* 页面级增强：只读 DOM、不改匹配逻辑 */
+    /* 页面级增强：企业端网址导入在搜索前提取名单。 */
     function decorate() {
       const box = document.getElementById("matchbox");
       const ta = document.getElementById("mnames");
       if (!box) return;
 
-      // 名单行数徽标 + 小标题（match.js 没有给粘贴区标题）
+      const urlInput = document.getElementById("murl");
+      const searchButton = document.getElementById("mlookup");
+      const searchStatus = document.getElementById("mstat");
+      document.getElementById("mhint").textContent =
+        "";
+      const card = box.querySelector(".mb-card") || box;
+      const inputs = box.querySelector(".mb-inputs");
+      const plus = document.getElementById("mfiles").previousElementSibling;
+      const composer = document.createElement("div");
+      composer.className = "roster-composer";
+      const toolbar = document.createElement("div");
+      toolbar.className = "composer-toolbar";
+      card.insertBefore(composer, inputs);
+      composer.appendChild(ta);
+      composer.appendChild(toolbar);
+      toolbar.appendChild(plus);
+      plus.title = "上传名单文件";
+      plus.setAttribute("aria-label", "上传名单文件");
+      plus.tabIndex = 0;
+      plus.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          document.getElementById("mfiles").click();
+        }
+      });
+      toolbar.appendChild(searchButton);
+      ta.placeholder = "请在这里输入您想参加的双选会名单资料，支持文件、网页识别";
+      ta.addEventListener("keydown", event => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          searchButton.click();
+        }
+      });
+      searchButton.addEventListener("click", async event => {
+        const entered = ta.value.trim();
+        const url = urlInput.value.trim() || (/^https?:\/\/\S+$/i.test(entered) ? entered : "");
+        if (!url) return;
+        event.stopImmediatePropagation();
+        let launched = false;
+        searchButton.disabled = true;
+        searchButton.textContent = "正在读取网址…";
+        searchStatus.textContent = "正在从网页提取参会企业名单…";
+        try {
+          const response = await fetch("/api/roster-url", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url })
+          });
+          const result = await response.json();
+          if (!result.ok || !result.names?.length) {
+            searchStatus.textContent = result.error || "没有从网页提取到企业名单";
+            return;
+          }
+          ta.value = result.names.join("\n");
+          ta.dispatchEvent(new Event("input", { bubbles: true }));
+          window.__rosterUrlImport = { text: ta.value.trim(), names: result.names };
+          urlInput.value = "";
+          searchStatus.textContent = "已从网址提取 " + result.names.length + " 家，开始搜索。";
+          searchButton.disabled = false;
+          searchButton.click();
+          launched = true;
+        } catch (error) {
+          searchStatus.textContent = "读取网址失败：" + error.message;
+        } finally {
+          if (!launched) {
+            searchButton.disabled = false;
+            searchButton.textContent = "搜索";
+          }
+        }
+      }, true);
+
+      // 名单数量放在输入框右下角。
       const label = document.createElement("div");
       label.className = "mb-label";
       label.innerHTML = '<span>名单内容（一行一家）</span>'
         + '<span class="mb-count" id="mbCount"><b>0</b> 家</span>';
-      if (ta) ta.parentElement.insertBefore(label, ta);
+      toolbar.insertBefore(label, searchButton);
 
       const count = label.querySelector("#mbCount");
-      const card = box.querySelector(".mb-card") || box;
       const nOf = v => String(v || "").split(/\r?\n/).filter(x => x.trim()).length;
       let last = -1;
       function tick() {
@@ -582,7 +600,7 @@
         const n = nOf(ta.value);
         if (n !== last) {
           last = n;
-          count.querySelector("b").textContent = n;
+          count.querySelector("b").textContent = /^https?:\/\/\S+$/i.test(ta.value.trim()) ? 0 : n;
           card.classList.toggle("is-empty", n === 0);
         }
       }

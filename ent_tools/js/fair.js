@@ -36,6 +36,9 @@ function blankAnswers() {
   return {
     target_stage: '', attained_degree: '', major: '', grade: '',
     direction_interest: '', region: '', timeline: '', dealbreaker: '', intern_goal: '',
+    /* 2026-11-29：经历从「一句话」改成表格式，三类分开存；direction_interest
+       仍拼成一句话，下游 shim / 报告 / 匹配端读的是它，格式不许变。 */
+    internships: [], competitions: [], papers: [],
     skills: [],
     riasec: { R: 0, I: 0, A: 0, S: 0, E: 0, C: 0 },
     mbti: '', mbti_caveat_ack: false,
@@ -135,7 +138,7 @@ function renderQuick(step) {
   } else if (step.kind === 'text' && step.optional) {
     add('跳过', () => answer({ value: '', label: '跳过', skipped: true }), 'chip-skip');
   }
-  $('hint').textContent = step.hint || '点下面的选项，或者直接打字。';
+  $('hint').textContent = step.hint || '';
 }
 
 function enableInput(step) {
@@ -285,21 +288,19 @@ function identityFieldsStep(opts) {
   return {
     id: 'id-fields',
     kind: 'card',
-    ask: o.ask || '先记一下你的专业（必填）；学校和年级可以不填。',
+    ask: o.ask || '先填学校和专业（专业必填）。',
     render() {
       const id = state.answers.identity || {};
       const html = `<div class="chat-card">
-        <div class="cc-title">学校 / 专业 / 年级</div>
-        <div class="cc-sub">专业必填——对口判断、岗位匹配都要按它算；学校和年级可以不填，三项分开填、互不依赖。</div>
         <div class="grid g2" style="margin-top:8px">
-          <div class="f"><label>学校（可不填）</label>
+          <div class="f"><label>学校</label>
             <input data-k="school" type="text" maxlength="60" value="${esc(id.school || '')}" placeholder="比如：南京大学"></div>
-          <div class="f"><label>专业 <span style="color:#b91c1c">*</span>（必填）</label>
+          <div class="f"><label>专业 <span style="color:#b91c1c">*</span></label>
             <input data-k="major" type="text" maxlength="40" value="${esc(id.major || '')}" placeholder="比如：材料科学与工程" required></div>
-          <div class="f"><label>年级（可不填）</label>
+          <div class="f"><label>年级</label>
             <select data-k="grade"><option value="">未填</option>${IDENTITY_GRADES.map(g => `<option ${id.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
         </div>
-        <div class="cc-sub" data-err style="display:none;color:#b91c1c">专业还没填：写专业全名或大致方向都行（比如「材料科学与工程」「会计」）。这一项要用来判断岗位对不对口，不能不填。</div>
+        <div class="cc-sub" data-err style="display:none;color:#b91c1c">请填专业全称或方向，例如「材料科学与工程」「会计」。岗位对口按它判定，不能为空。</div>
         <div class="cc-actions">
           <button type="button" class="btn btn-p" data-act="save">保存并继续</button>
         </div>
@@ -389,14 +390,14 @@ function makeCard(html, wire) {
 async function startCard() {
   const html = `<div class="chat-card">
     <div class="cc-title">先说说，有没有带简历？</div>
-    <div class="cc-sub">带上简历我会直接读出学校、专业、项目经历，只再问你 4 个问题；没有简历也能聊。手机拍的简历照片（jpg / png）也能传，会先转成文字再解析。</div>
+    <div class="cc-sub">有简历就先抽学校、专业和经历，抽不到的再问。手机拍照也能上传。</div>
     <div class="cc-actions">
       <button type="button" class="btn btn-p" data-act="upload">上传简历</button>
       <button type="button" class="btn btn-g" data-act="manual">没有简历，直接聊</button>
     </div>
     <input type="file" id="resume-file" accept=".docx,.pdf,.txt,.md,.markdown,.html,.htm,.jpg,.jpeg,.png,.webp,.bmp" hidden>
     <label class="check slim"><input type="checkbox" id="use-llm">
-      <span>允许把简历文字发送给模型做增强抽取（默认只用本地规则）</span></label>
+      <span>允许把简历文字发给模型增强抽取（默认本地规则）</span></label>
     <div id="upload-msg" class="cc-sub"></div>
   </div>`;
   return makeCard(html, (root, done) => {
@@ -462,7 +463,7 @@ async function resumeSummaryCard() {
   const warn = (r.warnings || []).length ? note('warn', r.warnings.map(esc).join('<br>')) : '';
   const html = `<div class="chat-card">
     <div class="cc-title">从简历里抽到这些</div>
-    <div class="cc-sub">抽不到的留空，不会猜。接着我只会问还缺的项。</div>
+    <div class="cc-sub">抽不到的不猜，只问缺的项。</div>
     ${rows}
     ${skills ? `<div class="sec-t">能力关键词</div><div class="chips">${skills}</div>` : ''}
     ${exps ? `<div class="sec-t">经历</div><ul class="explist">${exps}</ul>` : ''}
@@ -501,7 +502,7 @@ async function flagshipCard() {
     `<button type="button" class="pick" data-i="${i}"><b>${i + 1}.</b> ${esc(x.text)}</button>`).join('');
   const html = `<div class="chat-card">
     <div class="cc-title">哪段经历最想让我们看？</div>
-    <div class="cc-sub">点一段就行，后段匹配会优先看它；不选就按顺序取第一段。</div>
+    <div class="cc-sub">选中一段作为主经历，匹配时优先看它。跳过则取第一段。</div>
     <div class="pick-list" id="pick-list">${items}</div>
     <div class="cc-actions">
       <button type="button" class="btn btn-p" data-act="pick" disabled>就这段</button>
@@ -552,6 +553,12 @@ async function identityEditCard() {
   });
 }
 
+/* 「城市条件（一线 / 新一线 / 省会 / 其他）」→「城市条件」：
+   括号里是给第一次看的人解释 chip 的口径，滑块行与回显都不该再来一遍。 */
+function shortDim(label) {
+  return String(label || '').replace(/（.*?）/g, '').trim();
+}
+
 function equalWeights(dims) {
   const out = {};
   if (!dims.length) return out;
@@ -579,18 +586,19 @@ function preferencesCardStep() {
   return {
     id: 'preferences',
     kind: 'card',
-    ask: '最后一步，必答：让匹配更懂你。',
+    ask: '你最看重什么？勾选后自动分配权重。',
     render() {
       const dims = (Q.value_dimensions || []).map(([key, label]) => ({ key, label }));
       const dimChips = dims.map(d => `<button type="button" class="chip" data-dim="${esc(d.key)}">${esc(d.label)}</button>`).join('');
       const html = `<div class="chat-card" id="pref-card">
-        <div class="cc-title">让匹配更懂你</div>
-        <div class="cc-sub">必答，约 20 秒。至少选 1 项最看重的；只影响排序权重，不是硬门槛。</div>
-        <div class="sec-t">最看重什么（可多选，不限数量）</div>
+        <div class="cc-sub">只影响排序权重；不勾按默认。</div>
         <div class="chips" id="pref-dims">${dimChips}</div>
         <div id="pref-weights" class="pref-weights"></div>
-        <div class="f" style="margin-top:10px"><label>家乡 / 家庭所在城市（可选，用来算“离家近”）</label>
-          <input id="pref-home" type="text" maxlength="20" placeholder="比如：苏州"></div>
+        <div class="f" id="pref-home-wrap" style="display:none;margin-top:10px">
+          <label>家乡 / 家庭所在城市</label>
+          <input id="pref-home" type="text" maxlength="20" placeholder="比如：苏州">
+        </div>
+        <div class="cc-sub" id="pref-tip" style="display:none"></div>
         <div class="cc-actions">
           <button type="button" class="btn btn-p" data-act="save">保存并继续</button>
         </div>
@@ -608,11 +616,10 @@ function preferencesCardStep() {
         const total = Object.values(weights).reduce((a, b) => a + b, 0);
         weightBox.innerHTML = selected.map(k => {
           const d = dims.find(x => x.key === k);
-          return `<div class="pref-row"><span class="pref-label">${esc(d ? d.label : k)}</span>
+          return `<div class="pref-row"><span class="pref-label" title="${esc(d ? d.label : k)}">${esc(d ? shortDim(d.label) : k)}</span>
             <input type="range" min="0" max="100" step="5" value="${weights[k]}" data-w="${esc(k)}">
             <span class="pref-val" data-v="${esc(k)}">${weights[k]}</span></div>`;
-        }).join('') + `<div class="pref-sum">合计 <b id="pref-total">${total}</b> / 100
-          <span class="muted">（保存时按比例折算为 100）</span></div>`;
+        }).join('') + `<div class="pref-sum">合计 <b id="pref-total">${total}</b> / 100</div>`;
         weightBox.querySelectorAll('input[type=range]').forEach(sl => {
           sl.oninput = () => {
             weights[sl.dataset.w] = +sl.value;
@@ -622,6 +629,16 @@ function preferencesCardStep() {
             if (t) t.textContent = Object.values(weights).reduce((a, b) => a + b, 0);
           };
         });
+      };
+
+      /* 家乡只服务「离家近」这一个维度：没勾这个维度就不出现，勾上才展开。
+         原来一直显示，学生以为必填；而它只进 home 维度（权重 0 时填了也不参与排序）。 */
+      const homeWrap = root.querySelector('#pref-home-wrap');
+      const homeInput = root.querySelector('#pref-home');
+      const syncHome = () => {
+        const on = selected.indexOf('home') >= 0;
+        homeWrap.style.display = on ? '' : 'none';
+        if (on) { try { homeInput.focus({ preventScroll: true }); } catch (e) {} }
       };
 
       root.querySelectorAll('#pref-dims .chip').forEach(btn => {
@@ -635,19 +652,31 @@ function preferencesCardStep() {
           }
           weights = equalWeights(selected);
           renderWeights();
+          syncHome();
         };
       });
 
       return new Promise(resolve => {
+        /* 提示位默认隐藏：正常填写时卡片不出现任何「可不填」类说明，
+           只有真出问题时才说一句话。 */
+        const sayTip = msg => {
+          const tip = root.querySelector('#pref-tip');
+          if (!tip) return;
+          tip.textContent = msg;
+          tip.style.display = '';
+        };
         root.querySelector('[data-act="save"]').onclick = () => {
-          if (!selected.length) {
-            const tip = root.querySelector('.cc-sub');
-            if (tip) tip.textContent = '未选「看重什么」，将按默认 7 项权重匹配（仍可正常出报告）。';
-          }
+          if (!selected.length) sayTip('没选也行——按默认权重匹配。');
           const res = {
             values: normalizeWeights(weights),
-            home_city: (root.querySelector('#pref-home').value || '').trim().slice(0, 20),
+            /* 没勾「离家近」就不交家乡：免得画像里留一个不参与排序的城市，
+               报告里却显示「家乡城市 XXX（离家近参考）」。 */
+            home_city: selected.indexOf('home') >= 0
+              ? String(homeInput.value || '').trim().slice(0, 20) : '',
           };
+          if (selected.indexOf('home') >= 0 && !res.home_city) {
+            sayTip('没填城市，这一项按 0 分算，其余照常排序。');
+          }
           state.awaiting = null;
           el.classList.add('resolved');
           root.querySelectorAll('button,input').forEach(x => { try { x.disabled = true; } catch (e) {} });
@@ -657,9 +686,9 @@ function preferencesCardStep() {
     },
     summary(res) {
       if (!res || res.skipped) return '跳过偏好';
-      const labels = Object.fromEntries((Q.value_dimensions || []).map(([k, l]) => [k, l]));
+      const labels = Object.fromEntries((Q.value_dimensions || []).map(([k, l]) => [k, shortDim(l)]));
       const picked = Object.entries(res.values || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-      return picked.length ? '偏好：' + picked.map(([k, v]) => `${labels[k] || k} ${v}`).join(' / ') : '跳过偏好';
+      return picked.length ? picked.map(([k, v]) => `${labels[k] || k} ${v}`).join(' · ') : '按默认权重';
     },
     apply(res) {
       if (!res || res.skipped) return;
@@ -679,14 +708,13 @@ function consentCardStep() {
   return {
     id: 'consent',
     kind: 'card',
-    ask: '信息够了。最后确认两件事，我就把画像整理出来。',
+    ask: '最后确认一下，我就生成画像。',
     async render() {
       const html = `<div class="chat-card">
-        <div class="cc-title">生成前确认</div>
         <label class="check"><input type="checkbox" id="c-save" checked>
-          <span>把这份画像保存到本机数据库（<span class="mono">fair_profiles</span>），供后段匹配取用；取消则只在你浏览器里生成。</span></label>
+          <span>存到本机数据库，供后段匹配使用；取消则只在浏览器里生成。</span></label>
         <label class="check"><input type="checkbox" id="c-ack">
-          <span>我知道：简历里提到的技能只按「自述」算，只有标了实践 + 作品引用才算有材料；本次不施测兴趣问卷。</span></label>
+          <span>我明白：技能只按自述算，未核实。</span></label>
         <div class="cc-actions"><button type="button" class="btn btn-p" data-act="gen">生成画像 JSON</button></div>
       </div>`;
       const el = appendMsg('bot', html, 'wide');
@@ -718,11 +746,11 @@ function consentCardStep() {
 /* ---------------- 流程 ---------------- */
 
 function hardFilterStep() {
-  return fairStep('hard_filter', '有没有硬性要求？只写一句就行，比如「只要南京的工作」「只看互联网」。没有就输入「没有」。', {
+  return fairStep('hard_filter', '有硬性要求吗？比如「只要南京」。', {
     allowCustom: true,
     optional: true,
     placeholder: '例如：只要南京 / 只看互联网 / 不要外企',
-    hint: '这句会被当成硬条件：不满足的企业直接从名单里删掉，不是降权。空着或输入「没有」= 不设限。',
+    hint: '会当硬条件直接删企业，不是降权。',
     after(value, a) {
       const v = String(value || '').trim();
       a.hard_filter = /^(没有|无|不设限|暂无|随便|都行)$/.test(v) ? '' : v;
@@ -731,27 +759,195 @@ function hardFilterStep() {
   });
 }
 function noMajorAcceptStep() {
-  return fairStep('no_major_accept', '教培机构这类「不要求专业对口」的企业，你愿意考虑吗？', {
+  return fairStep('no_major_accept', '教培这类不限专业的企业，你愿意考虑吗？', {
     options: ['愿意考虑', '不考虑'],
     alias: { 愿意: '愿意考虑', 可以: '愿意考虑', 接受: '愿意考虑', 考虑: '愿意考虑',
              不: '不考虑', 不要: '不考虑', 拒绝: '不考虑', 不接受: '不考虑' },
-    hint: '教培、销售等岗位大多不限专业。选「不考虑」时，这类企业会从名单中剔除，避免它们占据靠前位置。',
+    hint: '选「不考虑」会把这批企业从名单里去掉。',
     after(value, a) { a.accept_no_major = (value === '愿意考虑'); },
     reset(a) { a.accept_no_major = false; },
   });
 }
 
+/* ---------------- 经历：实习 / 竞赛 / 论文（表格式填写） ---------------- */
+
+/* 为什么从「一句话自由填」改成表格（2026-11-29）：
+   原来六个字段挤在一行里（「宁德时代（动力电池）研发实习 / 美赛 Finalist / 本科论文《…》」），
+   学生基本只写第一段，时长和岗位直接丢；后端还得把这句再拆回三类，拆不动就全当实习。
+   现在三段分开、每段固定列，填几段加几行，整行空着就自动丢掉。
+
+   提交时同时做两件事：
+     1) 拼一句 direction_interest —— shim / 报告 / 匹配端都在读这个字段，格式保持不变；
+     2) 存结构化数组 internships / competitions / papers —— 岗位推荐按三类分别喂模型
+        （job_recommend 的 v14 口径本来就是三类分开算，混成一个 experiences 模型只看得到实习）。 */
+
+/* 每个格子只问「能改变匹配结论」的东西，并按作用排优先级（2026-11-29 用户口径：
+   不是随意要数据，先判断这条信息值不值得占一格）：
+     ① 定岗位线：实习的「岗位」、竞赛的「作品/赛题内容」、论文的「题目」
+        —— 决定推什么岗，最值钱；
+     ② 定行业/领域：实习企业括号里的主营业务、期刊/会议、赛事名称
+        —— 决定跨行业复检怎么判，次值钱；
+     ③ 定可信度：赛事等级、奖项、作者位次
+        —— 只影响这段经历的含金量，不改岗位线。
+   时间类字段全部不收集：同一条岗位线不会因为 2024 还是 2025 就变对口，简历上也有
+   起止日期，现场还会问；放进问卷只会挤占注意力。实习时长同理——它是「深度」的
+   弱代理，前后端都没有一处读它，属于典型的占了格子不产信息。 */
+
+/* 列宽在 fair.css 里按 [data-sec] 给（`.exp-sec[data-sec="..."] .exp-row`），不在这里配：
+   早先每列还带一个 `w: '1.2fr'`，从来没有代码读它，纯粹让人以为改它就能调宽。 */
+const EXP_SECTIONS = [
+  { key: 'internships', name: '实习', unit: '一段实习',
+    cols: [{ k: 'post', label: '实习岗位', ph: '研发实习 / 供应链计划' },
+           { k: 'company', label: '实习企业（含行业）', ph: '宁德时代（动力电池）' },
+           { k: 'work', label: '做了什么', ph: '三元正极配方优化' }] },
+  { key: 'competitions', name: '竞赛', unit: '一项竞赛',
+    cols: [{ k: 'name', label: '赛事名称', ph: '美国大学生数学建模竞赛' },
+           { k: 'work', label: '作品 / 赛题内容', ph: '仓储选址与库存优化' },
+           { k: 'level', label: '赛事等级', type: 'select',
+             options: ['国际级', '国家级', '省级', '校级'] },
+           { k: 'award', label: '奖项', ph: 'Finalist / 省一' }] },
+  { key: 'papers', name: '论文', unit: '一篇论文',
+    cols: [{ k: 'title', label: '论文题目', ph: '锂电正极材料的界面改性' },
+           { k: 'venue', label: '期刊 / 会议', ph: 'Journal of Power Sources' },
+           { k: 'author', label: '作者位次', ph: '第一作者' }] },
+];
+
+/* 一行 → 一句话，顺序按「下游怎么读」排：
+   实习「企业 · 岗位 · 做法」—— 岗位要在前半句，_FUNC_TITLE 是按关键词命中定岗的；
+   竞赛「名称（等级） · 赛题内容 · 奖项」—— 先认赛事，再认练了什么；
+   论文「《题目》 · 期刊 · 位次」。 */
+function expLine(o, key) {
+  o = o || {};
+  if (key === 'competitions') {
+    const head = o.name ? o.name + (o.level ? '（' + o.level + '）' : '') : '';
+    return [head, o.work, o.award].filter(Boolean).join(' · ');
+  }
+  if (key === 'papers') {
+    const t = o.title ? (/^《/.test(o.title) ? o.title : '《' + o.title + '》') : '';
+    return [t, o.venue, o.author].filter(Boolean).join(' · ');
+  }
+  return [o.company, o.post, o.work].filter(Boolean).join(' · ');
+}
+
+function collectExp(root) {
+  const out = { internships: [], competitions: [], papers: [] };
+  EXP_SECTIONS.forEach(sec => {
+    root.querySelectorAll('.exp-sec[data-sec="' + sec.key + '"] .exp-row').forEach(row => {
+      const o = {};
+      sec.cols.forEach(c => {
+        const el = row.querySelector('[data-k="' + c.k + '"]');
+        const v = el ? String(el.value || '').trim() : '';
+        if (v) o[c.k] = v.slice(0, 80);
+      });
+      if (Object.keys(o).length) out[sec.key].push(o);   // 整行空着 = 没填，不产生空记录
+    });
+  });
+  return out;
+}
+
+function experienceCardStep() {
+  return {
+    id: 'internship',
+    kind: 'card',
+    ask: '做过哪些实习、竞赛、论文？',
+    render() {
+      const secs = EXP_SECTIONS.map(sec => `<div class="exp-sec" data-sec="${sec.key}">
+          <div class="exp-hd">${esc(sec.name)}</div>
+          <div class="exp-head">${sec.cols.map(c => `<span>${esc(c.label)}</span>`).join('')}</div>
+          <div class="exp-rows"></div>
+          <button type="button" class="exp-add" data-add="${sec.key}">＋ 添加${esc(sec.unit)}</button>
+        </div>`).join('');
+      const html = `<div class="chat-card" id="exp-card">
+        <div class="cc-sub" style="margin-bottom:11px"><span class="tag unk tiny">选填</span></div>
+        ${secs}
+        <div class="cc-actions">
+          <button type="button" class="btn btn-p" data-act="save">保存并继续</button>
+          <button type="button" class="btn btn-g" data-act="skip">都没有，跳过</button>
+        </div>
+      </div>`;
+      const el = appendMsg('bot', html, 'wide');
+      const root = el.querySelector('.bubble');
+      state.awaiting = { step: null, botEls: [el], resolve: () => {} };
+      state.awaitingEls = (state.awaitingEls || []).concat([el]);
+
+      /* 每类至少留一行：删到只剩一行就把 × 禁掉。整块跳过由下面的「都没有，跳过」承担，
+         这里再让区块空掉只会剩一个孤零零的「添加」按钮，看不出该填什么。 */
+      const syncDel = box => {
+        const rows = box.querySelectorAll('.exp-row');
+        const onlyOne = rows.length <= 1;
+        rows.forEach(r => {
+          const b = r.querySelector('.exp-del');
+          if (!b) return;
+          b.disabled = onlyOne;
+          b.title = onlyOne ? '每类至少留一行，不填可直接留空' : '删掉这一行';
+          b.setAttribute('aria-label', b.title);
+        });
+      };
+
+      const addRow = key => {
+        const sec = EXP_SECTIONS.find(s => s.key === key);
+        const box = root.querySelector('.exp-sec[data-sec="' + key + '"] .exp-rows');
+        const row = document.createElement('div');
+        row.className = 'exp-row';
+        row.innerHTML = sec.cols.map(c => {
+          if (c.type === 'select') {
+            // 首项给「未选」而不是栏名：栏名已在表头出现，重复一遍会让人以为它是选项。
+            return `<select data-k="${c.k}" aria-label="${esc(c.label)}"><option value="">未选</option>`
+              + c.options.map(o => `<option>${esc(o)}</option>`).join('') + '</select>';
+          }
+          return `<input type="text" data-k="${c.k}" maxlength="80" placeholder="如：${esc(c.ph)}" aria-label="${esc(c.label)}">`;
+        }).join('') + '<button type="button" class="exp-del" title="删掉这一行" aria-label="删掉这一行">×</button>';
+        row.querySelector('.exp-del').onclick = () => { row.remove(); syncDel(box); };
+        box.appendChild(row);
+        syncDel(box);
+        const first = row.querySelector('input,select');
+        if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+        scrollBottom();
+      };
+      EXP_SECTIONS.forEach(s => addRow(s.key));      // 每段先摆一行空行，学生看得见该填什么
+      root.querySelectorAll('.exp-add').forEach(b => { b.onclick = () => addRow(b.dataset.add); });
+
+      return new Promise(resolve => {
+        const finish = skipped => {
+          const got = skipped ? { internships: [], competitions: [], papers: [] } : collectExp(root);
+          const text = EXP_SECTIONS
+            .map(s => got[s.key].map(o => expLine(o, s.key)).filter(Boolean).join('；'))
+            .filter(Boolean).join('；');
+          state.awaiting = null;
+          el.classList.add('resolved');
+          root.querySelectorAll('button,input,select').forEach(x => { try { x.disabled = true; } catch (e) {} });
+          resolve(Object.assign({ value: text, label: text, skipped: !!skipped }, got));
+        };
+        root.querySelector('[data-act="save"]').onclick = () => finish(false);
+        root.querySelector('[data-act="skip"]').onclick = () => finish(true);
+      });
+    },
+    summary(res) {
+      if (!res || res.skipped) return '跳过经历';
+      const n = (res.internships || []).length, m = (res.competitions || []).length,
+            p = (res.papers || []).length;
+      if (!n && !m && !p) return '没有实习 / 竞赛 / 论文';
+      const parts = [n ? '实习 ' + n + ' 段' : '', m ? '竞赛 ' + m + ' 项' : '', p ? '论文 ' + p + ' 篇' : '']
+        .filter(Boolean);
+      return parts.join(' · ');
+    },
+    apply(res) {
+      const a = state.answers;
+      a.direction_interest = res.skipped ? '' : (res.value || '');
+      a.internships = res.internships || [];
+      a.competitions = res.competitions || [];
+      a.papers = res.papers || [];
+    },
+    reset() {
+      const a = state.answers;
+      a.direction_interest = '';
+      a.internships = []; a.competitions = []; a.papers = [];
+    },
+  };
+}
+
 function fairSteps() {
-  return [
-    fairStep('internship', '做过哪些实习 / 竞赛 / 论文？写岗位、项目或方向就行，也可以留空。', {
-      allowCustom: true,
-      optional: true,
-      placeholder: '比如：宁德时代（动力电池）研发实习 / 美赛 Finalist / 本科论文《…》，做过几个写几个',
-      hint: '自由填写，原样记录；这段会直接喂给后面的岗位推荐模型。不套任何岗位族，想跳过就输入「跳过」。实习建议带上企业主营业务或细分行业（如「宁德时代（动力电池）」）：跨行业岗位要按「实习公司行业 × 招聘公司行业」复检，写不清行业就按不限行业放行。',
-      after(value, a) { a.direction_interest = value; },
-      reset(a) { a.direction_interest = ''; },
-    }),
-  ];
+  return [experienceCardStep()];
 }
 
 function buildFlow() {
@@ -765,7 +961,7 @@ function buildFlow() {
     flow.push(identityFieldsStep());
   } else if (!String(_idNow.major || '').trim()) {
     flow.push(identityFieldsStep({
-      ask: '简历里没抽到专业，麻烦补一下（必填）；学校和年级可以不填。',
+      ask: '简历里没抽到专业，补一下（必填）。',
     }));
   }
   
@@ -917,12 +1113,34 @@ function resultHTML(doc, saved) {
   const prefRows = (prefText ? `<div class="kv"><span class="k">偏好权重</span><span class="v">${esc(prefText)}（自述，合计 100）</span></div>` : '')
     + (empText ? `<div class="kv"><span class="k">企业类型</span><span class="v">${esc(empText)}（软偏好）</span></div>` : '')
     + (fair.home_city ? `<div class="kv"><span class="k">家乡城市</span><span class="v">${esc(fair.home_city)}（离家近参考）</span></div>` : '');
-  const expList = exps.length
-    ? exps.map(x => `<li class="${flagship && x.text === flagship ? 'flag' : ''}">${esc(x.text)}${flagship && x.text === flagship ? ' <span class="tag ok tiny">主经历</span>' : ''}</li>`).join('')
-    : '<li class="muted">没有从简历里读到项目/实习经历。</li>';
+  /* 结构化经历（学生自己填的表）优先于简历抽取：这张卡上「方向」那行是拼成一句话的，
+     这里分条列明细，两者视角不同；但如果没填表，仍然要用简历抽取兜底。 */
+  const typedExps = [];
+  [['internships', '实习'], ['competitions', '竞赛'], ['papers', '论文']].forEach(([k, name]) => {
+    ((doc.answers || {})[k] || []).forEach(o => {
+      let t = '';
+      try { t = expLine(o, k); } catch (e) { t = ''; }
+      if (t) typedExps.push({ text: name + ' · ' + t });
+    });
+  });
+  const expSrc = typedExps.length ? typedExps : exps;
+  const expList = expSrc.length
+    ? expSrc.map(x => `<li class="${flagship && x.text === flagship ? 'flag' : ''}">${esc(x.text)}${flagship && x.text === flagship ? ' <span class="tag ok tiny">主经历</span>' : ''}</li>`).join('')
+    : '<li class="muted">还没有填实习 / 竞赛 / 论文。</li>';
   const skillChips = skills.length
     ? skills.map(x => `<span class="tag ${x.evidence_state === 'artifact_provided' ? 'ok' : 'warn'}" title="${esc(x.evidence_text || '')}">${esc(x.name)}</span>`).join('')
     : '<span class="muted">无</span>';
+
+  /* stage_detail 是「秋招校招」、target_stage 是「校招」，直接拼起来会显示成
+     「秋招校招 · 校招」。去掉 detail 尾部的「校招」再拼。 */
+  const stageText = (() => {
+    const d = String(fair.stage_detail || '').replace(/校招$/, '').trim();
+    return [d, fair.target_stage].filter(Boolean).join(' · ') || '—';
+  })();
+
+  /* 空字段不占一行：这一屏是给学生看的成品，一排「—」既占地方又像漏填。
+     字段本身在 JSON 里仍然是空串，落库形态不变。 */
+  const kv = (k, v) => (v ? `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>` : '');
 
   return `<div class="result-card">
     <div class="rc-head">
@@ -938,16 +1156,16 @@ function resultHTML(doc, saved) {
       <ul class="traitlist">${traits.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
 
       <div class="sec-t">身份</div>
-      <div class="kv"><span class="k">姓名</span><span class="v">${esc(identity.name || '—')}</span></div>
-      <div class="kv"><span class="k">学校 / 专业</span><span class="v">${esc([identity.school, identity.major].filter(Boolean).join(' · ') || '—')}</span></div>
-      <div class="kv"><span class="k">学历 / 年级</span><span class="v">${esc([identity.degree, identity.grade].filter(Boolean).join(' · ') || '—')}</span></div>
-      <div class="kv"><span class="k">联系方式</span><span class="v">${esc([identity.phone, identity.email].filter(Boolean).join(' · ') || '—')}</span></div>
+      ${kv('学校 / 专业', [identity.school, identity.major].filter(Boolean).join(' · '))}
+      ${kv('姓名', identity.name)}
+      ${kv('学历 / 年级', [identity.degree, identity.grade].filter(Boolean).join(' · '))}
+      ${kv('联系方式', [identity.phone, identity.email].filter(Boolean).join(' · '))}
 
-      <div class="sec-t">求职意向（4 个必答）</div>
-      <div class="kv"><span class="k">阶段</span><span class="v">${esc([fair.stage_detail, fair.target_stage].filter(Boolean).join(' · ') || '—')}</span></div>
-      <div class="kv"><span class="k">方向</span><span class="v">${esc(doc.answers.direction_interest || '—')}</span></div>
-      <div class="kv"><span class="k">城市</span><span class="v">${esc(doc.answers.region || '—')}</span></div>
-      <div class="kv"><span class="k">时间窗</span><span class="v">${esc(doc.answers.timeline || '—')}</span></div>
+      <div class="sec-t">求职意向</div>
+      <div class="kv"><span class="k">阶段</span><span class="v">${esc(stageText)}</span></div>
+      ${typedExps.length ? '' : kv('方向', doc.answers.direction_interest)}
+      ${kv('城市', doc.answers.region)}
+      ${kv('时间窗', doc.answers.timeline)}
       <div class="kv"><span class="k">场次</span><span class="v">${esc(fair.event_date || '—')}</span></div>
       ${prefRows}
 
@@ -1053,7 +1271,7 @@ async function init() {
   state.answers = blankAnswers();
   disableComposer();
 
-  await say('你好，我是 CareerSafari。带上简历的话，我只再问你 4 个问题，就能生成一份双选会画像。');
+  await say('我是 CareerSafari。带上简历，写过的就不再问。');
   const choice = await startCard();
   if (choice === 'uploaded') {
     await say(`简历解析完了（${state.resume.method === 'rules+llm' ? '规则 + 模型' : '本地规则'}）。`, { fast: true });
@@ -1067,7 +1285,7 @@ async function init() {
         + ' 段，匹配优先看第 1 段），不再重复问你。', { fast: true });
     }
   } else {
-    await say('没问题，那我们只聊 4 个问题；学校、专业、年级分开填，专业必填，学校和年级可以不填。');
+    await say('那我们直接开始。');
   }
   state.flow = buildFlow();
   updateProgress();

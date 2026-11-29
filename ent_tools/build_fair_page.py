@@ -32,16 +32,10 @@ def _js(name):
     return (JS_DIR / name).read_bytes().decode("utf-8").replace("\r\n", "\n")
 HANDOFF = ROOT / "_handoff" / "shuangxuan" / "app" / "static"
 
-# 构建变体（2026-11-17 拍板：正本/副本从「镜像关系」改成「同一源码的两种产物」）：
-#   默认            -> demo/          正本页面。step 2 薄化后打分走服务端、前端只留渲染。
-#   --offline-full  -> demo_offline/  离线全量变体：内联完整打分引擎，断网双击可跑。
-#                                     本身不入 git（.gitignore），由 sync_offline.py
-#                                     同步时现场生成，只给离线副本消费。
-OFFLINE_FULL = "--offline-full" in sys.argv
-# 源素材（questionnaire.json、index.html 的 COMPANIES 等）永远来自 demo/；
-# 只有「写出的产物」跟着变体走（demo/ 或 demo_offline/）。
+# 2026-11-29：去掉离线运行。只有一份产物 demo/，打分/判定恒走服务端，
+# 前端只留渲染。源素材（questionnaire.json、index.html 等）也来自 demo/。
 DEMO_SRC = ROOT / "demo"
-DEMO = ROOT / ("demo_offline" if OFFLINE_FULL else "demo")
+DEMO = ROOT / "demo"
 
 # v10：把打分用的城市/企业类型/规模规则从 rules.py 生成成 JS 常量，注入页面端，
 # 保证服务端（fair_bridge.score_parts）与页面端（fair_report_js.calcOne）用同一套数据。
@@ -142,6 +136,29 @@ def _companies_from_db(limit_req=300):
     out = []
     con = _open_ro(db)
     con.row_factory = sqlite3.Row
+    # 2026-11-23：公司档案字段URL + 线索层证据URL 从 enrich 库按公司名读取，
+    # 只做展示，不进任何打分。
+    enrich_field = {}
+    enrich_clues = {}
+    enrich_db = data_dir / "fair2026_enrich.db"
+    if enrich_db.exists():
+        econ = _open_ro(enrich_db)
+        econ.row_factory = sqlite3.Row
+        try:
+            FCOL = ("city_url", "nature_url", "industry_url", "scale_tier_url",
+                    "work_cities_url", "segment_source_url", "growth_evidence_url")
+            for er in econ.execute("SELECT * FROM companies"):
+                enrich_field[er["name"]] = {k: (er[k] or "") for k in FCOL}
+            for ev in econ.execute(
+                    "SELECT company,field,value,source_url,source_type FROM evidence "
+                    "WHERE source_url LIKE 'http%' ORDER BY id"):
+                enrich_clues.setdefault(ev["company"], []).append({
+                    "field": ev["field"], "value": ev["value"],
+                    "url": ev["source_url"], "type": ev["source_type"]})
+        except sqlite3.OperationalError:
+            pass
+        finally:
+            econ.close()
     try:
         for row in con.execute("SELECT name, item_json FROM company_jobs ORDER BY name"):
             try:
@@ -159,6 +176,11 @@ def _companies_from_db(limit_req=300):
                     "salary": j.get("salary") or "未知",
                     "urgency": j.get("urgency") or "未知",
                     "headcount": j.get("headcount") or "未知",
+                    # 2026-11-23：每个岗位带证据URL（没有的原始标空，不编造）
+                    "source_url": j.get("source_url") or "",
+                    # 2026-11-24：补薪溯源（薪资来自哪条简章、真实URL）
+                    "salary_source": j.get("salary_source") or "",
+                    "salary_source_url": j.get("salary_source_url") or "",
                 })
             out.append({
                 "id": it.get("id") or row["name"],
@@ -167,8 +189,12 @@ def _companies_from_db(limit_req=300):
                 "province": it.get("province") or "",
                 "nature": it.get("nature") or "",
                 "industry": it.get("industry") or "",
+                "scale_tier": it.get("scale_tier") or "",
                 "jobs": jobs,
                 "jobSource": it.get("jobSource") or "",
+                # 2026-11-23：公司档案字段的证据URL + 该公司线索层（福利/薪资等带URL）
+                "field_urls": enrich_field.get(row["name"], {}),
+                "clues": enrich_clues.get(row["name"], []),
             })
     finally:
         con.close()
@@ -198,7 +224,7 @@ SHIM = _js("shim.js")
 SHIM = SHIM.replace("__QUESTIONNAIRE__", json.dumps(questionnaire, ensure_ascii=False))
 
 # 采集端「岗位推荐」：按专业 + 实习给几个具体岗位名，学生勾选后写进 intended_jobs[]。
-# 输出不是岗位族、不是企业事实；联网时由 /api/fair/recommend-jobs 调模型，离线时规则兜底。
+# 输出不是岗位族、不是企业事实；由 /api/fair/recommend-jobs 调模型，模型给不满时规则补位。
 RECOMMEND_JS = _js("recommend.js")
 
 MATCH = _js("match.js")
@@ -212,49 +238,77 @@ html = html.replace('<link rel="stylesheet" href="/static/fair.css">', "<style>\
 html = re.sub(r'<script src="/static/fair\.js"[^>]*></script>', "", html)
 # 顶栏的「完整版 →」原来指向交接包的 /（单页版），本仓库里 / 已经是四端工作台，
 # 链接语义反过来：从采集端单页回到四端工作台。不能直接删——删了采集端就是死胡同，
-# 学生答完问卷找不到企业端/匹配端。离线变体（file:// 双击）没有服务，仍删掉。
+# 学生答完问卷找不到企业端/匹配端。
 PORTAL_LINK = '<a class="toplink" href="/" title="回到四端工作台（采集 / 企业 / 匹配）">← 四端工作台</a>'
-html = html.replace('<a class="toplink" href="/">完整版 →</a>',
-                    "" if OFFLINE_FULL else PORTAL_LINK)
+html = html.replace('<a class="toplink" href="/">完整版 →</a>', PORTAL_LINK)
 html = html.replace(
     '<p class="muted small">点下面的选项，或者直接打字。只问 4 个问题，一分钟左右，最后给你一份可以下载的 JSON。</p>',
-    '<p class="muted small">面向研三 / 大四：按校招画像生成。点选项或直接打字，一分钟左右，最后给你一份可以下载的 JSON。</p>')
+    '<p class="muted small">答完给一份可下载的画像 JSON。</p>')
 html = html.replace(
     '<span>CareerSafari · 双选会采集端 · 只采集与导出画像，不做岗位推荐</span>',
-    '<span>CareerSafari · 双选会采集端 · 采集画像 + 按专业/实习推荐候选岗位（由学生勾选）</span>')
+    '<span>CareerSafari · 双选会采集端</span>')
 
 # 三端协调报告：把采集端画像 + 企业端 118 家 + 匹配端模型结果内联进页面。
 # 页面形式不变，只把 #mres 的内容换成完善报告（见 fair_report_js.py）。
 TRI_PATH = Path(__file__).resolve().parent / "data" / "fair_payload.json"
 TRI_JSON = TRI_PATH.read_text(encoding="utf-8") if TRI_PATH.exists() else "{}"
 
-# ── 变体处理（2026-11-17 薄化拍板）──
-# js/report.js 用「ENGINE:A/B/C」标记圈出三块「只服务本地引擎」的代码：
-#   A 打分几何助手（calcOne 专用）  B 语义判定引擎（换画像分支）  C 推断命中现算
-# 薄页面（默认构建）打分/判定全走服务端：FULL_ENGINE=false，三块剥离；
-# 离线全量变体（--offline-full）：FULL_ENGINE=true，原样内联。
-REPORT_JS = REPORT_JS.replace("__FULL_ENGINE__", "true" if OFFLINE_FULL else "false")
-if not OFFLINE_FULL:
-    def _strip_engine(src):
-        for tag in ("A", "B", "C"):
-            a = src.index("/*[ENGINE:" + tag)
-            _end = "/*[/ENGINE:" + tag + "]*/"
-            b = src.index(_end) + len(_end)
-            src = (src[:a]
-                   + "/* ENGINE:%s 已剥离：薄页面打分/判定走服务端（fair_bridge 预计算），"
-                     "全量引擎见 js/report.js 源文件与离线全量变体 */" % tag
-                   + src[b:])
-        return src
-    REPORT_JS = _strip_engine(REPORT_JS)
-    print("  薄化：ENGINE A/B/C 三块已剥离，FULL_ENGINE=false")
+
+# 线索注入统一走 clue_inject（2026-11-29）：在线 API 与页面构建共用同一份逻辑，
+# 避免「构建注入了、API 没注入」导致在线报告线索块被版本轮询冲掉。
+import clue_inject  # noqa: E402
+
+TRI_JSON = clue_inject.inject_json(TRI_JSON, verbose=True)
+# 注入后的展示快照写回磁盘（2026-11-29）：此前只注入内存，磁盘那份没有 clues，
+# 于是「页面内嵌的就是磁盘这份 payload」的守卫永远不成立（内嵌带 clues、磁盘不带）。
+# 写回后页面 / 磁盘 / API 出口三处字节一致；clues 属契约允许的附加字段。
+if TRI_JSON and TRI_JSON.strip() not in ("", "{}") and TRI_PATH.exists():
+    TRI_PATH.write_text(TRI_JSON, encoding="utf-8")
+
+# ── 打分/判定恒走服务端（2026-11-29 去掉离线运行）──
+# 原 A/B/C 三块本地引擎已从 js/report.js 源码整块删除，FULL_ENGINE 开关也去掉；
+# 无需变体替换或剥离，报告 bundle 直接用源码。
 REPORT_BUNDLE = REPORT_JS.replace("__TRI_DATA__", TRI_JSON).replace("__RULES_JS__", _rules_js())
 
 bundle = (SHIM + RECOMMEND_JS + "<script>\n" + fair_js + "\n</script>\n"
           + MATCH + REPORT_BUNDLE + "</body>")
+
+# 双击（file://）拦截条（2026-11-29 去掉离线运行后补的）：
+# 本地引擎已删，file:// 下问卷能填但出不了结果、报告只是构建时快照。留着不管
+# 就是"看起来能用、实际半坏"，比明确关掉更坑。这里在页面最顶部挂一条横幅，
+# 把话说明白并给出可点的同源地址（含当前文件名，fair / match 各自正确）。
+FILE_PROTO_GUARD = """<script>
+/* file:// 拦截条：离线运行已于 2026-11-29 移除，双击只保留静态快照。
+   在线（http/https）零影响——下面第一行直接 return。 */
+(function(){
+  if(location.protocol!=='file:') return;
+  var name=(location.pathname.split('/').pop()||'fair.html');
+  var url='http://127.0.0.1:8102/'+name;
+  var bar=document.createElement('div');
+  bar.id='file-proto-guard';
+  bar.style.cssText='position:fixed;left:0;right:0;top:0;z-index:99998;'
+    +'background:#b45309;color:#fff;padding:10px 16px;text-align:center;'
+    +'font:13px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;'
+    +'box-shadow:0 2px 8px rgba(0,0,0,.25)';
+  bar.innerHTML='双击模式已停用，本页需通过本地服务打开 → '
+    +'<a href="'+url+'" style="color:#fff;font-weight:700;text-decoration:underline">'+url+'</a>'
+    +'　｜　未启动请先运行 '
+    +'<code style="background:rgba(255,255,255,.2);padding:1px 6px;border-radius:4px">python -m ent_tools serve</code>';
+  function mount(){
+    document.body.insertBefore(bar, document.body.firstChild);
+    var pad=parseInt(getComputedStyle(document.body).paddingTop,10)||0;
+    document.body.style.paddingTop=(pad+bar.offsetHeight)+'px';
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',mount);
+  else mount();
+})();
+</script>
+"""
+html = html.replace("<body>", "<body>\n" + FILE_PROTO_GUARD, 1)
 html = html.replace("</body>", bundle, 1)
 
 out = DEMO / "fair.html"
-out.parent.mkdir(parents=True, exist_ok=True)   # demo_offline/ 变体首次构建时还不存在
+out.parent.mkdir(parents=True, exist_ok=True)
 # newline="\n" 不能省（2026-11-18 冷克隆验收发现）：`.gitattributes` 是
 # `* text=auto eol=lf`，仓库里存的是 LF；而 Windows 上 write_text 默认用
 # os.linesep 把每个 \n 写成 \r\n。于是 CI（checkout 出 LF）跑完 build 得到
@@ -279,26 +333,20 @@ match_out.write_text(match_html, encoding="utf-8", newline="\n")
 # 只在正常构建时刷新；直接编辑 html 不会动这个文件，于是下次体检立刻露馅。
 _stamp_p = HERE / "data" / ".page_stamp.json"
 try:
-    if OFFLINE_FULL:
-        # 离线变体不记构建戳：health.py 只体检正本 demo/fair.html；
-        # 每次同步重建都写戳只会让 sync_offline 永远多拷一个文件。
-        _stamp = None
-    else:
-        _stamp = json.loads(_stamp_p.read_text(encoding="utf-8")) \
-            if _stamp_p.exists() else {}
-    if _stamp is not None:
-        _stamp.setdefault("_note", "build_fair_page.py 自动维护。手改 demo/fair.html 会让 md5 对不上。")
-        _stamp[str(out.resolve())] = {
-            "md5": hashlib.md5(out.read_bytes()).hexdigest(),
-            "bytes": out.stat().st_size,
-            "built_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        }
-        _stamp_p.write_text(json.dumps(_stamp, ensure_ascii=False, indent=2) + "\n",
-                            encoding="utf-8", newline="\n")
+    _stamp = json.loads(_stamp_p.read_text(encoding="utf-8")) \
+        if _stamp_p.exists() else {}
+    _stamp.setdefault("_note", "build_fair_page.py 自动维护。手改 demo/fair.html 会让 md5 对不上。")
+    _stamp[str(out.resolve())] = {
+        "md5": hashlib.md5(out.read_bytes()).hexdigest(),
+        "bytes": out.stat().st_size,
+        "built_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    _stamp_p.write_text(json.dumps(_stamp, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8", newline="\n")
 except Exception as _e:      # 构建戳写不进去不该阻断页面生成
     print("  [warn] 构建戳写入失败：%s" % _e)
 
-print("生成", out, "【离线全量变体】" if OFFLINE_FULL else "【正本】")
+print("生成", out, "【正本】")
 print("  改动：" + "、".join(PATCH_LOG))
 print("  大小 %.1f KB；内置企业 %d 家；内置名单 %d 家" %
       (out.stat().st_size / 1024, COMPANIES_JSON.count('"id"'), len(NAMES)))

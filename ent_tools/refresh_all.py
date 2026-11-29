@@ -14,10 +14,8 @@
     4  重建 payload  失效项在此自动重建（会调用模型，慢）
     5  重建页面     demo/fair.html（内联 JS 与 payload 取数逻辑）
     6  测试数据页   demo/test_users.html（三套随机画像，一键切换 / 提交入库）
-    7  测试夹具     _js_matchintent.js / data/_parity.json 从**当前源码**重新生成，
-                   不再维护手工副本（手工副本漂移过一次，等于拿旧规则给小抄打分）
-    8  JS 语法校验   页面内联 script + 夹具 JS 都过 node --check
-    9  一致性测试    前后端匹配 / 前后端矩阵 parity / 规则回归
+    8  JS 语法校验   页面内联 script 过 node --check
+    9  一致性测试    规则回归（前端本地引擎已删，前后端 parity 随之退役）
 
 这里**没有**「代码体检」这一步。以前加过一个 gate.py（指标不许变差），
 跑了两天就发现它是在给写代码收手续费：加个函数、拆个文件都可能撞线。
@@ -90,7 +88,7 @@ def step_infer_fill():
     必须在 dirfill / build 之前：方向表和 payload 都要看到补进去的推断岗标注。
     校招核实库认作校招的企业不碰（它们用真实 URL 岗）。FAIR_INFER_FILL=0 可关闭。
     """
-    print("\n== 1/9 画像推断岗补库（0岗+非校招）==")
+    print("\n== 2/9 画像推断岗补库（0岗+非校招）==")
     _run("fill_inferred_jobs.py",
          [sys.executable, "-X", "utf8", "fill_inferred_jobs.py"])
 
@@ -102,7 +100,7 @@ def step_dirfill():
     没跑这一步不会报错（会退回现算），但慢、而且 seed 库里的 hint 会缺，
     下次干净 clone 就丢；所以固定成流水线的一步。纯本地规则，秒级。
     """
-    print("\n== 2/9 重算岗位方向 ==")
+    print("\n== 3/9 重算岗位方向 ==")
     _run("_dir_fill.py", [sys.executable, "-X", "utf8", "_dir_fill.py"])
 
 
@@ -124,7 +122,7 @@ def step_ind_code(use_llm=False):
     企业（人工码、已有模型码都跳过）—— 新增一家企业时才会真正发请求。
     默认不跑：断网现场、离线副本必须能走完整流程，联网不能是必经环节。
     """
-    print("\n== 3/9 行业码 ==")
+    print("\n== 4/9 行业码 ==")
     import ind_code
     if use_llm:
         # 失败不中断：没 key、网断了就退回规则兜底，流程照走（allow_fail）。
@@ -161,14 +159,14 @@ def step_ind_code(use_llm=False):
 
 
 def step_build():
-    print("\n== 4/9 重建 payload ==")
+    print("\n== 5/9 重建 payload ==")
     p = _run("fair_bridge.build()", [sys.executable, "-X", "utf8", "-c",
                                      "import fair_bridge;fair_bridge.build()"])
     return p
 
 
 def step_page():
-    print("\n== 5/9 重建页面 ==")
+    print("\n== 6/9 重建页面 ==")
     _run("build_fair_page.py", [sys.executable, "-X", "utf8", "build_fair_page.py"])
 
 
@@ -179,7 +177,7 @@ def step_test_users():
     结果后面重建时没人记得跑它，页面上就找不到入口了。
     现在每次 refresh 都重生成，并保证服务端能直接访问。
     """
-    print("\n== 6/9 重建测试数据页 ==")
+    print("\n== 7/9 重建测试数据页 ==")
     _run("build_test_users_page.py",
          [sys.executable, "-X", "utf8", "build_test_users_page.py"])
 
@@ -192,51 +190,6 @@ PARITY_INTENTS = [
     "中学语文教师", "行政专员", "客户经理", "会计", "化学教师", "管培生", "物流专员",
     "产品经理", "嵌入式软件开发",
 ]
-
-
-def step_fixtures():
-    """从当前源码重新生成测试夹具，杜绝「拿手工副本给小抄」的假一致。
-
-    过去 `_js_matchintent.js` 是页面规则块的手抄副本，改页面时忘同步，
-    parity 测试就用旧规则算出「一致」，等于白跑。这里直接切页面源码里的
-    `const MI_GEN=` … `function matchIntent(` 之间那段，测的就是线上跑的那份规则。
-    """
-    print("\n== 7/9 生成测试夹具 ==")
-    import json
-
-    from fair_report_js import REPORT_JS
-    import intent_semantics as IS
-
-    a = REPORT_JS.index("const MI_GEN=")
-    b = REPORT_JS.index("function e(s){")   # 到 matchIntent 结束、样式函数之前
-    js = ("/* 自动生成，勿手改：抽自 fair_report_js.py 的页面规则块，"
-          "由 refresh_all.py 每次重新生成 */\n" + REPORT_JS[a:b].strip() + "\n")
-    open(os.path.join(HERE, "_js_matchintent.js"), "w", encoding="utf-8").write(js)
-    print("   _js_matchintent.js  %d 字符（抽自页面源码）" % len(js))
-
-    payload = json.load(open(os.path.join(HERE, "data", "fair_payload.json"), encoding="utf-8"))
-    titles = sorted({str(t).strip() for r in payload.get("rows") or []
-                     for t in (r.get("job_titles") or []) if str(t).strip()})
-    mat = {it: {t: bool(IS._role_ok(it, t) and IS._share_core(it, t)) for t in titles}
-           for it in PARITY_INTENTS}
-    # 只看 role/share 是盲区：命中最终结论还取决于 pair_verdict（ok/ask/no）。
-    # 2026-11-15「电磁设计 × 机械设计」就是 verdict 层漏判——role/share 都对，
-    # 但方向不同。这里把 verdict 也抽成夹具，前端 miPairVerdict 必须逐对一致。
-    ver = {it: {t: IS.pair_verdict(t, it) for t in titles} for it in PARITY_INTENTS}
-    # 方向理由也必须同源：2026-11-17 删「更细≠同岗」时只改了 Python 的
-    # _reason_by_direction，前端 miDirReason 对同一对直接 return ''，页面只能
-    # 退回模型原句（还可能是「不是同一个岗位」），与 payload 说的相反。
-    # 判据一致但文案各写一套，用户看到的照样是旧口径，所以这里逐对抽理由。
-    rs = {it: {t: IS._reason_by_direction(t, it) for t in titles} for it in PARITY_INTENTS}
-    # 轮岗类判定也做同源对拍：它决定「值得问一句」的范围，
-    # 前后端一旦不一致，页面就会问出后端不会问的话。
-    rot = {t: bool(IS.is_rotation_job(t)) for t in titles}
-    json.dump({"ints": PARITY_INTENTS, "titles": titles, "mat": mat,
-               "ver": ver, "rot": rot, "rs": rs},
-              open(os.path.join(HERE, "data", "_parity.json"), "w", encoding="utf-8"),
-              ensure_ascii=False)
-    print("   data/_parity.json    %d 意向 × %d 岗位 = %d 对（含 verdict / 方向理由）"
-          % (len(PARITY_INTENTS), len(titles), len(PARITY_INTENTS) * len(titles)))
 
 
 def step_js():
@@ -258,14 +211,14 @@ def step_js():
             os.remove(tmp)
         except Exception:
             pass
-    _run("node --check 规则夹具（_js_matchintent.js）",
-         ["node", "--check", os.path.join(HERE, "_js_matchintent.js")])
 
 
 def step_tests():
     print("\n== 9/9 一致性测试 ==")
-    _run("前后端匹配一致（_test_match.js）", ["node", "_test_match.js"])
-    _run("24 意向 × 岗位前后端 parity（_test_parity.js）", ["node", "_test_parity.js"])
+    # 2026-11-29：_test_match.js / _test_parity.js 已退役——它们拿页面里的
+    # matchIntent 与服务端对拍，而前端本地引擎（含 matchIntent）已随离线运行一起删除，
+    # 夹具 _js_matchintent.js 只剩 11-17 的历史快照，PASS 是假的。前端不再有第二份
+    # 规则实现，parity 前提消失，改由 pytest 的契约/回归测试守。
     # 规则回归脚本只打印退化数，没有退出码约定，从输出里抓关键行
     p = _run("规则回归（_rule_regress.py）", [sys.executable, "-X", "utf8", "_rule_regress.py"],
              allow_fail=True)
@@ -321,7 +274,6 @@ def main(argv):
         step_build()
     step_page()
     step_test_users()
-    step_fixtures()
     step_js()
     if not skip_tests:
         step_tests()

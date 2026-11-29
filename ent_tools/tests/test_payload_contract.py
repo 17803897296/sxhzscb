@@ -76,7 +76,7 @@ class TestPayloadContract(unittest.TestCase):
 
     def test_state_domain_enforced(self):
         bad = copy.deepcopy(self.payload)
-        bad["rows"][0]["state"] = "HIT"   # 大写：三态分级是精确匹配
+        bad["rows"][0]["decision"]["state"] = "HIT"   # 大写：三态分级是精确匹配
         errs = payload_contract.validate(bad)
         self.assertTrue(any("state" in e for e in errs))
 

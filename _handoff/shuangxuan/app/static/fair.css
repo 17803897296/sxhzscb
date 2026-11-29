@@ -146,3 +146,48 @@ label.check.slim{padding:8px 0;font-size:12.5px;border-top:1px dashed var(--line
 .pref-val{width:26px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;color:var(--ink)}
 .pref-sum{font-size:12px;color:var(--ink-3);margin-top:6px}
 #pref-dims .chip.on,#pref-emp .chip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--ink)}
+
+/* ---------- 经历表（实习 / 竞赛 / 论文） ----------
+   每段一张小表：一栏一个「能改变匹配结论」的字段，行尾 × 删行，段尾 ＋ 加行。
+   列宽按信息价值给：定岗位线的字段最宽，只判含金量的窄。
+   × 绝对定位在行尾，所以桌面/手机只需要换 grid 的列数，不用改 DOM。 */
+.exp-sec{margin-top:15px}
+.exp-sec + .exp-sec{border-top:1px solid var(--line);padding-top:13px;margin-top:13px}
+.exp-sec .exp-hd{font-weight:600;font-size:13px;color:var(--ink);margin-bottom:5px}
+.exp-head{display:grid;gap:6px;font-size:11px;color:var(--muted);
+  padding:0 28px 3px 2px}
+.exp-row{display:grid;gap:6px;margin-bottom:6px;position:relative;padding-right:28px}
+.exp-row input,.exp-row select{font-size:13px;padding:7px 9px;min-width:0;width:100%}
+.exp-row input::placeholder{color:var(--faint)}   /* 示例比已填内容更淡：一眼分出「空行」和「填过的行」 */
+.exp-row select{color:var(--ink-2);padding-right:26px}
+.exp-del{position:absolute;right:0;top:2px;width:24px;height:31px;border:0;background:transparent;
+  color:var(--faint);font-size:16px;line-height:1;cursor:pointer;border-radius:var(--r-s);padding:0}
+.exp-del:hover{background:var(--bad-soft);color:var(--bad)}
+/* 只剩一行时不能删：按钮留着但压暗，比突然消失更好预期 */
+.exp-del:disabled{opacity:.35;cursor:default}
+.exp-del:disabled:hover{background:transparent;color:var(--faint)}
+.exp-add{margin-top:1px;font:inherit;font-size:12.5px;font-weight:550;color:var(--accent);
+  background:none;border:1px dashed var(--line-2);border-radius:var(--r-s);
+  padding:5px 11px;cursor:pointer;transition:.14s}
+.exp-add:hover{border-color:var(--accent);background:var(--accent-soft)}
+
+/* 列宽：实习＝岗位/企业/做法，竞赛＝名称/内容/等级/奖项，论文＝题目/期刊/位次 */
+.exp-sec[data-sec="internships"] .exp-head,
+.exp-sec[data-sec="internships"] .exp-row{grid-template-columns:1.2fr 1.6fr 1.8fr}
+.exp-sec[data-sec="competitions"] .exp-head,
+.exp-sec[data-sec="competitions"] .exp-row{grid-template-columns:1.5fr 1.9fr 1fr 1fr}
+.exp-sec[data-sec="papers"] .exp-head,
+.exp-sec[data-sec="papers"] .exp-row{grid-template-columns:1.8fr 1.5fr 1fr}
+
+@media(max-width:640px){
+  /* 手机：表头藏掉（每格自带「如：」示例、下拉首项就是栏名），一行两列，
+     主字段自然落在第一行。 */
+  .exp-head{display:none}
+  .exp-sec[data-sec] .exp-head,
+  .exp-sec[data-sec] .exp-row{grid-template-columns:1fr 1fr}
+  .exp-row input,.exp-row select{font-size:12.5px;padding:7px 8px}
+  .exp-row input::placeholder{font-size:11.5px}
+  /* 三个字段的段（实习/论文）在手机上最后那格独占第二行，不留半行空白 */
+  .exp-sec[data-sec="internships"] .exp-row [data-k="work"],
+  .exp-sec[data-sec="papers"] .exp-row [data-k="author"]{grid-column:1/-1}
+}

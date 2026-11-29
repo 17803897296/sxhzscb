@@ -34,6 +34,7 @@ def row(name, score=80.0, state="hit", jobs=None, code="", booth="001",
         "name": name,
         "score": score,
         "state": state,
+        "decision": {"state": state},   # v3：排序键只读 decision.state
         "booth": booth,
         "matched_jobs": jobs or [],
         "biz_recheck": ({"code": code, "label": code} if code else None),

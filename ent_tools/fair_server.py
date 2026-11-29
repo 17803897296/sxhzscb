@@ -55,7 +55,9 @@ import match_fill           # noqa: E402  提交画像后按新画像重算 llm_
 import intent_semantics     # noqa: E402  按需补判意向岗位语义（换画像 / 现场新勾岗位）
 import hit_verify           # noqa: E402  按需批量复核命中（现场新意向）
 import roster_store         # noqa: E402  参会企业名单落库（企业端导入 → 榜单按名单收口）
+import roster_url           # noqa: E402  企业端公开网页名单提取
 import repository           # noqa: E402
+import clue_inject          # noqa: E402  补充信息线索注入（在线 API 与构建共用）
 
 PAGE = os.path.join(ROOT, "demo", "fair.html")
 PAYLOAD = os.path.join(HERE, "data", "fair_payload.json")
@@ -491,7 +493,21 @@ class Handler(BaseHTTPRequestHandler):
                         payload_contract.ensure_valid(json.load(_f))
                 except payload_contract.PayloadContractError as _pce:
                     fair_bridge.build()   # 违约 → 按当前画像重建一份合法的
-                self._bytes_file(PAYLOAD, "application/json; charset=utf-8")
+                # 2026-11-29：在线 API 也要注入 clues。此前只有构建时注入到页面
+                # 内嵌 payload，API 读磁盘那份不带 clues；报告页版本轮询发现版本
+                # 变了就用 API 覆盖页面 → 在线访问时线索块消失（file:// 看不到）。
+                # 契约校验刚已对磁盘原始 payload 通过，注入的 clues 属「加字段不违约」。
+                try:
+                    st = os.stat(PAYLOAD)
+                    etag = '"%x-%x-clues"' % (st.st_mtime_ns, st.st_size)
+                    with open(PAYLOAD, encoding="utf-8") as _f:
+                        _payload = json.load(_f)
+                    clue_inject.inject(_payload)
+                    self._send(json.dumps(_payload, ensure_ascii=False).encode("utf-8"),
+                               "application/json; charset=utf-8", etag=etag)
+                except Exception:
+                    # 注入失败（线索库锁住 / payload 损坏）时退回原始文件，不让接口挂掉
+                    self._bytes_file(PAYLOAD, "application/json; charset=utf-8")
                 return
             # v12 测试记录：列表 / 单条详情（供页面查看与清理）
             if p == "/api/fair/test-list":
@@ -553,6 +569,10 @@ class Handler(BaseHTTPRequestHandler):
                 fname = (q.get("f") or [""])[0] or self.headers.get("X-Filename") or ""
                 out = portal.api_names(raw, urllib.parse.unquote(fname))
                 self._json(out, 200)
+                return
+            # 企业端：从公开名单网页提取「公司名称」列（只读一次 GET，落不了库）
+            if p == "/api/roster-url":
+                self._json(roster_url.api_roster_url(body), 200)
                 return
             if p == "/api/filter":
                 out = portal.api_filter(body)

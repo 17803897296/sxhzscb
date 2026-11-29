@@ -459,6 +459,12 @@ function renderJobs(r){
     return '<div class="jobbox job-empty">未查到岗位：以上分数只用企业城市、性质、方向和偏好计算，没有岗位信息加成。'
       + '<button class="jobfill" data-name="' + esc2(r.name) + '">补岗位</button></div>';
   }
+  const _platHost = function (u) {
+    return /zhaopin|51job|liepin|zhipin|58\.com|kanzhun|yingjiesheng|shixiseng|guopin/.test(String(u || ""));
+  };
+  const salClues = ((r.clues || []).filter(function (c) {
+    return /薪|薪酬|收入|定薪/.test(String((c && c.field) || ""));
+  })).length;
   const body = jobs.map(j => {
     const tags = [];
     if (j.urgency && j.urgency !== "未知") tags.push("紧急度 " + j.urgency);
@@ -469,6 +475,17 @@ function renderJobs(r){
       + '</b><span>' + esc2(tags.join(" · ")) + "</span></div>"
       + (j.requirements && j.requirements !== "未知"
           ? '<div class="job-req">' + esc2(j.requirements) + "</div>" : "")
+      /* 2026-11-29：薪资出处（回填自岗位采集页 / 逐岗薪资证据），只展示不改分 */
+      + (j.salary_source_url ? '<div class="job-req"><a href="' + esc2(j.salary_source_url)
+          + '" target="_blank" rel="noopener" style="color:#1a56db">薪资出处 ↗</a>'
+          + (j.salary_source ? '<span style="color:#8b94a3"> ' + esc2(j.salary_source) + "</span>" : "")
+          + "</div>" : "")
+      /* 2026-11-29：平台来源的薪资不是校招官方口径；薪资未知时指向公司级线索 */
+      + (j.salary && j.salary !== "未知" && _platHost(j.salary_source_url)
+          ? '<div class="job-req" style="color:#8b6d1f">薪资来自平台在招岗（社招为主），不是校招官方口径</div>' : "")
+      + ((!j.salary || j.salary === "未知") && salClues
+          ? '<div class="job-req" style="color:#8b94a3">这家公司另有 ' + salClues
+            + ' 条薪资参考（见下方「补充信息 · 原文与出处」）</div>' : "")
       + "</div>";
   }).join("");
   return '<details class="jobbox"><summary>岗位与要求（' + jobs.length + " 个）</summary>"
@@ -770,7 +787,9 @@ window.__mountMatch = function(doc, opts){
   wrap.querySelector("#mlookup").addEventListener("click", async () => {
     const btn = wrap.querySelector("#mlookup");
     const raw = box.value.trim();
-    const all = (!raw || builtinFilled) ? BUILTIN_NAMES.slice() : pickNamesSmart(raw);
+    const urlImport = rosterOnly && window.__rosterUrlImport;
+    const all = urlImport && urlImport.text === raw ? urlImport.names.slice()
+      : (!raw || builtinFilled) ? BUILTIN_NAMES.slice() : pickNamesSmart(raw);
     if (!all.length) { stat.textContent = "先导入或粘贴企业名单。"; return; }
 
     const CHUNK = 8;
@@ -823,14 +842,13 @@ window.__mountMatch = function(doc, opts){
       } catch (e) {
         report.failed = true;
         const firstFail = (i === 0 && gotTotal === 0);
-        report.error = firstFail ? "连不上本地服务 本地服务（第一批就失败）" : "中途失败，本地服务可能断了";
+        report.error = firstFail ? "连不上本地服务（第一批就失败）" : "中途失败，本地服务可能断了";
         report.finished = true;
         updateSearchReport(report);
         if (firstFail) {
-          stat.innerHTML = "⚠️ 连不上本地服务 <b>本地服务</b>（联网搜索必须连它）。<br>"
+          stat.innerHTML = "⚠️ 连不上本地服务（联网搜索必须连它）。<br>"
             + "请先在 ent_tools 目录运行 <code>python -X utf8 fair_server.py</code>，"
-            + "再用 <b>统一入口首页（/）</b> 打开本页重试。<br>"
-            + "（走「填完画像直接出报告」的对话流程可离线看结果，那份用的是内置数据。）";
+            + "再用 <b>统一入口首页（/）</b> 打开本页重试。";
           btn.disabled = false; btn.textContent = "重试";
         } else {
           stat.innerHTML = "中途失败：已补到 " + gotTotal + " 家。点「继续搜索」接着补。";
@@ -927,8 +945,8 @@ window.__mountMatch = function(doc, opts){
 
     let extra = "";
     if (url) {
-      extra = "<br>网址 <b>" + esc2(url) + "</b>：离线演示不联网，"
-            + "正式版这里会去抓公告页并抽取岗位；当前用名单里的企业匹配。";
+      extra = "<br>网址 <b>" + esc2(url) + "</b>：这里先不抓这个网址，"
+            + "直接按名单里的企业匹配（抓网址在企业端导入名单那一步做）。";
     }
 
     stat.innerHTML = "排序范围：<b>" + (fromBuiltin

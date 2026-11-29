@@ -16,6 +16,13 @@ def _ensure_old(d):
     dst = os.path.join(d, "_is_old_tmp.py")
     if os.path.isfile(src) and not os.path.isfile(dst):
         shutil.copy(src, dst)
+    if not os.path.isfile(dst):
+        # 2026-11-29 体检发现：目录整理时这份基线被挪进了 pipeline/，脚本仍按根目录找，
+        # 于是长期 FileNotFoundError；而 refresh_all.step_tests 用 allow_fail=True
+        # 只打印「非零退出，按约定继续」，规则回归等于静默没跑。这里兼容两个位置。
+        alt = os.path.join(d, "pipeline", "_is_old_tmp.py")
+        if os.path.isfile(alt):
+            return alt
     return dst
 
 

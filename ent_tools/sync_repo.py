@@ -59,17 +59,15 @@ DEMO_HTML = [
     "start.html", "test_users.html", "tests.html",
 ]
 
-# 测试资产：这些 _ 开头的文件不是一次性调试脚本，而是 refresh_all 第 7 步
-# 要用的 parity / 回归测试与夹具，必须在仓库里且随改动同步，否则 clone 跑门禁会用到旧版。
+# 测试资产：这些 _ 开头的文件不是一次性调试脚本，而是 refresh_all 门禁要用的回归测试
+# 与夹具，必须在仓库里且随改动同步，否则 clone 跑门禁会用到旧版。
 TEST_ASSETS = [
-    "ent_tools/_js_matchintent.js",
+    # 2026-11-29：_js_matchintent.js / _test_match.js / _test_parity.js / data/_parity.json
+    # 已随「删离线运行」退役——它们对拍的是页面里的 matchIntent，前端引擎删除后没有第二份实现。
     "ent_tools/_rule_regress.py",
     "ent_tools/_schema_consts.json",
-    "ent_tools/_test_match.js",
-    "ent_tools/_test_parity.js",
-    "ent_tools/data/_parity.json",   # _test_parity.js 直接读它，缺了 clone 跑不了门禁
-    "ent_tools/_is_old_tmp.py",      # _rule_regress.py 的旧规则基线模块
-    "ent_tools/_js_ab.py",           # 无头渲染 A/B（耗时 + 正文长度 + 岗位词命中）
+    "ent_tools/pipeline/_is_old_tmp.py",   # _rule_regress.py 的旧规则基线（目录整理后在此）
+    "ent_tools/pipeline/_js_ab.py",        # 无头渲染 A/B（耗时 + 正文长度 + 岗位词命中）
     "ent_tools/data/_v5_verify.json",  # _rule_regress.py 的验证夹具
 ]
 

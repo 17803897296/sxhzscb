@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """复检展示行回归守卫（2026-11-18 薄化回归）。
 
-正本页面（FULL_ENGINE=false）已剥离本地兜底 miBizKw/miCodeFit，
+本地兜底 miBizKw/miCodeFit 已随离线运行一起删除，
 report.js 的复检展示行只吃 payload 每行的 biz_recheck 字段。历史 bug：
 fair_bridge 只在「被问」的对上生成 biz_rk，FIT_CORE 直放 / 通用职能岗放行
 都不写 diag → 48 行里 46 行 biz_recheck=None → 前端整段不显示复检行。

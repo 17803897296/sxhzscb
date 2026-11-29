@@ -20,10 +20,10 @@
     这样它的最坏情况是「没有改善」，而不是「新增误判」——族表是人写的知识，
     边界一定有漏洞，不能让它有放行权。
 
-与 JS 同源
-    `JS_TABLE` 是同一张表的有序视图（已按「长词优先」排好），页面侧
-    `miFamily()` 逐条同源消费它。`refresh_all.py` 的 `_test_parity.js` 会在
-    24 意向 × 448 岗位上逐对比对两端结论，不同步会立刻暴露。
+历史：曾与页面 JS 同源
+    `JS_TABLE` 是同一张表的有序视图。2026-11-29 删掉前端本地引擎后，页面侧
+    `miFamily()` 与服务端对拍的 `_test_parity.js` 一并退役 —— 现在只有 Python
+    这一份实现，`JS_TABLE` 保留给 `_rule_regress.py` 的回归基线用。
 """
 from __future__ import annotations
 

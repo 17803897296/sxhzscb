@@ -99,13 +99,16 @@ def _extra_intents():
 DATA = os.path.join(HERE, "data")
 DB = os.path.join(DATA, "careersafari.db")
 OUT = os.path.join(DATA, "fair_payload.json")
-# 校招来源不再二次核实（2026-11-18 用户拍板停用）。
+# 校招来源二次核实规则已彻底删除（2026-11-18 停用，2026-11-23 移除全部残留）。
+# 被删除的规则原文："按 source_url 真实域名判校招渠道；校招岗≥3 才认校招，
+# 1-2 岗降级 websearch；岗位只取带 URL 的真实证据，无证据的推断补全岗不收录"。
 # 旧链路曾用 data/campus_recheck.db 覆盖岗位与来源标签，副作用是：
 #   · 90 家里 51 家的岗位被核实库整表替换，江苏东成 60 个岗页面只剩 7 个；
-#   · 11 家活库标「校招公告」的因「没抓到带 URL 的证据」被降级 websearch，
-#     于是绕过「校招没命中直接排除」，睿创微纳 63 个岗还挂着现场提问。
-# 现在一律以活库 company_jobs 的 jobSource 为准，核实库移到
-# data/archive/_campus_recheck_retired_20261118/ 存档，不再参与构建。
+#   · 有真校招 URL 但仅 1-2 条的企业被降级 websearch（按 ≥3 阈值一刀切）；
+#   · 于是绕过「校招没命中直接排除」，睿创微纳 63 个岗还挂着现场提问。
+# 现在一律以活库 company_jobs 的 jobSource 为准：核实库已归档到
+# data/archive/_campus_recheck_retired_20261118/，其 meta 判据字段与 repository.CAMPUS_DB
+# 常量均已删除，这条规则不再以任何形式参与构建或判定。
 
 sys.path.insert(0, os.path.join(HERE, "demo_v2"))
 import repository            # noqa: E402  sqlite 连接的唯一出口
@@ -139,6 +142,16 @@ V42_DISPLAY_FIELDS = (
     "segment", "segment_source_url", "segment_leader",
     "segment_leader_source_url", "segment_leader_confidence",
     "work_cities", "job_coverage", "has_job_info", "non_enterprise",
+    # 2026-11-23：公司档案每个字段的证据URL，只展示不进 calcOne。
+    "city_url", "nature_url", "industry_url", "scale_tier_url", "work_cities_url",
+)
+# 2026-11-23：线索层（福利/薪资/口碑/经营健康度）逐条带URL，只展示不排序。
+# evidence 表在 fair2026_enrich.db，字段：company/field/value/source_url/source_type。
+CLUE_EVIDENCE_FIELDS = (
+    "福利", "福利与背景", "福利与发展", "福利与落户", "福利与政策补贴",
+    "逐岗薪资", "逐岗月薪", "逐岗年薪", "按岗年薪", "按岗类年薪", "按学历年薪",
+    "管培生月薪", "经营健康度(正面)", "经营健康度(风险提示)",
+    "经营健康度(负面/预警)", "经营健康度(规模/订单)", "裁员信号", "加班/补贴",
 )
 # v4.2 采集层保留细分性质，打分层仍是 国央企 / 民企 / 外企 三桶：
 # 只归一"打分读取值"，原值存 *_raw 供展示，绝不丢数据。
@@ -236,6 +249,18 @@ def load_enrich():
             d.setdefault("non_enterprise", 0)
             d["_raw"] = raw
             d["_src"] = "v4-enrich-20261115"
+            # 2026-11-23：挂该公司线索层证据（福利/薪资/口碑/经营健康度），逐条带URL。
+            # 只展示，绝不进打分。
+            try:
+                clues = []
+                for ev in con.execute(
+                    "SELECT field,value,source_url,source_type FROM evidence "
+                    "WHERE company=? AND source_url LIKE 'http%' ORDER BY id", (d["name"],)):
+                    clues.append({"field": ev["field"], "value": ev["value"],
+                                  "url": ev["source_url"], "type": ev["source_type"]})
+                d["_clues"] = clues
+            except sqlite3.OperationalError:
+                d["_clues"] = []
             out[d["name"]] = d
         return out
 
@@ -288,6 +313,13 @@ def v42_view(d):
                         if isinstance(x, dict) and x.get("title")]
     v["job_sources"] = sources
     v["raw"] = d.get("_raw") or {}
+    # 2026-11-23：线索层证据（逐条带URL），按 field 归类，只展示不排序。
+    clues = d.get("_clues") or []
+    v["clues"] = clues
+    v["field_urls"] = {}
+    for c in clues:
+        v["field_urls"].setdefault(c["field"], []).append(
+            {"value": c["value"], "url": c["url"], "type": c["type"]})
     return v
 
 
@@ -415,13 +447,50 @@ def exp_recheck_meta(experiences):
     return out
 
 
+def structured_exp_lines(answers):
+    """采集端表格式经历（2026-11-29）→ 匹配端能读的经历文本行。
+
+    与前端 js/fair.js 的 expLine 逐字同口径，否则「表里填了、匹配端不认」：
+      实习   企业 · 岗位 · 做了什么
+      竞赛   赛事（等级） · 作品/赛题 · 奖项
+      论文   《题目》 · 期刊/会议 · 作者位次
+    每行整行空着（采集端已丢掉）就不产生记录。为什么三类都要：经历岗映射
+    exp_job_titles 同时吃 internships 与 competitions（数学建模 → 数据分析岗），
+    论文走 SIGNALS 的研究口径；少一类就少一批可放行的经历岗。
+    """
+    a = answers or {}
+    out = []
+    for sec in ("internships", "competitions", "papers"):
+        for o in (a.get(sec) or []):
+            if not isinstance(o, dict):
+                continue
+            g = lambda k: str(o.get(k) or "").strip()
+            if sec == "competitions":
+                head = g("name") + ("（%s）" % g("level") if g("level") else "")
+                parts = [head, g("work"), g("award")]
+            elif sec == "papers":
+                t = g("title")
+                if t and not t.startswith("《"):
+                    t = "《%s》" % t
+                parts = [t, g("venue"), g("author")]
+            else:
+                parts = [g("company"), g("post"), g("work")]
+            line = " · ".join(x for x in parts if x)
+            if line:
+                out.append(line)
+    return out
+
+
 def profile_from(profile):
     """采集端画像 -> 匹配端用的字段；缺的用默认补全。"""
     ans = profile.get("answers") or {}
     ident = profile.get("identity") or {}
     fair = profile.get("fair") or {}
+    # 简历抽取经历在前，采集端表格经历在后：两份都留，不去重（同一段经历
+    # 写成两种粒度时，一行来自简历、一行来自表，各自都能命中不同的岗名）。
     _exps = [e.get("text", "") for e in (profile.get("resume", {})
              .get("extraction", {}).get("experiences") or []) if str(e.get("text", "")).strip()]
+    _exps += structured_exp_lines(ans)
     return {
         # 专业/经历缺就是缺，不再用默认值顶上（2026-11-17）。下游按空值降级：
         # 专业空 → 行业码判不了对口、报告写「专业未填」；经历空 → 只按专业算。
@@ -439,7 +508,12 @@ def profile_from(profile):
         # 但那不是学生选的：命中判定必须知道这件事，否则「数据分析师 / 供应链计划」
         # 这些默认岗会被当成学生亲口勾的，判出「明确命中」——学生根本没填过它们。
         "intents_defaulted": not any(str(x).strip() for x in (ans.get("intended_jobs") or [])),
-        "home_city": fair.get("home_city") or DEFAULT_PROFILE["home_city"],
+        # 2026-11-29：家乡空就是空，不回退 DEFAULT_PROFILE 的「南京」。
+        # 回退会让没勾「离家近」的学生白拿 21 家南京企业的 +8（rank.py:153
+        # 硬编码 bonus，不受权重控制），理由栏还写「就在家乡」。下游两个消费点
+        # 都已能处理空：fair_bridge 离家近维度 `if home and wcs` 跳过记 0；
+        # rank.py `home != UNKNOWN` 才加分。
+        "home_city": str(fair.get("home_city") or "").strip(),
         "region": ans.get("region") or DEFAULT_PROFILE["region"],
         "values": ans.get("values") or {},
         # v10：城市/企业类型/行业的排名（采集端追问得到；缺则用默认排名）
@@ -1204,15 +1278,15 @@ def _questions(gaps, W, state, fit, infer_text, ask_question):
         # 后面又问「招不招」，学生照问就等于把 no 又当成不确定。
         ask_suffix = (("（这个展位已按方向不交叉折叠；若还想确认，可问：" + ask_question + "）")
                       if fit == "no" else ("（现场问一句：" + ask_question + "）"))
-        qs.append({"q": "【显著提示】" + infer_text + ask_suffix,
-                   "priority": 999, "infer": True})
+        qs.append({"q": infer_text + ask_suffix,
+                   "priority": 999, "infer": True, "kind": ""})
     for g in gaps:
         wmap = {"岗位": W["industry"], "行业": W["industry"], "职责": W["scale"],
                 "阶段": W["scale"], "薪资": W["scale"], "人数": W["scale"],
                 "城市": W["city"], "性质": W["company_type"], "作息": W["city"], "证据": W["scale"]}
         qs.append({"q": g["question"], "priority": round(wmap.get(g["kind"], 10) *
                    (1 - g["confidence"]), 1), "infer": False,
-                   "why": g["why"]})
+                   "kind": g["kind"], "why": g["why"]})
     qs.sort(key=lambda x: -x["priority"])
     return qs
 
@@ -2053,10 +2127,62 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
         (ctx.profile or {}).get("major") or "",
         sector_fit.classify(c.get("industry"), (_v42 or {}).get("segment") or "",
                             c.get("biz_scope") or ""))
+
+    # MatchDecision（2026-11-28）：匹配决策收敛为单一权威对象。
+    # 过去同一件事散在 state / original_state / matched_jobs / dropped_jobs /
+    # reason / check_notes / guard / questions / provenance 等行级字段，
+    # 改一处要同步多处。这里只写 decision；前端在数据入口一次性展开为
+    # 运行时视图（hydrateDecision），下游逻辑照旧读平铺字段，DOM 不变。
+    _d_reason = (
+        (prep.u.get("reason") or "按行业与主营业务判断，未查到具体岗位公告，建议现场确认。")
+        if prep.unknown else
+        (("按「%s」行业推断，尚未找到与意向岗位明确对口的证据，建议现场确认。"
+          % c.get("industry", "未知")) if prep.state_final == "inferred"
+         else (intent_semantics.align_reason(
+             [p for p in ev["aligned_all"] if p[0] in ev["real"]], ctx.intent_sem) or m["reason"])))
+    _d_verify = (prep.ask_question if prep.state_final == "inferred"
+                 else m["verify_question"])
+    decision = {
+        "state": prep.state_final,
+        "original_state": guard["original_state"],
+        "matched_jobs": (_dedup(m_eff["matched_jobs"]) if prep.state_final == "hit" else []),
+        "original_matched_jobs": m["matched_jobs"],
+        # 意向对齐时被剔除的岗位名（≠ guard.bad_jobs 幻觉拦截，两者语义不同，不合并）
+        "rejected_jobs": ev["dropped_jobs"],
+        # 决策日志：一条 reason 主结论 + 若干 check_notes + guard 拦截说明 + 待核实问句。
+        # 每条带 kind，前端展开时按 kind 还原，文案一字不改。
+        # 2026-11-29：verify 从 reasons 挪进 questions（带 kind=verify），
+        # 且不占 prep.qs[:2] 的名额——它是「验证已知」，不是「补缺口」。
+        # provenance 删 confidence：三档证据评级既不影响排名，又与岗位来源
+        # 权威度无关（校招公告能是 medium、websearch 能是 high），且 low 的
+        # 7 家串用判定多由系统自补推断岗通用名撞车造成——标准讲不清。
+        # 改为缺口/推断/来源在展示层按类型显著标出，用户自己判断。
+        "reasons": ([{"kind": "primary", "text": _d_reason}]
+                    + [{"kind": "note", "text": t} for t in prep.notes_final]
+                    + [{"kind": "guard", "text": guard.get("note", "")}]),
+        "questions": prep.qs[:2] + ([{"q": _d_verify, "priority": 0,
+                                      "infer": False, "kind": "verify",
+                                      "why": "模型给出的待核实问句"}]
+                                     if _d_verify else []),
+        "provenance": {
+            "method": (("job-profile" if prep.fit_info.get("mode") == "profile" else "biz-fit")
+                       if (prep.fit_info.get("via") == "llm" and m_eff["state"] == "inferred")
+                       else (prep.u.get("via", "") if prep.unknown else "")),
+            "verified": bool(prep.fbrow and prep.fbrow.get("result") == "yes"),
+            "evidence_url": "",
+        },
+        # guard 拆解：展示/拦截动作也是决策的一部分，收进来并去掉重复的 original_state
+        "action": guard["action"],
+        "masked_jobs": guard["bad_jobs"],
+        "ask_job_names": guard["ask_jobs"],
+        "display_jobs": guard["display_jobs"],
+        "state_fix": guard["state_fix"],
+    }
     return {
         # 静态原始层：交给页面按学生当前画像实时重算分数 / 提问 / 队列
         "dims": rec.get("dims", {}),
-        "trust": prep.trust_final, "check_notes": prep.notes_final, "guard": guard,
+        # MatchDecision：唯一权威的决策对象。旧平铺字段已删，前端在入口展开。
+        "decision": decision,
         "feedback": prep.fbrow or None,
         "name": name, "booth": booth.get("booth", ""), "headcount": booth.get("headcount"),
         "industry": c.get("industry", "未知"), "nature": c.get("nature", "未知"),
@@ -2064,27 +2190,9 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
         "province": c.get("province", ""),
         "scale_tier": c.get("scale_tier") or R.classify_scale(
             c.get("nature"), c.get("name", ""), c.get("industry")),
-        "state": prep.state_final, "priority": m["priority"],
-        "original_state": guard["original_state"],
-        # 推断态不展示任何具体岗位名：那些名字是按行业猜的，不是企业证据
-        # （旧数据 llm_match 里就有「state=inferred 却带岗位名」的自相矛盾行）。
-        # 原值保留在 original_matched_jobs 供核对。
-        "matched_jobs": (_dedup(m_eff["matched_jobs"]) if prep.state_final == "hit" else []),
-        "original_matched_jobs": m["matched_jobs"],
-        # 对齐时被剔除的岗位名（只影响展示与「明确命中」判定，企业不删除）
-        "dropped_jobs": ev["dropped_jobs"],
-        # llm_match 里的 reason 是早期按别的画像生成的（常写「学生专业为
-        # 管理科学与工程」），且会把「管培生」「业务推动」说成「干的活相近」；
-        # 明确命中的理由改为按**对齐后仍存活**的岗位重写，推断企业换成
-        # 与画像无关、只讲证据状态的中性理由。
-        "reason": ((prep.u.get("reason") or "按行业与主营业务判断，未查到具体岗位公告，建议现场确认。")
-                   if prep.unknown else
-                   (("按「%s」行业推断，尚未找到与意向岗位明确对口的证据，建议现场确认。"
-                     % c.get("industry", "未知")) if prep.state_final == "inferred"
-                    else (intent_semantics.align_reason(
-                        [p for p in ev["aligned_all"] if p[0] in ev["real"]], ctx.intent_sem) or m["reason"]))),
-        "verify_question": (prep.ask_question if prep.state_final == "inferred"
-                            else m["verify_question"]),
+        "priority": m["priority"],
+        # state / matched_jobs / original_state / original_matched_jobs /
+        # dropped_jobs / reason / verify_question 已收进 decision，不双写。
         # hits/misses 是截断后的展示清单；*_total 是去重后的真实条数，
         # 页面按它标「等 N 个 / 示例 x/y」，避免学生以为企业只招这几类。
         "hits": prep.hits, "misses": prep.misses, "job_count": len(prep.jobs),
@@ -2126,9 +2234,6 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
                       if (str(c.get("biz_scope") or "").strip() and prep.js != "校招公告")
                       else ""),
         "infer_likely": (prep.fit_info["jobs"] or prep.likely),
-        "infer_via": (("job-profile" if prep.fit_info.get("mode") == "profile" else "biz-fit")
-                      if (prep.fit_info["via"] == "llm" and m_eff["state"] == "inferred")
-                      else (prep.u.get("via", "") if prep.unknown else "")),
         # 业务交叉判定：yes / ask / no（no 的页面收进「与你的方向无关」折叠组，
         # 数据不删、展位号不变、导逛路线不变；0 岗 ≠ 不招）。
         "fit": (prep.fit if m_eff["state"] == "inferred" else ""),
@@ -2167,7 +2272,7 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
         "ind_code": str(c.get("ind_code") or ""),
         "ind_name": (biz_recheck._code_name(c.get("ind_code"))
                      if c.get("ind_code") else ""),
-        "gaps": ev["gaps"], "questions": prep.qs[:2],
+        "gaps": ev["gaps"],
         "score": ev["sc"]["score"], "effective_weight": ev["sc"]["effective_weight"],
         "parts": ev["sc"]["parts"],
         "evidence": {"source": c.get("source", ""), "date": c.get("date", ""),
@@ -2489,7 +2594,7 @@ def rank_sort_key(row):
     return (
         1 if (row.get("feedback") or {}).get("result") == "no" else 0,
         1 if (row.get("fit") == "no" and (row.get("biz_fit") or {}).get("via") == "llm"
-             and row["state"] == "inferred") else 0,
+             and row["decision"]["state"] == "inferred") else 0,
         rank_tier(row),
         1 if _only_ask(row) else 0,
         # 细分产业带：同一条产业带的企业先聚在一起（生物药 > 器械诊断 > 化学药
@@ -2497,7 +2602,7 @@ def rank_sort_key(row):
         # 全是 0，等于规则不变。
         sector_rank(row),
         -row["score"],
-        0 if row["state"] == "hit" else 1,
+        0 if row["decision"]["state"] == "hit" else 1,
         str(row.get("booth") or "999"),
         row["name"])
 
@@ -2587,7 +2692,7 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
         # 名次理由要能解释「为什么它排在后面」：先给复检分层，再给分数。
         # 只写分数会让人以为 85.2 分 = 对口，实际分数里没有岗位匹配度。
         _st_txt = {"hit": "有真实 JD 命中", "inferred": "按行业推断待核实",
-                   "miss": "无对口岗位"}.get(r["state"], r["state"])
+                   "miss": "无对口岗位"}.get(r["decision"]["state"], r["decision"]["state"])
         _t = rank_tier(r)
         if _t == 1:
             # 说清是**哪一道复核**：主营复核（大模型，判 yes/ask/no，判 no 已撤榜）
@@ -2629,7 +2734,7 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
         if (r.get("feedback") or {}).get("result") == "no":
             r["rank_reason"] += "；现场确认不招，已顺延（保留在队尾供核对）"
         if (r.get("fit") == "no" and (r.get("biz_fit") or {}).get("via") == "llm"
-                and r["state"] == "inferred"):
+                and r["decision"]["state"] == "inferred"):
             r["rank_reason"] += "；主营方向与你的意向不交叉，已顺延到队尾"
         # 细分产业带：同一条带上先排，理由要能念出来（「这家是化学药，隔一层」），
         # 否则学生看不出为什么同分的两家一前一后。
@@ -2709,16 +2814,22 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
             "companies": len(rows),
             # 与卡片上的「N 条岗位记录」同口径：批次名 / 专业类目 / 招考名目不算岗位
             "jobs": sum(len(_clean_jobs(c.get("jobs"))) for c in companies.values()),
-            "states": dict(Counter(r["state"] for r in rows)),
+            "states": dict(Counter(r["decision"]["state"] for r in rows)),
             "distinct_gap_sets": len(set(tuple(sorted(g["why"] for g in r["gaps"])) for r in rows)),
-            "distinct_reasons": len(set(r["reason"] for r in rows)),
-            "distinct_questions": len(set(tuple(q["q"] for q in r["questions"]) for r in rows)),
+            "distinct_reasons": len(set(next(
+                (x["text"] for x in r["decision"]["reasons"] if x["kind"] == "primary"), "")
+                for r in rows)),
+            "distinct_questions": len(set(tuple(
+                q["q"] for q in r["decision"]["questions"]) for r in rows)),
             "with_evidence_url": sum(1 for r in rows if r["evidence"]["source"]),
             "with_nearby": sum(1 for r in rows if r["nearby"]),
-            "trust": dict(Counter(r["trust"] for r in rows)),
-            "guard": dict(Counter(r["guard"]["action"] for r in rows)),
-            "masked_job_names": sum(len(r["guard"]["bad_jobs"]) for r in rows),
-            "state_fixes": sum(1 for r in rows if r["guard"]["state_fix"]),
+            # 2026-11-29：删 trust 三档统计（confidence 已从 provenance 移除）。
+            "questions_by_kind": dict(Counter(
+                q.get("kind", "") for r in rows
+                for q in r["decision"]["questions"])),
+            "guard": dict(Counter(r["decision"]["action"] for r in rows)),
+            "masked_job_names": sum(len(r["decision"]["masked_jobs"]) for r in rows),
+            "state_fixes": sum(1 for r in rows if r["decision"]["state_fix"]),
             "feedback": dict(Counter((r.get("feedback") or {}).get("result", "none") for r in rows)),
             "realtime": True, "writeback": True,
             "active_fair_id": profile.get("fair_id", ""),
@@ -2761,8 +2872,8 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
         "excluded_campus": {"count": len(_campus_names), "names": _campus_names},
         # 保留下来的推断企业里，岗位来源是否齐全的分类统计
         "infer_source": {
-            "with_jobs_partial": sum(1 for r in rows if r["state"] == "inferred" and r["job_count"]),
-            "zero_jobs": sum(1 for r in rows if r["state"] == "inferred" and not r["job_count"]),
+            "with_jobs_partial": sum(1 for r in rows if r["decision"]["state"] == "inferred" and r["job_count"]),
+            "zero_jobs": sum(1 for r in rows if r["decision"]["state"] == "inferred" and not r["job_count"]),
         },
         "rows": rows,
         # 名单口径：count=0 表示没导入名单（全库口径）。missing 是名单里没进榜的

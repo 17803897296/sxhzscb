@@ -31,8 +31,9 @@ DATA = os.path.join(HERE, "data")
 LIVE_DB = os.path.join(DATA, "careersafari.db")          # 活库（岗位、画像、命中）
 ENRICH_DB = os.path.join(DATA, "fair2026_enrich.db")     # 145 家增补档案（含行业码）
 V42_DB = os.path.join(DATA, "fair2026_v42.db")           # v4.2 档案
-CAMPUS_DB = os.path.join(DATA, "campus_recheck.db")      # 校招来源核验
 CODEBOOK_DB = os.path.join(DATA, "codebook.db")          # 岗位层级/职能码表
+# 注：校招来源二次核实库（campus_recheck.db 及其 "≥3 才认校招、1-2 岗降级 websearch"
+# 规则）已于 2026-11-23 彻底移除，CAMPUS_DB 常量同步删除。校招一律以活库 company_jobs 的 jobSource 为准。
 
 # 活库就绪标记：确认过一次就不再重复 stat（连接是高频路径）。
 _live_ready = False

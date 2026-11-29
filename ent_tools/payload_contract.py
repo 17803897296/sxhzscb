@@ -27,7 +27,7 @@ _TYPE_NAMES = {
     type(None): "null",
 }
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 4
 
 
 class PayloadContractError(Exception):
@@ -40,7 +40,25 @@ def load_schema():
 
 
 def _check_type(value, decl, where, errors):
-    """decl 形如 "string" / "object|null"；bool 是 int 的子类，先判。"""
+    """decl 形如 "string" / "object|null"；dict 声明表示嵌套对象（逐字段递归）。
+
+    2026-11-28 provenance 收敛后 schema 出现首个嵌套对象字段，校验器补递归能力：
+    decl = {"confidence":"string","verified":"boolean",...} 时，value 必须是
+    dict 且含全部子键、逐键类型匹配；不多不少（闭集，防字段回流）。
+    """
+    if isinstance(decl, dict):
+        if not isinstance(value, dict):
+            errors.append("%s: 期望嵌套 object，实际 %s" % (where, type(value).__name__))
+            return
+        missing = set(decl) - set(value)
+        extra = set(value) - set(decl)
+        for k in sorted(missing):
+            errors.append("%s.%s: 嵌套对象缺必填键" % (where, k))
+        for k in sorted(extra):
+            errors.append("%s.%s: 嵌套对象出现契约外字段" % (where, k))
+        for k in sorted(set(decl) & set(value)):
+            _check_type(value[k], decl[k], "%s.%s" % (where, k), errors)
+        return
     allowed = [s.strip() for s in decl.split("|")]
     t = _TYPE_NAMES[type(value)]
     if t == "boolean" and "boolean" not in allowed:
@@ -80,8 +98,25 @@ def validate(payload):
             else:
                 _check_type(row[key], decl, "rows[%d].%s" % (i, key), errors)
         # 结构不变式：state 的取值域（三态分级是匹配端的基本约定）
-        if row.get("state") not in ("hit", "inferred", "miss"):
-            errors.append("rows[%d].state=%r 不在 {hit,inferred,miss}" % (i, row.get("state")))
+        # 2026-11-28 MatchDecision 收敛后，权威状态在 decision 里。
+        dec = row.get("decision") or {}
+        if dec.get("state") not in ("hit", "inferred", "miss"):
+            errors.append("rows[%d].decision.state=%r 不在 {hit,inferred,miss}"
+                          % (i, dec.get("state")))
+        # 决策日志：每条 reasons 必须带 kind/text，且 primary 恰好一条。
+        # 这是「带决策日志的结果」的硬约束——散字段时代没人能验这一点。
+        reasons = dec.get("reasons") or []
+        kinds = [x.get("kind") for x in reasons if isinstance(x, dict)]
+        if len(kinds) != len(reasons):
+            errors.append("rows[%d].decision.reasons 存在非对象条目" % i)
+        if kinds.count("primary") != 1:
+            errors.append("rows[%d].decision.reasons primary 条数=%d，应为 1"
+                          % (i, kinds.count("primary")))
+        for j, x in enumerate(reasons):
+            if not isinstance(x, dict):
+                continue
+            if not isinstance(x.get("text"), str):
+                errors.append("rows[%d].decision.reasons[%d].text 必须是字符串" % (i, j))
     return errors
 
 
