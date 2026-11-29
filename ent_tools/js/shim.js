@@ -43,6 +43,15 @@ function _fairId() {
   return "FAIR-" + out;
 }
 
+/* 结果卡标题：原来把整串方向拼进来，交代经历时能长到两行，把版式压垮。
+   现在只取「专业 · 第一段经历 · 阶段」三个短要素。 */
+function headlineOf(a, fair) {
+  var first = (a.internships && a.internships[0] && a.internships[0].post)
+           || (a.competitions && a.competitions[0] && a.competitions[0].name) || "";
+  return [a.major || (a.identity && a.identity.major) || "", first, fair.stage_detail]
+    .filter(Boolean).join(" · ") || "未填完整";
+}
+
 function _buildDocument(body) {
   const a = body.answers || {};
   const fair = a.fair || {};
@@ -73,14 +82,21 @@ function _buildDocument(body) {
 
   const traits = [];
   if (a.intended_jobs && a.intended_jobs.length) traits.push("意向岗位：" + a.intended_jobs.join("、"));
-  if (a.direction_interest) traits.push("实习：" + a.direction_interest);
+  /* 经历只报数量：整串经历在下面「方向」那一行已经有了，标题区再复述一遍
+     会把首屏撑到三行。老画像没有结构化数组时退回原句。 */
+  const _expN = [["实习", (a.internships || []).length], ["竞赛", (a.competitions || []).length],
+                 ["论文", (a.papers || []).length]].filter(x => x[1] > 0)
+                   .map(x => x[0] + " " + x[1]).join("、");
+  if (_expN) traits.push("经历：" + _expN);
+  else if (a.direction_interest) traits.push("经历：" + a.direction_interest);
   if (a.region) traits.push("期望城市：" + a.region);
-  if (fair.stage_detail) traits.push("批次：" + fair.stage_detail);
-  else traits.push("批次：" + COHORT_DETAIL + "（研三 / 大四，按校招）");
+  /* 「秋招校招」两个词并排读着重复，显示层只留「秋招」；数据里仍是原值。 */
+  const _stage = String(fair.stage_detail || COHORT_DETAIL).replace(/校招$/, "") || "秋招";
+  traits.push("批次：" + _stage);
   if (sum > 0) {
     const top = dims.map(([k, l]) => [l, Number(values[k]) || 0])
                     .filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
-    traits.push("偏好权重（排序用）：" + top.map(x => x[0] + x[1]).join("、"));
+    traits.push("偏好权重：" + top.map(x => String(x[0]).replace(/（.*?）/g, "") + x[1]).join("、"));
   } else {
     traits.push("未填偏好权重，按默认五项 100 处理");
   }
@@ -128,6 +144,11 @@ function _buildDocument(body) {
       intended_jobs: a.intended_jobs || [],
       tri_weights,
       direction_interest: a.direction_interest || "",
+      /* 结构化经历原样带进画像：direction_interest 只是拼成一行的摘要，
+         「赛事等级」「作品内容」这些判别力最强的字段只有明细里有，不能在这一层丢掉。 */
+      internships: a.internships || [],
+      competitions: a.competitions || [],
+      papers: a.papers || [],
       region: a.region || "", timeline: a.timeline || "",
       major_fit: a.major_fit || "不限专业，都看看",
       values, skills: r.skills || [],
@@ -149,14 +170,14 @@ function _buildDocument(body) {
     },
     quality: {
       score,
-      level: score >= 85 ? "可直接进入匹配" : score >= 60 ? "建议补充几项" : "信息偏少",
+      level: score >= 85 ? "可直接进入匹配" : score >= 60 ? "建议补充信息" : "信息偏少",
       missing,
       warnings: [FAIR_ONLINE
-        ? "同源服务模式：画像会写入 careersafari.db，匹配端报告按最新画像重建"
+        ? "画像已存到本机；匹配端报告会按这份画像重算"
         : "离线模式：画像存在浏览器本地，点下载 JSON 后运行 fair_ingest.py 即可入库"]
     },
     summary: {
-      headline: [a.region, a.direction_interest, fair.stage_detail].filter(Boolean).join(" · ") || "未填完整",
+      headline: headlineOf(a, fair),
       traits
     },
     notes: [FAIR_ONLINE
