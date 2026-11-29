@@ -464,7 +464,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"ok": False, "computing": True,
                                 "started": _RECOMPUTE.get("started"),
                                 "profile": _RECOMPUTE.get("profile"),
-                                "note": "正在按你的画像重算全部企业的岗位匹配（约 1–3 分钟），请稍候……"})
+                                "note": "正在重算企业匹配（1–3 分钟）"})
                     return
                 if not os.path.exists(PAYLOAD):
                     fair_bridge.build()

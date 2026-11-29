@@ -218,10 +218,10 @@ html = html.replace('<a class="toplink" href="/">完整版 →</a>',
                     "" if OFFLINE_FULL else PORTAL_LINK)
 html = html.replace(
     '<p class="muted small">点下面的选项，或者直接打字。只问 4 个问题，一分钟左右，最后给你一份可以下载的 JSON。</p>',
-    '<p class="muted small">面向研三 / 大四：按校招画像生成。点选项或直接打字，一分钟左右，最后给你一份可以下载的 JSON。</p>')
+    '<p class="muted small">答完给一份可下载的画像 JSON。</p>')
 html = html.replace(
     '<span>CareerSafari · 双选会采集端 · 只采集与导出画像，不做岗位推荐</span>',
-    '<span>CareerSafari · 双选会采集端 · 采集画像 + 按专业/实习推荐候选岗位（由学生勾选）</span>')
+    '<span>CareerSafari · 双选会采集端</span>')
 
 # 三端协调报告：把采集端画像 + 企业端 118 家 + 匹配端模型结果内联进页面。
 # 页面形式不变，只把 #mres 的内容换成完善报告（见 fair_report_js.py）。

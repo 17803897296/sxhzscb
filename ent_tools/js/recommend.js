@@ -148,7 +148,7 @@ function _jobRecommendRules(major, exps, skills, exclude) {
 function jobRecommendStep() {
   return {
     id: 'job-recommend', kind: 'card',
-    ask: '根据你说的专业和实习 / 竞赛 / 论文，我先给几个今年校招能投的岗位，勾几个最想去的；不满意可以换一批。',
+    ask: '下面这些岗位今年校招能投，勾选想去的。',
     async render() {
       const a = state.answers;
       const major = (a.identity && a.identity.major) || a.major || '';
@@ -164,11 +164,25 @@ function jobRecommendStep() {
       const competitions = bag('competitions');
       const papers = bag('papers');
       const skills = bag('skills');
-      // v13：问卷里刚填的「实习 / 竞赛 / 论文」也并进去，题不白问
+      // v16（2026-11-29）：问卷经历改成表格式后，按三类分别并入。
+      // 旧写法把整句 direction_interest 塞进 internships，竞赛和论文会被当成实习喂给
+      // 模型；而 job_recommend 的 v14 口径本来就是三类分开算的。
+      const typedExp = function(k) {
+        return (a[k] || []).map(function(o) {
+          try { return expLine(o, k); } catch (e) { return ''; }
+        }).filter(Boolean);
+      };
+      const typedIn = typedExp('internships');
+      const typedComp = typedExp('competitions');
+      const typedPaper = typedExp('papers');
+      typedIn.forEach(function(t) { if (internships.indexOf(t) < 0) internships.push(t); });
+      typedComp.forEach(function(t) { if (competitions.indexOf(t) < 0) competitions.push(t); });
+      typedPaper.forEach(function(t) { if (papers.indexOf(t) < 0) papers.push(t); });
+      // 老画像 / 离线垫片里只有一句话时，仍按实习兜底，保证经历不丢
       const typed = String(a.direction_interest || '').trim();
-      if (typed && typed !== '跳过' && internships.indexOf(typed) < 0) internships.push(typed);
+      const typedN = typedIn.length + typedComp.length + typedPaper.length;
+      if (!typedN && typed && typed !== '跳过' && internships.indexOf(typed) < 0) internships.push(typed);
       const allExps = internships.concat(competitions, papers);
-      const basis = allExps.length ? allExps.join('；') : (major ? major + ' 的核心课程' : '尚未提供经历');
       // 教培题排在推荐之前，这里能直接读到学生是否接受「不限专业」岗位
       const acceptNoMajor = (a.accept_no_major === true);
       let cands = [], tag = '', notice = '', tierLabel = '', curTier = 0;
@@ -213,10 +227,14 @@ function jobRecommendStep() {
         crossMajor = !!r.cross_major;
         hasNext = !!r.has_next;
         cands = r.candidates || [];
-        tag = (r.mode === 'llm-web') ? '（联网搜索 · 真实校招口径）'
-            : (r.mode === 'llm') ? '（模型生成 · 校招口径）'
-            : (FAIR_ONLINE ? '（规则兜底 · 校招口径）' : '（离线规则 · 双击模式）');
-        notice = r.notice || '点一个岗位看推荐依据。';
+        tag = (r.mode === 'llm-web') ? '（联网搜索 · 校招）'
+            : (r.mode === 'llm') ? '（模型生成 · 校招）'
+            : (FAIR_ONLINE ? '（规则匹配 · 校招）' : '（离线 · 双击模式）');
+        /* 服务端的 notice 是给维护者读的长句（含层级名与换层规则），学生只需要
+           知道本层还剩几个；跨专业警告另由 tierEl 承担。 */
+        notice = (typeof r.pool_left === 'number')
+          ? (r.pool_left > 0 ? '本层还剩 ' + r.pool_left + ' 个' : '这一层能给的都看过了')
+          : '';
       }
       await load();
       const html = '<div class="chat-card">' +
@@ -224,10 +242,9 @@ function jobRecommendStep() {
         (FAIR_ONLINE ? '' :
           '<div class="cc-sub" style="color:#b45309">你现在是双击打开（离线模式），推荐不调模型。想让模型按你的专业和实习生成，请用 <b>统一入口首页（/）</b> 打开本页。</div>') +
         '<div class="cc-sub" id="job-tier" style="color:#2563eb;font-weight:600"></div>' +
-        '<div class="cc-sub">依据：' + esc(basis) + '。都是校招可投的具体岗位名；勾了才算数，不会写进任何企业资料。</div>' +
         '<div class="cc-chips" id="job-cands"></div>' +
         '<div class="cc-sub muted" id="job-why"></div>' +
-        '<input id="job-custom" type="text" maxlength="120" placeholder="还想加别的岗位？直接写，用逗号分开">' +
+        '<input id="job-custom" type="text" maxlength="120" placeholder="也可以自己写岗位，逗号分开">' +
         '<div class="cc-actions">' +
           '<button type="button" class="btn btn-g" data-act="refresh">不满意，换一批</button>' +
           '<button type="button" class="btn btn-g" data-act="relax" style="display:none;color:#b45309;border-color:#f0c68a">放宽一档：看跨专业岗位</button>' +
@@ -262,11 +279,9 @@ function jobRecommendStep() {
           root.querySelector('#job-tag').textContent = tag;
           var tierEl = root.querySelector('#job-tier');
           if (tierEl) {
-            tierEl.textContent = tierLabel
-              ? ((crossMajor ? '⚠ 当前口径：' : '当前口径：') + tierLabel
-                 + (crossMajor ? '（这些岗位不要求你的专业，和上面的对口岗位不是一回事）' : ''))
-              : '';
-            tierEl.style.color = crossMajor ? '#b45309' : '#2563eb';
+            tierEl.textContent = crossMajor
+              ? '⚠ 这些岗位不要求你的专业，和上面的对口岗位不是一回事' : '';
+            tierEl.style.color = '#b45309';
           }
           whyBox.textContent = notice;
           if (relaxBtn) relaxBtn.style.display = (hasNext && !blocked) ? '' : 'none';
@@ -347,12 +362,11 @@ function rankingStep(kind, title, desc, items, applyKey) {
     async render() {
       let order = [];
       const html = '<div class="chat-card">'
-        + '<div class="cc-title">' + esc(title) + '</div>'
-        + '<div class="cc-sub">' + esc(desc) + '</div>'
+        + (desc ? '<div class="cc-sub">' + esc(desc) + '</div>' : '')
         + '<div class="cc-chips" id="rank-chips">'
         + items.map(function(it){ return '<button type="button" class="chip" data-it="' + esc(it) + '">' + esc(it) + '</button>'; }).join('')
         + '</div>'
-        + '<div class="cc-sub" id="rank-order" style="margin-top:8px">已选顺序：（点标签按看重程度排序，可再点取消）</div>'
+        + '<div class="cc-sub" id="rank-order" style="margin-top:8px">按重要程度依次点，再点取消</div>'
         + '<div class="cc-actions">'
         + '<button type="button" class="btn btn-p" data-act="ok">确定</button>'
         + '<button type="button" class="btn btn-g" data-act="reset">重置</button>'
@@ -361,15 +375,17 @@ function rankingStep(kind, title, desc, items, applyKey) {
       return makeCard(html, function(root, done) {
         const chips = root.querySelector('#rank-chips');
         const orderEl = root.querySelector('#rank-order');
+        const resetBtn = root.querySelector('[data-act="reset"]');
         const paint = function() {
           chips.querySelectorAll('.chip').forEach(function(b){
             const it = b.dataset.it;
             if (order.indexOf(it) >= 0) { b.style.background = 'var(--accent, #2563eb)'; b.style.color = '#fff'; }
             else { b.style.background = ''; b.style.color = ''; }
           });
-          orderEl.innerHTML = '已选顺序：' + (order.length
-            ? order.map(function(it, i){ return (i+1) + '.' + esc(it); }).join(' ＞ ')
-            : '（点标签按看重程度排序，可再点取消）');
+          if (resetBtn) resetBtn.style.display = order.length ? '' : 'none';   // 没选就没得重置
+          orderEl.innerHTML = order.length
+            ? '已选顺序：' + order.map(function(it, i){ return (i+1) + '.' + esc(it); }).join(' ＞ ')
+            : '按重要程度依次点，再点取消';
         };
         chips.querySelectorAll('.chip').forEach(function(b){
           b.onclick = function() {
@@ -384,20 +400,20 @@ function rankingStep(kind, title, desc, items, applyKey) {
           order.forEach(function(it, i){ d[it] = i + 1; });
           let tail = order.length + 1;
           items.forEach(function(it){ if (!(it in d)) d[it] = tail++; });
-          done({ value: d });
+          // picked 只记学生真正点过的，回显用；value 仍是完整名次表（后端要）
+          done({ value: d, picked: order.slice(), skipped: order.length === 0 });
         };
         root.querySelector('[data-act="reset"]').onclick = function() { order = []; paint(); };
         root.querySelector('[data-act="skip"]').onclick = function() {
           const d = {}; items.forEach(function(it, i){ d[it] = i + 1; });
-          done({ value: d });
+          done({ value: d, skipped: true });
         };
         paint();
       });
     },
     summary(res) {
-      if (!res || !res.value) return '未排序（用默认）';
-      const keys = Object.keys(res.value).sort(function(a,b){ return res.value[a]-res.value[b]; });
-      return '排序：' + keys.map(function(k){ return k + '#' + res.value[k]; }).join('、');
+      if (!res || res.skipped || !(res.picked || []).length) return '用默认顺序';
+      return res.picked.map(function(k){ return k + ' ' + res.value[k]; }).join(' · ');
     },
     apply(res) { if (!res || res.skipped) return; state.answers[applyKey] = res.value; },
     reset() { state.answers[applyKey] = {}; },
@@ -405,22 +421,22 @@ function rankingStep(kind, title, desc, items, applyKey) {
 }
 function cityRankStep() {
   return rankingStep('city',
-    '给这几类城市排个序（最看重的排最前）',
-    '城市条件按 7 类算分：一线 / 新一线 / 其他省会 / 经济发达 / 交通发达 / 生态友好 / 其他。按你找工作时看重程度点一下，最多点的排最前；不点用默认顺序。一家企业命中多类时，取你最看重的那类算分。',
+    '给这几类城市排个序，最看重的排最前',
+    '企业命中多类时，取你最看重的那类算分。',
     ['一线','新一线','其他省会','经济发达','交通发达','生态友好','其他'],
     'city_rank');
 }
 function companyTypeRankStep() {
   return rankingStep('ct',
-    '给三类企业排个序（最想去的排最前）',
-    '企业类型分三档：国央企 / 民企 / 外企。按你的偏好点一下排序；不点用默认顺序。',
+    '给三类企业排个序，最想去的排最前',
+    '',
     ['国央企','民企','外企'],
     'company_type_rank');
 }
 function industryRankStep() {
   return rankingStep('ind',
-    '给这些行业排个序（最想进的排最前）',
-    '行业只做排序偏好（对口是硬约束，不对口的不进推荐）。按你感兴趣程度点一下排序；不点用默认顺序。',
+    '给这些行业排个序，最想进的排最前',
+    '对口是硬约束，这里只排偏好。',
     ['IT','金融','制造','建筑','医药','能源','教育','消费','未知'],
     'industry_rank');
 }
