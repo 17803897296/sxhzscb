@@ -327,6 +327,230 @@ function shortAt(s,n){
   return (i>n*0.5 ? s.slice(0,i) : s.slice(0,n))+'…';
 }
 function stateLabel(s){ return s==='hit'?'明确命中':s==='inferred'?'推断待核实':'不对口'; }
+
+/* ---------- 现场重点 + 现场薪酬回流（2026-12-04） ----------
+   两件事严格分开：
+   ① 关注项（薪酬 / 作息）只决定报告突出显示什么、提问怎么排，不进 calcOne 的权重，
+      否则「选了薪酬」会变成「薪酬权重变高」，等于偷偷改分；
+   ② 现场薪酬由学生提交、项目组审核，只有审核通过的记录才对外显示，并注明
+      「展位口述 · 学生转述」，与公开招聘来源分开，不混成一条证据。 */
+var FIELD_LABEL={salary:'薪酬',schedule:'作息'};
+var FIELD_API='/api/fair/field-feedback';
+var publishedSalary={};       // 企业名 → 审核通过的现场记录[]
+var publishedSig='';
+var fieldOverride=null;       // {scope, fields} 本次会话内临时切换
+
+function fieldScope(P){ return String((P&&P.fair_id)||''); }
+
+function fieldPriorities(P){
+  let f=(P&&Array.isArray(P.field_priorities))?P.field_priorities.slice():[];
+  try{
+    const saved=JSON.parse(localStorage.getItem('fair_field_priorities:'+fieldScope(P))||'null');
+    if(Array.isArray(saved)) f=saved;
+  }catch(err){}
+  if(fieldOverride&&fieldOverride.scope===fieldScope(P)) f=fieldOverride.fields;
+  return f.filter(function(k){ return Object.prototype.hasOwnProperty.call(FIELD_LABEL,k); })
+          .filter(function(k,i,a){ return a.indexOf(k)===i; });
+}
+
+function fbAmount(x){
+  const n=function(v){ return String(v).replace(/\B(?=(\d{3})+(?!\d))/g,','); };
+  return n(x.amount_min)+(x.amount_min===x.amount_max?'':'–'+n(x.amount_max))
+    +(x.pay_period==='year'?' 元/年':' 元/月');
+}
+function fbScope(x){
+  const tax={before:'税前',after:'税后',unknown:'税前税后待确认'}[x.tax]||'';
+  const pay={base:'仅基本工资',total:'含绩效或奖金',unknown:'构成待确认'}[x.pay_scope]||'';
+  return [x.job,x.city,x.batch,tax,pay].filter(Boolean).join(' · ');
+}
+
+/* 一家企业最多突出两项：先按学生选的关注项，空位再按画像权重最高的维度补。
+   没选关注项时就是「权重最高的两项」，和没有这个功能时的阅读顺序一致。 */
+function focusItems(r,P,compact){
+  const pri=fieldPriorities(P);
+  const items=[];
+  const cands=(function(){
+    const m=(r.salary_target_jobs||r.matched_jobs||[]).filter(Boolean);
+    const uniq=m.filter(function(v,i){ return m.indexOf(v)===i; });
+    if(uniq.length) return uniq;
+    const jt=r.job_titles||[];
+    return jt.length===1?jt:[];      // 只有唯一岗位时才敢认定「就是它」
+  })();
+  const hit=function(job){ return !cands.length || cands.indexOf(job)>=0; };
+  const fieldRecs=(publishedSalary[r.name]||[]).filter(function(x){ return hit(x.job); });
+  const online=(r.salary_jobs||[]).filter(function(j){ return hit(j.title); });
+  const answered={};
+  fieldRecs.forEach(function(x){ answered[x.job]=1; });
+  online.forEach(function(j){ answered[j.title]=1; });
+  const missing=cands.filter(function(t){ return !answered[t]; });
+
+  if(pri.indexOf('salary')>=0){
+    if(fieldRecs.length) items.push({label:'薪酬',text:fbAmount(fieldRecs[0]),state:'现场参考',tone:'ok'});
+    else if(online.length) items.push({label:'薪酬',text:online[0].salary,state:'招聘来源参考',tone:'ok'});
+    else items.push({label:'薪酬',
+      text:(missing.length?missing.slice(0,2).join('、'):'目标岗位')+' 的薪酬范围',
+      state:'待现场确认',tone:'ask'});
+  }
+  if(pri.indexOf('schedule')>=0){
+    const clue=(r.clues||[]).filter(function(c){
+      return c&&c.value&&/工作强度|加班|双休|作息/.test(String(c.field||'')+' '+String(c.value));
+    })[0];
+    if(clue) items.push({label:'作息',text:short(clue.value,compact?26:100),state:'已有线索',tone:'ok'});
+    else items.push({label:'作息',text:'双休与加班安排',state:'待现场确认',tone:'ask'});
+  }
+  const weighted=(r.parts||[]).filter(function(p){ return Number(P.weights[p.id])>0; })
+    .slice().sort(function(a,b){ return P.weights[b.id]-P.weights[a.id]; });
+  for(let i=0;i<weighted.length && items.length<2;i++){
+    const p=weighted[i];
+    if(items.some(function(x){ return x.label===p.name; })) continue;
+    const basis=String(p.basis||'');
+    const lack=!basis||/缺数据|缺失|未知|未采到|没有数据|暂无/.test(basis);
+    items.push({label:p.name,text:lack?'可向展位确认':short(basis,compact?26:90),
+                state:lack?'待现场确认':'画像权重最高',tone:lack?'ask':'dim'});
+  }
+  return items.slice(0,2);
+}
+
+/* 榜单行：只放两枚标签，够扫读，不占版面 */
+function focusTagLine(r,P){
+  let items=[];
+  try{ items=focusItems(r,P,true); }catch(err){ return ''; }
+  if(!items.length) return '';
+  return '<div class="line focus-tags">'+items.map(function(x){
+    return '<span class="ftag '+(x.tone||'')+'"><b>'+e(x.label)+'</b>'+e(x.text)
+      +'<i>'+e(x.state)+'</i></span>';
+  }).join('')+'</div>';
+}
+
+function salaryFormHTML(r){
+  const opts=(r.job_titles||[]).slice(0,30).map(function(t){
+    return '<option value="'+e(t)+'">'+e(t)+'</option>';
+  }).join('');
+  const today=new Date().toISOString().slice(0,10);
+  return '<form class="fform" data-fb-form hidden data-company="'+e(r.name)+'">'
+   + '<div class="frow"><label>岗位<select name="job" required>'+(opts||'<option value="">（这家没有岗位名，请从完整报告进入）</option>')+'</select></label>'
+   + '<label>工作城市<input name="city" required maxlength="40" value="'+e(r.city||'')+'"></label></div>'
+   + '<div class="frow"><label>招聘批次<input name="batch" required maxlength="48" placeholder="如 2026 秋招 / 补录"></label>'
+   + '<label>双选会日期<input name="event_date" type="date" required value="'+today+'"></label></div>'
+   + '<div class="frow"><label>月薪下限（元）<input name="amount_min" type="number" min="1" max="99999999" required></label>'
+   + '<label>月薪上限（元）<input name="amount_max" type="number" min="1" max="99999999" required></label></div>'
+   + '<div class="frow"><label>周期<select name="pay_period"><option value="month">月薪</option><option value="year">年薪</option></select></label>'
+   + '<label>税前 / 税后<select name="tax"><option value="before">税前</option><option value="after">税后</option><option value="unknown">不确定</option></select></label></div>'
+   + '<div class="frow"><label>金额包含<select name="pay_scope"><option value="base">仅基本工资</option><option value="total">含绩效或奖金</option><option value="unknown">不确定</option></select></label>'
+   + '<label>备注（仅项目组可见）<input name="note" maxlength="240"></label></div>'
+   + '<div class="frow fsub"><button type="submit">提交，等待审核</button>'
+   + '<button type="button" data-fb-close>取消</button>'
+   + '<span class="fmsg" data-fb-msg></span></div>'
+   + '</form>';
+}
+
+function focusBlockHTML(r,P){
+  const pri=fieldPriorities(P);
+  const chips=Object.keys(FIELD_LABEL).map(function(k){
+    const on=pri.indexOf(k)>=0;
+    return '<button type="button" class="fchip'+(on?' on':'')+'" data-focus-toggle="'+k
+      +'" aria-pressed="'+on+'">'+FIELD_LABEL[k]+'</button>';
+  }).join('');
+  const rows=focusItems(r,P,false).map(function(x){
+    return '<div class="fitem"><b>'+e(x.label)+'</b><span>'+e(x.text)+'</span>'
+      +'<i class="'+(x.tone||'')+'">'+e(x.state)+'</i></div>';
+  }).join('');
+  const recs=(publishedSalary[r.name]||[]);
+  return '<div class="focus">'
+   + '<div class="focus-h"><b>你关心的</b><span class="focus-chips">'+chips+'</span>'
+   +   '<button type="button" class="fbtn" data-fb-open="'+e(r.name)+'">记录现场答案</button></div>'
+   + rows
+   + '<div class="focus-note">关注项只影响显示与提问顺序，不进匹配分；'
+   +   '薪酬优先看这家企业的公开招聘来源，其次是审核通过的现场记录。</div>'
+   + (recs.length?'<div class="focus-recs"><div class="focus-sub">已审核的现场薪酬 · '
+       +recs.length+' 条</div>'+recs.map(function(x){
+         return '<div class="frec"><b>'+e(fbAmount(x))+'</b><span>'+e(fbScope(x))+'</span>'
+           +'<i>'+e(x.event_date)+' · 展位口述 · 学生转述</i></div>';
+       }).join('')+'</div>':'')
+   + salaryFormHTML(r)
+   + '</div>';
+}
+
+function loadPublishedSalary(){
+  if(!/^https?:$/.test(location.protocol||'')) return;   // 本地双击打开时没有服务端
+  fetch(FIELD_API,{cache:'no-store'}).then(function(res){
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    return res.json();
+  }).then(function(d){
+    if(!d||!d.ok||!Array.isArray(d.items)) return;
+    const sig=JSON.stringify(d.items);
+    if(sig===publishedSig) return;
+    publishedSig=sig;
+    const g={};
+    d.items.forEach(function(x){ (g[x.company]=g[x.company]||[]).push(x); });
+    publishedSalary=g;
+    if(injected) render();          // 数据变了才重绘，避免自触发
+  }).catch(function(){ /* 读不到就保持上一次的结果，下一轮再试 */ });
+}
+
+function fbMsg(form,txt){
+  const el=form.querySelector('[data-fb-msg]');
+  if(el) el.textContent=txt||'';
+}
+
+function fbSubmit(form){
+  const body={};
+  new FormData(form).forEach(function(v,k){ body[k]=v; });
+  body.company=form.getAttribute('data-company')||'';
+  body.amount_min=Number(body.amount_min); body.amount_max=Number(body.amount_max);
+  body.submission_id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID()
+    :('fb-'+Date.now()+'-'+Math.random().toString(16).slice(2));
+  if(!body.amount_min||!body.amount_max){ fbMsg(form,'请填写金额上下限。'); return; }
+  if(body.amount_max<body.amount_min){ fbMsg(form,'上限应不小于下限。'); return; }
+  const btn=form.querySelector('button[type=submit]');
+  if(btn) btn.disabled=true;
+  fbMsg(form,'提交中…');
+  fetch(FIELD_API,{method:'POST',headers:{'Content-Type':'application/json'},
+                   body:JSON.stringify(body)})
+   .then(function(res){ return res.json().then(function(j){ return {ok:res.ok,j:j}; }); })
+   .then(function(r){
+     if(btn) btn.disabled=false;
+     if(!r.ok||!r.j||!r.j.ok){ fbMsg(form,(r.j&&r.j.error)||'提交失败，请重试。'); return; }
+     form.reset(); form.hidden=true;
+     fbMsg(form,'已提交（编号 '+r.j.id+'），等待项目组审核；审核通过后其他同学才能看到。');
+   })
+   .catch(function(){ if(btn) btn.disabled=false; fbMsg(form,'网络不通，未提交成功。'); });
+}
+
+function bindFieldUI(){
+  if(window.__fieldUI) return;
+  window.__fieldUI=1;
+  document.addEventListener('click',function(ev){
+    const el=ev.target&&ev.target.closest?ev.target.closest('[data-focus-toggle],[data-fb-open],[data-fb-close]'):null;
+    if(!el) return;
+    if(el.hasAttribute('data-focus-toggle')){
+      const P=getProfile(), k=el.getAttribute('data-focus-toggle');
+      let f=fieldPriorities(P);
+      f=f.indexOf(k)>=0?f.filter(function(x){ return x!==k; }):f.concat([k]);
+      fieldOverride={scope:fieldScope(P),fields:f};
+      try{ localStorage.setItem('fair_field_priorities:'+fieldScope(P),JSON.stringify(f)); }catch(err){}
+      render();
+      return;
+    }
+    if(el.hasAttribute('data-fb-open')){
+      const sec=el.closest('.focus');
+      const form=sec&&sec.querySelector('[data-fb-form]');
+      if(form){ form.hidden=!form.hidden; if(!form.hidden) form.scrollIntoView({block:'nearest'}); }
+      return;
+    }
+    if(el.hasAttribute('data-fb-close')){
+      const form=el.closest('[data-fb-form]');
+      if(form) form.hidden=true;
+    }
+  });
+  document.addEventListener('submit',function(ev){
+    const form=ev.target&&ev.target.closest?ev.target.closest('[data-fb-form]'):null;
+    if(!form) return;
+    ev.preventDefault();
+    fbSubmit(form);
+  });
+}
+
 /* 「只有大类岗 ask」的企业（2026-11-17 用户定口径）：没有真实命中、没有推断
    命中，仅靠无方向的管培生/储备干部 ↔ 具体意向撑着——照常显示但全部后置
    到队尾。管培生↔管培生（意向本身是大类）算真命中，不进这条；有其他命中的
@@ -413,6 +637,7 @@ function getProfile(){
     home_city:f.home_city||a.home_city||D.profile.home_city||'',
     region:a.region||D.profile.region||'',
     weights:w,
+    field_priorities:(Array.isArray(a.field_priorities)?a.field_priorities:[]),
     city_rank:a.city_rank||RULES.city_rank_def,
     company_type_rank:a.company_type_rank||RULES.ct_rank_def,
     industry_rank:a.industry_rank||RULES.ind_rank_def,
@@ -683,6 +908,38 @@ const _salClues=function(co){
     return /薪|薪酬|收入|定薪/.test(String((c&&c.field)||''));
   }).length;
 };
+/* 2026-12-01：学历要求（只展示，不改分/不排序）。
+   仅从岗位 requirements 原文抽取学历词，不推断、不编造；
+   「211/985」是学校要求不是学历，不收；「学历专业见原文」无具体学历，不显示。
+   多学历并列（如「本科,博士,硕士」）保留原文全部层次，不自作主张取最低门槛。 */
+function _eduOf(req){
+  const s=String(req||'');
+  if(!s) return '';
+  const i=s.indexOf('要求：');
+  const seg=i>=0?s.slice(i+3):s;
+  if(/学历不限/.test(seg)) return '学历不限';
+  const found=[];
+  const re=/(博士研究生|硕士研究生|研究生|博士|硕士|本科|大专|专科)(及以上|以上|优先)?/g;
+  let m;
+  while((m=re.exec(seg))!==null){
+    const t=m[1]+(m[2]||'');
+    if(found.indexOf(t)<0) found.push(t);
+  }
+  /* 原文常重复表述（「本科及以上学历……本科」），同一层次只留信息量最大的那条：
+     带「及以上/以上」优先于光秃的层次词。不同层次（本科 vs 硕士）都保留。 */
+  const RANK=['博士','硕士','本科','大专'];
+  const levelOf=function(t){
+    for(let i=0;i<RANK.length;i++) if(t.indexOf(RANK[i])>=0) return i;
+    return 99;
+  };
+  const best={};
+  found.forEach(function(t){
+    const lv=levelOf(t);
+    if(best[lv]===undefined || t.length>best[lv].length) best[lv]=t;
+  });
+  const out=Object.keys(best).sort(function(a,b){return Number(a)-Number(b);}).map(function(k){return best[k];});
+  return out.slice(0,3).join('·');
+}
 /* 榜外企业档案页（2026-11-25）：完整报告过去只认「当前画像匹配榜单」里的公司，
    榜单外的 96 家在页面上根本打不开 —— 补了线索也看不到。这里给榜外企业一个
    简版档案：公司基本信息 + 岗位清单 + 补充线索，**不显示匹配分/排名**
@@ -693,8 +950,10 @@ function offBoardCard(name){
   if(!co) return '';
   const jobs=(co.jobs||[]).slice(0,24);
   const jobRows=jobs.map(function(j){
+    const edu=_eduOf(j.requirements);
     return '<div class="job"><div class="job-h"><b>'+e(j.title||'未知')+'</b>'
       +'<span>'+e(j.salary||'薪资未知')+'</span></div>'
+      +(edu?'<div class="job-req">学历要求（岗位原文）：'+e(edu)+'</div>':'')
       +(j.source_url?'<div class="job-req"><a href="'+e(j.source_url)+'" target="_blank" rel="noopener">岗位原文 ↗</a></div>':'')
       /* 2026-11-29：薪资出处（回填自岗位采集页 / 逐岗薪资证据），只展示不改分 */
       +(j.salary_source_url?'<div class="job-req"><a href="'+e(j.salary_source_url)+'" target="_blank" rel="noopener" style="color:#1a56db">薪资出处 ↗</a>'
@@ -1009,6 +1268,18 @@ function rowHTML(r,idx,P){
    +   (r.inferred_job_notice?'<span class="line" style="color:#8a6d3b">'+e(r.inferred_job_notice)
         +(r.inferred_jobs&&r.inferred_jobs.length?'：'+e(r.inferred_jobs.slice(0,6).join('、')):'')+'</span>':'')
    +   (r.job_brief?'<span class="line" style="color:#8a6d3b">岗位情况：'+e(short(r.job_brief,160))+'</span>':'')
+   /* 2026-12-01：岗位学历要求概览（只展示，不改分/不排序）。从内嵌 COMPANIES 的
+      逐岗 requirements 原文抽取，按层次计数；拿不到就是没有，不推断、不编造。 */
+   + (function(){
+        let co=null;
+        try{ if(typeof COMPANIES!=='undefined'&&COMPANIES) co=COMPANIES.filter(function(x){return x.name===r.name;})[0]||null; }catch(err){}
+        if(!co||!co.jobs) return '';
+        const m={};
+        (co.jobs||[]).forEach(function(j){ const d=_eduOf(j.requirements); if(d) m[d]=(m[d]||0)+1; });
+        const ks=Object.keys(m).sort(function(a,b){return m[b]-m[a];});
+        if(!ks.length) return '';
+        return '<span class="line">岗位学历要求（原文）：'+e(ks.slice(0,4).map(function(k){return k+' '+m[k]+' 岗';}).join(' · '))+'</span>';
+      })()
    +   (r.llm_basis?'<span class="line" style="color:#1a6b4f"><b>'+e(short(r.llm_basis,240))+'</b></span>':'')
    +   (r.hits.length?'<span class="hits">命中岗位：'+e(r.hits.join('、'))
         +((r.hit_total||r.hits.length)>r.hits.length?' 等 '+r.hit_total+' 个（判定到此，仅列前 '+r.hits.length+' 个）':'')
@@ -1027,6 +1298,8 @@ function rowHTML(r,idx,P){
    + '</div><div class="sc">'+r.score+'<em>缺数据维度记 0</em></div></div>'
    + _rkFold
    + notice
+   + focusTagLine(r,P)
+   + focusBlockHTML(r,P)
    + '<div class="calc"><b>算分依据（七项 100 · 按你当前画像实时重算）</b>'
    +   '<div class="calc-sub">七维权重全部计入（合计 100）；缺数据的维度记 0 分，'
    +     '既不给中性底板，也不从分母里拿掉——否则缺数据反而会把分数抬上去。'
@@ -1858,6 +2131,9 @@ wait=setInterval(function(){
   setTimeout(function(){ if(!injected && !box.innerHTML.trim()) render(); },2500);
   refreshFromServer();          // v6：服务模式下先取库里最新画像重建过的报告
   loadFeedback();               // v7：取回现场核实结果（读本地缓存）
+  bindFieldUI();                // 2026-12-04：关注项切换 + 现场薪酬表单（全局委托）
+  loadPublishedSalary();        // 已审核的现场薪酬；变了才重绘
+  setInterval(loadPublishedSalary, 60000);
   lastSig=JSON.stringify(getProfile());
   setInterval(function(){
     if(suppress) return;              /* 正在重绘时别插队，否则会和 render 互相触发 */

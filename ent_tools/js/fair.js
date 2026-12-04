@@ -1056,6 +1056,16 @@ function goBack() {
 async function generateProfile() {
   syncAnswers();
   state.answers.fair.event_date = todayISO();
+  /* 2026-12-04：现场关注项（薪酬 / 作息）在报告页顶部切换，按场次存在本地；
+     提交画像时一并带上，下次进来还在。只用于报告突出显示与提问顺序，不进权重。 */
+  try {
+    let fid = '';
+    try { fid = (window.D && D.active_fair_id) || ''; } catch (e) { fid = ''; }
+    const saved = JSON.parse(localStorage.getItem('fair_field_priorities:' + fid) || '[]');
+    if (Array.isArray(saved)) {
+      state.answers.field_priorities = saved.filter(k => k === 'salary' || k === 'schedule');
+    }
+  } catch (e) { /* 读不到就不带，不影响提交 */ }
   applyResumeSkills();
   const typing = appendMsg('bot', '<div class="bubble typing"><i></i><i></i><i></i></div>');
   await sleep(320);

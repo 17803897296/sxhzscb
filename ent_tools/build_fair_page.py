@@ -96,6 +96,8 @@ questionnaire["value_dimensions"] = [
 questionnaire["value_dimensions_note"] = (
     "七项合计 100 分，就是排序权重；会前拿不到的薪酬 / 双休不在这里打分，"
     "会转成报告里的现场提问。")
+# 现场想重点确认：只影响报告里突出的两块和提问顺序，不进权重。
+questionnaire["field_priorities"] = [["salary", "薪酬"], ["schedule", "作息"]]
 PATCH_LOG.append("偏好卡改为五项 100（与匹配端同键）")
 
 def _companies_from_db(limit_req=300):

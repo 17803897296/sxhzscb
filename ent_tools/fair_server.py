@@ -58,9 +58,76 @@ import roster_store         # noqa: E402  参会企业名单落库（企业端�
 import roster_url           # noqa: E402  企业端公开网页名单提取
 import repository           # noqa: E402
 import clue_inject          # noqa: E402  补充信息线索注入（在线 API 与构建共用）
+import auth_srv             # noqa: E402  v8 账号 / 会话 / 场次（登录后画像按人存）
+import field_feedback        # noqa: E402  现场薪酬反馈：学生提交 → 项目组审核 → 发布
 
 PAGE = os.path.join(ROOT, "demo", "fair.html")
 PAYLOAD = os.path.join(HERE, "data", "fair_payload.json")
+
+# ---------------------------------------------------------------- 登录用户 payload
+# 全局那份 fair_payload.json 只服务「匿名演示」（当前生效画像）。登录用户各算一份，
+# 落在 data/payload/<user_id>.json，绝不写 fair_active / fair_profiles，
+# 否则两个学生同时用会互相顶掉画像（这是多用户化最容易漏的坑）。
+PAYLOAD_DIR = os.path.join(HERE, "data", "payload")
+_UP_LOCK = threading.Lock()
+_UP_LOCKS = {}
+
+
+def _up_lock(uid):
+    with _UP_LOCK:
+        lk = _UP_LOCKS.get(uid)
+        if lk is None:
+            lk = threading.Lock()
+            _UP_LOCKS[uid] = lk
+        return lk
+
+
+def _user_payload(user):
+    """按登录用户自己的画像算 payload，带盘缓存（画像变了或代码变了才重算）。"""
+    uid = user["user_id"]
+    prof = auth_srv.get_profile(uid)
+    if not prof:
+        return {"ok": False, "profile_missing": True,
+                "note": "这个账号还没提交过画像"}
+    os.makedirs(PAYLOAD_DIR, exist_ok=True)
+    path = os.path.join(PAYLOAD_DIR, uid + ".json")
+    key = "%s|%s|%s" % (prof["event_id"], prof["updated_at"], cache_guard.build_fp())
+
+    def _hit():
+        try:
+            with open(path, encoding="utf-8") as f:
+                cached = json.load(f)
+            return cached if (cached.get("_user_meta") or {}).get("key") == key else None
+        except Exception:
+            return None
+
+    got = _hit()
+    if got is not None:
+        return got
+    with _up_lock(uid):
+        got = _hit()
+        if got is not None:
+            return got
+        payload = fair_bridge.build_preview(prof["document"])
+        payload["_user_meta"] = {"key": key, "user_id": uid,
+                                 "event_id": prof["event_id"],
+                                 "updated_at": prof["updated_at"]}
+        try:
+            clue_inject.inject(payload)   # 线索库注入，和全局那份口径一致
+        except Exception:
+            traceback.print_exc()
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp, path)
+        return payload
+
+
+def _invalidate_user_payload(uid):
+    try:
+        os.remove(os.path.join(PAYLOAD_DIR, uid + ".json"))
+    except OSError:
+        pass
 
 # 企业端岗位上传的隐藏台账：只收不展 —— 页面上永远不列库内企业/岗位清单。
 JOBS_UPLOAD_LOG = os.path.join(HERE, "data", "job_uploads.json")
@@ -280,7 +347,8 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
             self.close_connection = True
 
-    def _send(self, data, ctype, status=200, etag=None, cacheable=None):
+    def _send(self, data, ctype, status=200, etag=None, cacheable=None,
+              extra_headers=None):
         """统一出口：ETag 校验（304）+ gzip + keep-alive 所需的 Content-Length。"""
         if cacheable is None:
             cacheable = (self.command == "GET" and status == 200)
@@ -306,9 +374,19 @@ class Handler(BaseHTTPRequestHandler):
 
         self.send_response(status)
         self.send_header("Content-Type", ctype)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        # 带 cookie 的跨源请求不允许 ACAO:*（浏览器会直接丢掉响应），
+        # 有 Origin 就回显它并放行凭证；同源访问不受影响。
+        origin = self.headers.get("Origin")
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
+            self.send_header("Vary", "Origin")
+        else:
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+        for _k, _v in (extra_headers or ()):
+            self.send_header(_k, _v)
         self.send_header("ETag", etag)
         self.send_header("Cache-Control", "no-cache" if cacheable else "no-store")
         self.send_header("Vary", "Accept-Encoding")
@@ -323,9 +401,30 @@ class Handler(BaseHTTPRequestHandler):
                 # 客户端中途断开：别让异常冒到路由里再试一次写响应
                 self.close_connection = True
 
-    def _json(self, obj, code=200):
+    def _json(self, obj, code=200, headers=None):
         out = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        self._send(out, "application/json; charset=utf-8", status=code)
+        self._send(out, "application/json; charset=utf-8", status=code,
+                   extra_headers=headers)
+
+    # ---------------------------------------------------------- 账号会话
+    def _auth_user(self):
+        """从 cookie 解出当前登录用户；未登录返回 None（匿名流程照旧走）。"""
+        cache = getattr(self, "_au_cache", None)
+        if cache is not None:
+            return cache[0]
+        tok = auth_srv.parse_cookie(self.headers.get("Cookie"))
+        user = None
+        try:
+            user = auth_srv.user_of(tok) if tok else None
+        except Exception:
+            traceback.print_exc()
+        self._au_cache = (user, tok)
+        return user
+
+    def _auth_token(self):
+        self._auth_user()
+        cache = getattr(self, "_au_cache", None) or (None, "")
+        return cache[1]
 
     def _body(self):
         n = int(self.headers.get("Content-Length", 0))
@@ -407,10 +506,25 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/fair.html":
                 self._bytes_file(PAGE, "text/html; charset=utf-8")
                 return
+            # 账号页：登录 / 注册（画像跟着账号走，换场次不重填）
+            if p in ("/login", "/login.html"):
+                self._bytes_file(os.path.join(ROOT, "demo", "login.html"),
+                                 "text/html; charset=utf-8")
+                return
             # 独立的测试记录管理页：查看 / 删除 / 批量清理测试脏数据
             if p in ("/tests", "/tests.html"):
                 self._bytes_file(os.path.join(ROOT, "demo", "tests.html"),
                                  "text/html; charset=utf-8")
+                return
+            if p == "/api/auth/me":
+                u = self._auth_user()
+                if not u:
+                    self._json({"ok": False, "login": False}, 401)
+                    return
+                self._json({"ok": True, "login": True, "user": u,
+                            "events": auth_srv.list_events(),
+                            "event_id": auth_srv.default_event_id(),
+                            "profile": auth_srv.get_profile(u["user_id"])})
                 return
             if p == "/api/fair/health":
                 # code_fp 让「跑的是哪版代码」可被外部看见；version 保留给旧探测兼容。
@@ -429,6 +543,16 @@ class Handler(BaseHTTPRequestHandler):
                             "error": _ROSTER_REBUILD["error"]})
                 return
             if p == "/api/fair/active-profile":
+                _u = self._auth_user()
+                if _u:
+                    _p = auth_srv.get_profile(_u["user_id"])
+                    if not _p:
+                        self._json({"ok": False, "reason": "尚无画像", "owner": "user"})
+                        return
+                    self._json({"ok": True, "fair_id": _p["event_id"],
+                                "document": _p["document"], "owner": "user",
+                                "updated_at": _p["updated_at"]})
+                    return
                 s = fair_ingest.stats()
                 act = s.get("active")
                 if not act:
@@ -447,6 +571,11 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/fair/feedback":
                 self._json({"ok": True, "items": fair_ingest.read_feedback()})
                 return
+            if p == "/api/fair/field-feedback":
+                # 现场薪酬：只返回审核通过的记录。待审 / 驳回的答复对其他学生不可见，
+                # 避免一条没核过的口述被当成结论传开。
+                self._json({"ok": True, "items": field_feedback.published()})
+                return
             if p == "/api/fair/version":
                 # 轻量轮询端点：报告页每 15 秒看一眼 generated_at，
                 # 变了就提示刷新，避免「页面还开着、数据已经换了一版」。
@@ -460,8 +589,19 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True, "generated_at": gen})
                 return
             if p == "/api/fair/payload":
-                # 提交画像后正在按新画像重算命中/排除，先告诉前端「计算中」去轮询，
-                # 不要返回旧 payload（否则学生会看到上一个学生的意向岗位结论）。
+                # 登录用户读自己的那份（各算各的，互不覆盖）；匿名仍读全局生效画像。
+                _u = self._auth_user()
+                if _u:
+                    try:
+                        _up = _user_payload(_u)
+                    except Exception as _exc:
+                        traceback.print_exc()
+                        self._json({"ok": False, "error": "%s: %s"
+                                    % (type(_exc).__name__, str(_exc)[:200])}, 500)
+                        return
+                    self._send(json.dumps(_up, ensure_ascii=False).encode("utf-8"),
+                               "application/json; charset=utf-8")
+                    return
                 if _recompute_busy():
                     self._json({"ok": False, "computing": True,
                                 "started": _RECOMPUTE.get("started"),
@@ -526,6 +666,46 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = self.path.split("?")[0]
+        # 账号：注册 / 登录 / 登出。未登录时所有原有接口行为不变（现场演示照旧）。
+        if p.startswith("/api/auth/"):
+            body = self._body()
+            ip = (self.client_address[0] if self.client_address else "")
+            ua = self.headers.get("User-Agent", "")
+            if p == "/api/auth/register":
+                ok, err, _u = auth_srv.register(
+                    body.get("account", ""), body.get("password", ""),
+                    body.get("nickname", ""), body.get("school", ""),
+                    body.get("major", ""))
+                if not ok:
+                    self._json({"ok": False, "error": err}, 400)
+                    return
+                ok, err, u, tok = auth_srv.login(
+                    body.get("account", ""), body.get("password", ""), ip, ua)
+                self._json({"ok": True, "user": u,
+                            "events": auth_srv.list_events(),
+                            "event_id": auth_srv.default_event_id(),
+                            "profile": None},
+                           headers=[("Set-Cookie", auth_srv.cookie_header(tok))])
+                return
+            if p == "/api/auth/login":
+                ok, err, u, tok = auth_srv.login(
+                    body.get("account", ""), body.get("password", ""), ip, ua)
+                if not ok:
+                    self._json({"ok": False, "error": err}, 401)
+                    return
+                self._json({"ok": True, "user": u,
+                            "events": auth_srv.list_events(),
+                            "event_id": auth_srv.default_event_id(),
+                            "profile": auth_srv.get_profile(u["user_id"])},
+                           headers=[("Set-Cookie", auth_srv.cookie_header(tok))])
+                return
+            if p == "/api/auth/logout":
+                auth_srv.logout(self._auth_token())
+                self._json({"ok": True},
+                           headers=[("Set-Cookie", auth_srv.clear_cookie_header())])
+                return
+            self._json({"ok": False, "error": "未知的账号接口"}, 404)
+            return
         # 简历上传是 multipart，必须在按 JSON 解析之前单独处理。
         if p == "/api/fair/resume":
             raw = self._raw()
@@ -560,6 +740,19 @@ class Handler(BaseHTTPRequestHandler):
         raw = self._raw()
         body = self._json_body(raw)
         try:
+            if p == "/api/fair/field-feedback":
+                # 现场薪酬答复：先落库待审，审核通过后才对外发布。
+                # 字段校验在 field_feedback 里，这里只挡空体和超大请求。
+                if not 0 < len(raw) <= 8192:
+                    self._json({"ok": False, "error": "反馈内容为空或过长。"}, 400)
+                    return
+                try:
+                    result = field_feedback.submit(body)
+                except ValueError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 400)
+                    return
+                self._json({"ok": True, **result}, 201)
+                return
             # ---- 企业搜索/补全（来自 portal.py，单一来源）----
             if p == "/api/names":
                 # 文件名走查询串：HTTP 头只能是 ISO-8859-1，中文文件名塞进
@@ -615,6 +808,22 @@ class Handler(BaseHTTPRequestHandler):
             # ---- 原有 fair 接口 ----
             if p == "/api/fair/profile":
                 doc = body.get("document") or body
+                user = self._auth_user()
+                if user:
+                    # 登录用户：只写自己那份 (user_id, event_id)，不动全局生效画像，
+                    # 也不触发全局重建——否则会把演示态的榜单换成这个学生的结论。
+                    eid = body.get("event_id") or auth_srv.default_event_id()
+                    persona = ((doc.get("identity") or {}).get("major") or "")
+                    score = int((doc.get("quality") or {}).get("score") or 0)
+                    auth_srv.save_profile(user["user_id"], eid, doc,
+                                          persona=persona, completeness=score)
+                    _invalidate_user_payload(user["user_id"])
+                    self._json({"ok": True, "saved": True, "owner": "user",
+                                "user_id": user["user_id"], "event_id": eid,
+                                "fair_id": eid, "major": persona,
+                                "completeness": score, "storage": "sqlite:user_profiles",
+                                "active": True, "recomputing": False})
+                    return
                 # rebuild=False：先只写库并置为生效画像，避免用旧 llm_match 生成一份
                 # 假报告；真正的重建在后台重算命中后由 _recompute_worker 完成。
                 out = fair_ingest.save_profile(doc, rebuild=False)
@@ -731,8 +940,12 @@ def _already_serving(host: str, port: int, timeout: float = 0.5) -> bool:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8102)
+    # 托管环境（单端口反代）会注入 PORT 并要求绑定 0.0.0.0；本地不设环境变量时
+    # 行为与原来完全一致（127.0.0.1:8102）。host 不读通用的 HOST 变量——容器常把
+    # 它设成主机名，会被误当成监听地址；托管场景请用 FAIR_HOST 或显式 --host。
+    ap.add_argument("--host", default=os.environ.get("FAIR_HOST", "127.0.0.1"))
+    ap.add_argument("--port", type=int,
+                    default=int(os.environ.get("PORT", "8102") or "8102"))
     a = ap.parse_args()
     # 单实例纪律：同端口只允许一个服务。多实例请换端口，不要重复绑定。
     if _already_serving(a.host, a.port):

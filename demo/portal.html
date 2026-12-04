@@ -209,6 +209,7 @@ iframe{flex:1;width:100%;border:0;background:#fff;display:block;min-width:0}
 
   <div class="hsp"></div>
 
+  <button class="tool" id="btn-account" title="登录后画像跟着账号走，换双选会不用重填"><i>👤</i><span id="btn-account-t">登录</span></button>
   <button class="tool" id="btn-tests" title="测试记录：查看 / 删除 / 批量清理每次跑的输入输出"><i>📋</i><span>测试记录</span></button>
   <button class="tool" id="btn-test" title="工程自用，独立于主流程"><i>⚙</i><span>测试端</span></button>
 </header>
@@ -517,6 +518,20 @@ iframe{flex:1;width:100%;border:0;background:#fff;display:block;min-width:0}
       open('tests');
     }
   });
+
+  /* ───────── 账号：登录后画像跟人走；未登录照旧匿名演示 ───────── */
+  var accBtn = document.getElementById('btn-account');
+  if (accBtn) {
+    accBtn.addEventListener('click', function(){ location.href = '/login'; });
+    fetch('/api/auth/me', {credentials:'same-origin'}).then(function(r){ return r.json(); })
+      .then(function(d){
+        if (!d || !d.ok) return;
+        var t = document.getElementById('btn-account-t');
+        if (t) t.textContent = d.user.nickname || d.user.account;
+        accBtn.title = '已登录 ' + d.user.account + '（点这里看账号 / 退出）';
+        accBtn.classList.add('on');
+      }).catch(function(){});
+  }
 
   frame.addEventListener('load', function(){
     loading.classList.add('off');

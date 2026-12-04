@@ -455,7 +455,7 @@
     });
 
     if (location.protocol === "file:") {
-      addMessage("assistant", "请从 http://127.0.0.1:8000/ 打开页面，才能连接后端并下载 CSV。");
+      addMessage("assistant", "请从 http://127.0.0.1:8102/ 打开页面。本页内置离线整理规则，直接双击打开也能导出 CSV；要连后端请走工作台。");
     }
     updateInput();
     document.body.classList.add("highlight-ready");

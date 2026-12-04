@@ -516,6 +516,11 @@ def profile_from(profile):
         "home_city": str(fair.get("home_city") or "").strip(),
         "region": ans.get("region") or DEFAULT_PROFILE["region"],
         "values": ans.get("values") or {},
+        # 现场想重点确认的项（薪酬 / 作息）。只用于展示与提问排序，
+        # 绝不进 calcOne 的权重——与「线索只展示不打分」同一条纪律。
+        "field_priorities": [k for k in ("salary", "schedule")
+                             if isinstance(ans.get("field_priorities"), list)
+                             and k in ans["field_priorities"]],
         # v10：城市/企业类型/行业的排名（采集端追问得到；缺则用默认排名）
         "city_rank": ans.get("city_rank") or dict(R.CITY_RANK_DEFAULT),
         "company_type_rank": ans.get("company_type_rank") or dict(R.COMPANY_TYPE_RANK_DEFAULT),
@@ -557,6 +562,12 @@ def weights_from(profile):
     return R.rebalance_weights(w)
 
 
+def _has_salary(job):
+    """岗位原文里有没有可用薪酬。面议/未披露一类的占位词一律算没有。"""
+    return str(job.get("salary") or "").strip() not in (
+        "", "未知", "面议", "薪资面议", "未披露", "None", "-", "—")
+
+
 def dynamic_gaps(c, llm_row, booth):
     """按这家企业真实缺什么生成 gaps，取代模型那 6 种模板。"""
     g = []
@@ -581,8 +592,14 @@ def dynamic_gaps(c, llm_row, booth):
     if c.get("industry") in ("未知", "", None):
         put("行业", "industry 字段未采到", 0.2)
     if jobs:
-        if all(str(j.get("salary", "未知")) in ("未知", "", "None") for j in jobs):
-            put("薪资", "岗位记录里薪资全为未知", 0.2)
+        # 2026-12-04：只看「关注岗位」有没有薪资，不再要求全公司全岗都缺。
+        # 学生关心的是他去问的那两个岗，不是这家企业所有岗的覆盖率。
+        salary_titles = llm_row.get("salary_titles") or llm_row.get("matched_jobs") or []
+        relevant_jobs = [j for j in jobs if j.get("title") in salary_titles]
+        if ((salary_titles and not relevant_jobs) or
+                (relevant_jobs and any(not _has_salary(j) for j in relevant_jobs)) or
+                (not relevant_jobs and all(not _has_salary(j) for j in jobs))):
+            put("薪资", "关注岗位的招聘薪酬仍需核实", 0.2)
         if all(str(j.get("headcount", "未知")) in ("未知", "", "None") for j in jobs):
             put("人数", "岗位记录里招聘人数全为未知", 0.3)
         if all("职责：未知" in str(j.get("requirements", "")) for j in jobs):
@@ -1642,6 +1659,8 @@ def _evidence(name, c, m, intent_sem, hit_verdicts, by_title, dir_book, intended
     if gap_jobs == ["对口岗位"]:
         gap_jobs = list(profile.get("intended_jobs") or [])[:2] or ["对口岗位"]
     m_gap["matched_jobs"] = gap_jobs
+    # 薪资缺口按「命中岗位」判断：公司别的岗有薪资，不代表学生要去问的岗有。
+    m_gap["salary_titles"] = m_eff.get("matched_jobs") or gap_jobs
     guard["ask_jobs"] = gap_jobs   # payload 里也不再留「对口岗位」空占位
     # 行级复检结论（前端 _rk 展示用）：一家可能有多对被问，取最严重的那条。
     # 2026-11-18 修薄化回归：正本页面已剥离本地兜底（miBizKw/miCodeFit），
@@ -2248,6 +2267,12 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
                     if m_eff["state"] == "inferred" else {}),
         # 企业真实岗位名（前端做语义命中用；不只是模型预生成的 matched_jobs）
         "job_titles": [j.get("title", "") for j in prep.jobs if j.get("title")],
+        # 有确切薪资的岗位 + 该条薪资的出处，供报告「薪酬参考」直接引用（只展示不打分）
+        "salary_jobs": [
+            {"title": j.get("title"), "salary": j.get("salary"),
+             "url": j.get("salary_source_url") or j.get("source_url") or ""}
+            for j in prep.jobs if _has_salary(j)
+        ],
         # 画像补进来的岗位：大模型按主营推断的常规编制，不是招聘公告原文。
         # 单独给页面标注来源，绝不进 job_titles / 命中判定（见 _clean_jobs）。
         "inferred_jobs": [str(j.get("title") or "") for j in prep.inferred
@@ -2928,4 +2953,4 @@ if __name__ == "__main__":
     print("  五项权重", json.dumps(o["weights"], ensure_ascii=False))
     print("\n  第 1 家报告字段:", sorted(o["rows"][0].keys()))
     print("  样例 gaps:", [g["why"] for g in o["rows"][0]["gaps"]])
-    print("  样例提问:", [q["q"][:44] for q in o["rows"][0]["questions"]])
+    print("  样例提问:", [q["q"][:44] for q in o["rows"][0]["decision"]["questions"]])
