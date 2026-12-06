@@ -36,7 +36,7 @@ const WMAP = {岗位:'industry', 行业:'industry', 职责:'scale', 阶段:'scal
               作息:'city', 证据:'scale'};
 let injected=false, suppress=false, timer=null, lastSig='', filter='all';
 let wOverride=null, visited=0, remainMin=210, currentRows=[], visitedSet={};
-let feedback={}, sortMode='queue';          // v7：现场核实回流 + 展位动线排序
+let feedback={}, sortMode='hit';            // v7：现场核实回流 + 展位动线排序（默认明确命中优先）
 /* v11：完整报告是另一个页面（新标签 fair.html?detail=企业名）；列表页只显示两行摘要 */
 const DETAIL_NAME = new URLSearchParams(location.search).get('detail') || '';
 const DIM_LABEL={city:'城市条件',home:'离家近',company_type:'企业类型',
@@ -364,62 +364,59 @@ function fbScope(x){
   return [x.job,x.city,x.batch,tax,pay].filter(Boolean).join(' · ');
 }
 
-/* 一家企业最多突出两项：先按学生选的关注项，空位再按画像权重最高的维度补。
-   没选关注项时就是「权重最高的两项」，和没有这个功能时的阅读顺序一致。 */
-function focusItems(r,P,compact){
-  const pri=fieldPriorities(P);
-  const items=[];
-  const cands=(function(){
-    const m=(r.salary_target_jobs||r.matched_jobs||[]).filter(Boolean);
-    const uniq=m.filter(function(v,i){ return m.indexOf(v)===i; });
-    if(uniq.length) return uniq;
-    const jt=r.job_titles||[];
-    return jt.length===1?jt:[];      // 只有唯一岗位时才敢认定「就是它」
-  })();
-  const hit=function(job){ return !cands.length || cands.indexOf(job)>=0; };
-  const fieldRecs=(publishedSalary[r.name]||[]).filter(function(x){ return hit(x.job); });
-  const online=(r.salary_jobs||[]).filter(function(j){ return hit(j.title); });
-  const answered={};
-  fieldRecs.forEach(function(x){ answered[x.job]=1; });
-  online.forEach(function(j){ answered[j.title]=1; });
-  const missing=cands.filter(function(t){ return !answered[t]; });
-
-  if(pri.indexOf('salary')>=0){
-    if(fieldRecs.length) items.push({label:'薪酬',text:fbAmount(fieldRecs[0]),state:'现场参考',tone:'ok'});
-    else if(online.length) items.push({label:'薪酬',text:online[0].salary,state:'招聘来源参考',tone:'ok'});
-    else items.push({label:'薪酬',
-      text:(missing.length?missing.slice(0,2).join('、'):'目标岗位')+' 的薪酬范围',
-      state:'待现场确认',tone:'ask'});
+/* 一张卡第一屏只放三件事：本岗薪资、福利、培养。
+   其余（来源、口碑、逐岗薪资、大模型判断依据）全部折叠——学生扫一眼要知道
+   「这家给多少、有什么、怎么长」，不是读一份采集报告。 */
+function _clue(r, names){
+  const list = r.clues || [];
+  for (let i = 0; i < names.length; i++){
+    const hit = list.filter(function(x){ return x && x.field === names[i]; })[0];
+    if (hit) return hit;
   }
-  if(pri.indexOf('schedule')>=0){
-    const clue=(r.clues||[]).filter(function(c){
-      return c&&c.value&&/工作强度|加班|双休|作息/.test(String(c.field||'')+' '+String(c.value));
-    })[0];
-    if(clue) items.push({label:'作息',text:short(clue.value,compact?26:100),state:'已有线索',tone:'ok'});
-    else items.push({label:'作息',text:'双休与加班安排',state:'待现场确认',tone:'ask'});
-  }
-  const weighted=(r.parts||[]).filter(function(p){ return Number(P.weights[p.id])>0; })
-    .slice().sort(function(a,b){ return P.weights[b.id]-P.weights[a.id]; });
-  for(let i=0;i<weighted.length && items.length<2;i++){
-    const p=weighted[i];
-    if(items.some(function(x){ return x.label===p.name; })) continue;
-    const basis=String(p.basis||'');
-    const lack=!basis||/缺数据|缺失|未知|未采到|没有数据|暂无/.test(basis);
-    items.push({label:p.name,text:lack?'可向展位确认':short(basis,compact?26:90),
-                state:lack?'待现场确认':'画像权重最高',tone:lack?'ask':'dim'});
-  }
-  return items.slice(0,2);
+  return null;
 }
 
-/* 榜单行：只放两枚标签，够扫读，不占版面 */
-function focusTagLine(r,P){
-  let items=[];
-  try{ items=focusItems(r,P,true); }catch(err){ return ''; }
-  if(!items.length) return '';
-  return '<div class="line focus-tags">'+items.map(function(x){
-    return '<span class="ftag '+(x.tone||'')+'"><b>'+e(x.label)+'</b>'+e(x.text)
-      +'<i>'+e(x.state)+'</i></span>';
-  }).join('')+'</div>';
+function _salaryTargets(r){
+  const m = (r.salary_target_jobs || r.matched_jobs || []).filter(Boolean);
+  const uniq = m.filter(function(v, i){ return m.indexOf(v) === i; });
+  if (uniq.length) return uniq;
+  const jt = r.job_titles || [];
+  return jt.length === 1 ? jt : [];
+}
+
+function _coreSalary(r){
+  const cands = _salaryTargets(r);
+  const hit = function(job){ return !cands.length || cands.indexOf(job) >= 0; };
+  const fieldRecs = (publishedSalary[r.name] || []).filter(function(x){ return hit(x.job); });
+  /* 2026-12-06：招聘网站对隐藏薪资的岗位给的是 "**-**元" 这类脱敏占位，
+     一个数字都没有。它被原样抓进了 salary_jobs，页面就当「本岗薪资」显示
+     成 **，看着像坏数据。这里要求必须有数字才算薪资。 */
+  const online = (r.salary_jobs || []).filter(function(j){
+    return hit(j.title) && j.salary && /\d/.test(String(j.salary));
+  });
+  const answered = {};
+  fieldRecs.forEach(function(x){ answered[x.job] = 1; });
+  online.forEach(function(j){ answered[j.title] = 1; });
+  const missing = cands.filter(function(t){ return !answered[t]; });
+  if (fieldRecs.length) return {text: fbAmount(fieldRecs[0]), state: '现场已核实', tone: 'ok', job: fieldRecs[0].job};
+  if (online.length) return {text: online[0].salary, state: '招聘来源', tone: 'ok', job: online[0].title};
+  /* 2026-12-06：线索层（clues）里常有明确薪资——招聘会岗位表原文
+     「电气工程师8000元/月」。以前「本岗薪资」只读 salary_jobs，这类企业
+     明明有数却显示待确认，而下面折叠区的「岗位薪资」线索又写着 8000，
+     前后矛盾。这里从线索兜底，抽出「岗位名 + 金额」。 */
+  const cs = _clue(r, ['岗位薪资', '薪酬', '薪资']);
+  if (cs && cs.value){
+    const txt = String(cs.value);
+    /* 常见写法：8000元/月、8000-11000元/月、8K-12K、12.8万-20.4万 */
+    const m = txt.match(/([\u4e00-\u9fa5A-Za-z（）()]{2,16})\s*[:：]?\s*([\d,]+(?:\.\d+)?\s*[Kk]?(?:\s*[-~—至]\s*[\d,]+(?:\.\d+)?\s*[Kk]?)?)\s*(元|万|[Kk])?\s*\/?\s*(月|年)?/);
+    if (m){
+      const amount = (m[2] + ' ' + (m[3] || '')).trim() + (m[4] ? '/' + m[4] : '');
+      return {text: amount, state: '招聘来源', tone: 'ok', job: m[1]};
+    }
+    return {text: short(txt, 34), state: '招聘来源', tone: 'ok', job: ''};
+  }
+  return {text: (missing.length ? missing.slice(0, 2).join('、') : '目标岗位') + ' 的薪酬',
+          state: '待现场确认', tone: 'ask', job: ''};
 }
 
 function salaryFormHTML(r){
@@ -444,29 +441,69 @@ function salaryFormHTML(r){
    + '</form>';
 }
 
-function focusBlockHTML(r,P){
-  const pri=fieldPriorities(P);
-  const chips=Object.keys(FIELD_LABEL).map(function(k){
-    const on=pri.indexOf(k)>=0;
-    return '<button type="button" class="fchip'+(on?' on':'')+'" data-focus-toggle="'+k
-      +'" aria-pressed="'+on+'">'+FIELD_LABEL[k]+'</button>';
+function _verdictLine(r){
+  const st = stateLabel(r.state);
+  const h = (r.hits || []).filter(Boolean);
+  if (h.length){
+    const n = r.hit_total || h.length;
+    return st + ' · 命中「' + short(h[0], 22) + '」' + (n > 1 ? '等 ' + n + ' 个岗位' : '');
+  }
+  if (r.state === 'inferred'){
+    const inf = (r.inferred_jobs || []).filter(Boolean).slice(0, 2);
+    if (inf.length) return st + ' · 按主营推断「' + inf.join('、') + '」，现场核实';
+    const ask = (r.ask_jobs || []).map(function(a){ return a && a.job; }).filter(Boolean).slice(0, 2);
+    if (ask.length) return st + ' · 大类岗「' + ask.join('、') + '」，方向待核实';
+  }
+  return st;
+}
+
+function coreBlockHTML(r, P){
+  const pri = fieldPriorities(P);
+  const chips = Object.keys(FIELD_LABEL).map(function(k){
+    const on = pri.indexOf(k) >= 0;
+    return '<button type="button" class="fchip' + (on ? ' on' : '') + '" data-focus-toggle="' + k
+      + '" aria-pressed="' + on + '">' + FIELD_LABEL[k] + '</button>';
   }).join('');
-  const rows=focusItems(r,P,false).map(function(x){
-    return '<div class="fitem"><b>'+e(x.label)+'</b><span>'+e(x.text)+'</span>'
-      +'<i class="'+(x.tone||'')+'">'+e(x.state)+'</i></div>';
+
+  const salary = _coreSalary(r);
+  const rows = [];
+  rows.push({label: '本岗薪资', text: salary.text, state: salary.state,
+             tone: salary.tone, sub: salary.job && salary.state === '招聘来源' ? salary.job : ''});
+
+  const wel = _clue(r, ['福利']);
+  rows.push({label: '福利', text: wel ? short(wel.value, 58) : '公告里没写具体福利',
+             state: wel ? '原文' : '待现场确认', tone: wel ? 'ok' : 'ask'});
+
+  const grow = _clue(r, ['培养与晋升']);
+  rows.push({label: '培养', text: grow ? short(grow.value, 58) : '没查到培养与晋升通道',
+             state: grow ? '原文' : '待现场确认', tone: grow ? 'ok' : 'ask'});
+
+  if (pri.indexOf('schedule') >= 0){
+    const rest = _clue(r, ['口碑·工作强度', '作息']);
+    rows.push({label: '作息', text: rest ? short(rest.value, 58) : '双休与加班安排',
+               state: rest ? '已有线索' : '待现场确认', tone: rest ? 'ok' : 'ask'});
+  }
+
+  const rowHTMLs = rows.map(function(x){
+    return '<div class="core-row"><b>' + e(x.label) + '</b>'
+      + '<span>' + e(x.text)
+      + (x.sub ? ' <em>' + e(x.sub) + '</em>' : '') + '</span>'
+      + '<i class="' + (x.tone || '') + '">' + e(x.state) + '</i></div>';
   }).join('');
-  const recs=(publishedSalary[r.name]||[]);
-  return '<div class="focus">'
-   + '<div class="focus-h"><b>你关心的</b><span class="focus-chips">'+chips+'</span>'
-   +   '<button type="button" class="fbtn" data-fb-open="'+e(r.name)+'">记录现场答案</button></div>'
-   + rows
-   + '<div class="focus-note">关注项只影响显示与提问顺序，不进匹配分；'
-   +   '薪酬优先看这家企业的公开招聘来源，其次是审核通过的现场记录。</div>'
-   + (recs.length?'<div class="focus-recs"><div class="focus-sub">已审核的现场薪酬 · '
-       +recs.length+' 条</div>'+recs.map(function(x){
-         return '<div class="frec"><b>'+e(fbAmount(x))+'</b><span>'+e(fbScope(x))+'</span>'
-           +'<i>'+e(x.event_date)+' · 展位口述 · 学生转述</i></div>';
-       }).join('')+'</div>':'')
+
+  const recs = (publishedSalary[r.name] || []);
+  const clueTotal = (r.clues || []).length;
+  return '<div class="core">'
+   + '<div class="core-h"><b>这家给什么</b><span class="focus-chips">' + chips + '</span>'
+   +   '<button type="button" class="fbtn" data-fb-open="' + e(r.name) + '">记录现场答案</button></div>'
+   + rowHTMLs
+   + (recs.length ? '<div class="focus-recs"><div class="focus-sub">已审核的现场薪酬 · '
+       + recs.length + ' 条</div>' + recs.map(function(x){
+         return '<div class="frec"><b>' + e(fbAmount(x)) + '</b><span>' + e(fbScope(x)) + '</span>'
+           + '<i>' + e(x.event_date) + ' · 展位口述 · 学生转述</i></div>';
+       }).join('') + '</div>' : '')
+   + (clueTotal ? '<div class="core-more">另有 ' + clueTotal + ' 条补充信息（住宿、落户、口碑、'
+       + '逐岗薪资原文等）在下方「补充信息与出处」里，需要核对时再展开。</div>' : '')
    + salaryFormHTML(r)
    + '</div>';
 }
@@ -533,7 +570,7 @@ function bindFieldUI(){
       return;
     }
     if(el.hasAttribute('data-fb-open')){
-      const sec=el.closest('.focus');
+      const sec=el.closest('.core');
       const form=sec&&sec.querySelector('[data-fb-form]');
       if(form){ form.hidden=!form.hidden; if(!form.hidden) form.scrollIntoView({block:'nearest'}); }
       return;
@@ -1253,24 +1290,33 @@ function rowHTML(r,idx,P){
      完整报告与「榜外企业档案页」共用同一套渲染。 */
   const clueBlock=cluesHTML(r);
 
-  return '<div class="row" id="tri-'+idx+'"'+(visitedSet[r.name]?' style="opacity:.45"':'')+'>'
-   + '<div class="rowhead"><div class="nm"><b>'+e(r.name)+'</b> '
-   +   fbBadge(r)
-   +   '<span class="meta">展位 '+e(r.booth||'—')+' · '+e(r.industry)+' · '+e(r.nature)
-   +     ' · '+e(short(r.city,14))+' · '+r.job_count+' 条岗位记录 · '+stateLabel(r.state)
-   +     ' / 优先级 '+r.priority+'</span>'
-   +   '<span class="line">'+e(r.rank_reason)+'</span>'
-   +   (r.tour_pos?'<span class="line">会场动线第 '+r.tour_pos+' 站 · 推荐序第 '+r.rank
-        +' 位（匹配分 '+r.score+' 照常显示）</span>':'')
-   +   (r.hit_pos?'<span class="line">命中优先第 '+r.hit_pos+' 位 · 推荐序第 '+r.rank
-        +' 位（匹配分 '+r.score+' 照常显示，命中企业在先）</span>':'')
-   +   '<span class="line">来源 '+e(short(ev.source,54))+' · '+e(ev.date)+' · 岗位来源 '+e(ev.jobSource)+'</span>'
-   +   (r.inferred_job_notice?'<span class="line" style="color:#8a6d3b">'+e(r.inferred_job_notice)
+  /* 2026-12-04：来源、推断说明、岗位情况、学历概览、大模型判断依据统一收进折叠区。
+     卡片第一屏只留「这家给什么」和「为什么排在这」，这些是核对用的，不是决策用的。 */
+  /* 2026-12-05：判定过程（语义命中、行业码复核、对口理由、未对口示例）原文收进折叠。
+     卡片顶部只留一句人话结论——学生要的是「这家对不对口、为什么」，不是判定日志。 */
+  const judgeLines=
+      '<div class="job-req"><b>判定说明（原文）</b></div>'
+   +  '<span class="line">'+e(r.rank_reason)+'</span>'
+   +  (r.hits.length?'<span class="hits">命中岗位：'+e(r.hits.join('、'))
+        +((r.hit_total||r.hits.length)>r.hits.length?' 等 '+r.hit_total+' 个（判定到此，仅列前 '+r.hits.length+' 个）':'')
+        +'</span>':'')
+   +  intentLine
+   +  inferLine
+   +  _rotLine
+   +  _rk
+   +  (r.misses.length?'<span class="misses">未对口'
+        +((r.miss_total||r.misses.length)>r.misses.length?'（示例 '+r.misses.length+'/'+r.miss_total+' 个）':'')
+        +'：'+e(short(r.misses.join('、'),70))
+        +((r.job_title_total||0)>r.misses.length+r.hits.length?' · 这家共 '+r.job_title_total+' 个岗位名，其余未逐一列出':'')
+        +'</span>':'')
+   +  (_neg?'':reasonLine(r));
+
+  const evLines=
+      '<span class="line">来源 '+e(short(ev.source,54))+' · '+e(ev.date)+' · 岗位来源 '+e(ev.jobSource)+'</span>'
+   +  (r.inferred_job_notice?'<span class="line" style="color:#8a6d3b">'+e(r.inferred_job_notice)
         +(r.inferred_jobs&&r.inferred_jobs.length?'：'+e(r.inferred_jobs.slice(0,6).join('、')):'')+'</span>':'')
-   +   (r.job_brief?'<span class="line" style="color:#8a6d3b">岗位情况：'+e(short(r.job_brief,160))+'</span>':'')
-   /* 2026-12-01：岗位学历要求概览（只展示，不改分/不排序）。从内嵌 COMPANIES 的
-      逐岗 requirements 原文抽取，按层次计数；拿不到就是没有，不推断、不编造。 */
-   + (function(){
+   +  (r.job_brief?'<span class="line" style="color:#8a6d3b">岗位情况：'+e(short(r.job_brief,160))+'</span>':'')
+   +  (function(){
         let co=null;
         try{ if(typeof COMPANIES!=='undefined'&&COMPANIES) co=COMPANIES.filter(function(x){return x.name===r.name;})[0]||null; }catch(err){}
         if(!co||!co.jobs) return '';
@@ -1280,37 +1326,32 @@ function rowHTML(r,idx,P){
         if(!ks.length) return '';
         return '<span class="line">岗位学历要求（原文）：'+e(ks.slice(0,4).map(function(k){return k+' '+m[k]+' 岗';}).join(' · '))+'</span>';
       })()
-   +   (r.llm_basis?'<span class="line" style="color:#1a6b4f"><b>'+e(short(r.llm_basis,240))+'</b></span>':'')
-   +   (r.hits.length?'<span class="hits">命中岗位：'+e(r.hits.join('、'))
-        +((r.hit_total||r.hits.length)>r.hits.length?' 等 '+r.hit_total+' 个（判定到此，仅列前 '+r.hits.length+' 个）':'')
-        +'</span>':'')
-   +   intentLine
-   +   inferLine
-   +   _rotLine
-   +   _rk
+   +  (r.llm_basis?'<span class="line" style="color:#1a6b4f">'+e(short(r.llm_basis,240))+'</span>':'');
+
+  return '<div class="row" id="tri-'+idx+'"'+(visitedSet[r.name]?' style="opacity:.45"':'')+'>'
+   + '<div class="rowhead"><div class="nm"><b>'+e(r.name)+'</b> '
+   +   fbBadge(r)
+   +   '<span class="meta">展位 '+e(r.booth||'—')+' · '+e(r.industry)+' · '+e(r.nature)
+   +     ' · '+e(short(r.city,14))+' · '+r.job_count+' 个岗位</span>'
+   +   '<span class="hits">'+e(_verdictLine(r))+'</span>'
    +   levelLine
-   +   (r.misses.length?'<span class="misses">未对口'
-        +((r.miss_total||r.misses.length)>r.misses.length?'（示例 '+r.misses.length+'/'+r.miss_total+' 个）':'')
-        +'：'+e(short(r.misses.join('、'),70))
-        +((r.job_title_total||0)>r.misses.length+r.hits.length?' · 这家共 '+r.job_title_total+' 个岗位名，其余未逐一列出':'')
-        +'</span>':'')
-   +   (_neg?'':reasonLine(r))
-   + '</div><div class="sc">'+r.score+'<em>缺数据维度记 0</em></div></div>'
+   + '</div><div class="sc">'+r.score+'</div></div>'
    + _rkFold
    + notice
-   + focusTagLine(r,P)
-   + focusBlockHTML(r,P)
-   + '<div class="calc"><b>算分依据（七项 100 · 按你当前画像实时重算）</b>'
+   + coreBlockHTML(r,P)
+   + '<div class="calc"><details><summary>算分依据（七项 100 · 按你当前画像实时重算）</summary>'
    +   '<div class="calc-sub">七维权重全部计入（合计 100）；缺数据的维度记 0 分，'
    +     '既不给中性底板，也不从分母里拿掉——否则缺数据反而会把分数抬上去。'
    +     '分值只用于排序，不代表企业好坏。</div>'
    +   '<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px">'
    +   '<tr style="color:#7b8492"><td>维度</td><td>你的权重</td><td>档位值</td><td>贡献</td><td>依据</td></tr>'
-   +   partRows+'</table></div>'
+   +   partRows+'</table></details></div>'
    /* 2026-11-29：补充信息线索块放在算分依据之后、「现场要确认」之前，
       完整报告打开就先看到（之前塞在 details 里、后又错放到按钮下面，用户都看不到）。只展示不打分。 */
-   +   (clueBlock?'<div class="jobbox">'+clueBlock+'</div>':'')
-   + '<div class="jobbox"><details><summary>现场要确认 · 事实校验 · 证据溯源（'
+   +   (clueBlock?'<div class="jobbox"><details><summary>补充信息 · 原文与出处（'
+        +((r.clues||[]).length)+' 条：住宿落户、口碑、逐岗薪资等，只展示不参与排序）</summary>'
+        +clueBlock+'</details></div>':'')
+   + '<div class="jobbox"><details><summary>细节与出处 · 现场要确认 · 事实校验（'
         +confirm.length+' 项待确认'
         +(coveredGaps.length?' · '+coveredGaps.length+' 项补充信息已覆盖':'')+'）</summary>'
    +   '<div class="job-req"><b>现场要确认的（'+confirm.length+'）</b>'
@@ -1322,16 +1363,18 @@ function rowHTML(r,idx,P){
    +   '<div class="job-req"><b>企业端事实校验</b></div>'+notes
    +   ((r.guard&&r.guard.note)?'<div class="job-req" style="color:#c0392b"><b>幻觉拦截</b>：'
         +e(r.guard.note)+'</div>':'')
+   +   judgeLines
+   +   '<div class="job-req"><b>数据来源与判断依据</b></div>'+evLines
    +   '<div class="job-req"><b>证据溯源</b>：'+e(ev.source||'无来源 URL')+' · '+e(ev.date)
    +     ' · 岗位证据 '+e(short(ev.jobEvidence,60))+'</div>'
    +   v42Block
    +   (r.nearby&&r.nearby.length?'<div class="job-req"><b>顺路动线</b>：展位相邻 '
    +     +e(r.nearby.join('、'))+'，路过可一起问</div>':'')
    +   '<div class="btns" style="margin-top:8px">'
-   +     '<button type="button" class="btn btn-g" data-fb="no" data-name="'+e(r.name)+'">问一句：不招（顺延 + 回流）</button>'
-   +     '<button type="button" class="btn btn-p" data-fb="yes" data-name="'+e(r.name)+'">问一句：招（升级 + 回流）</button>'
-   +     (r.next?'<button type="button" class="btn btn-g" data-name="'+e(r.name)+'" data-next="'+e(r.next)+'">顺延至 '+e(short(r.next,14))+'</button>':'')
-   +     '<button type="button" class="btn btn-p" data-name="'+e(r.name)+'" data-done="'+idx+'">聊完了，指针前移</button>'
+   +     '<button type="button" class="btn btn-g" data-fb="no" data-name="'+e(r.name)+'">这家不招</button>'
+   +     '<button type="button" class="btn btn-p" data-fb="yes" data-name="'+e(r.name)+'">这家在招</button>'
+   +     (r.next?'<button type="button" class="btn btn-g" data-name="'+e(r.name)+'" data-next="'+e(r.next)+'">下一家：'+e(short(r.next,14))+'</button>':'')
+   +     '<button type="button" class="btn btn-p" data-name="'+e(r.name)+'" data-done="'+idx+'">聊完了</button>'
    +   '</div></details></div>'
    + '</div>';
 }
@@ -1407,7 +1450,7 @@ function rowBrief(r, idx, P){
     : '';
   return '<div class="row" id="tri-'+idx+'">'
    + '<div class="rowhead"><div class="nm"><b>'+e(r.name)+'</b></div>'
-   +   '<div class="sc">'+r.score+'<em>缺数据维度记 0</em></div></div>'
+   +   '<div class="sc">'+r.score+'</div></div>'
    + '<div class="line">'+line1+'</div>'
    + '<div class="line">'+line2+'</div>'
    + evBasis
@@ -1446,15 +1489,27 @@ function hardFilterNote(custom){
   var campusLine=ec.count
     ? '<br><b>已排除 '+ec.count+' 家校招公告里没有对口岗位的企业</b>（校招公告岗位齐全，不必去现场碰运气；其他来源不保证齐全的仍保留并提示现场确认）'
     : '';
-  return '<div class="note" style="font-size:12px;margin:0 0 10px;padding:8px 10px;'
-    + 'background:#fff8e6;border-left:3px solid #d9a400;border-radius:0 5px 5px 0">'
+  /* 2026-12-06：这一块原是常显黄条，首屏很吵。改默认折叠——信息留着（排除企业
+     必须告诉学生），但不占首屏。黄色底一并去掉，避免误读成警告。 */
+  var _why=[];
+  if(hf.dropped_count) _why.push('不符条件 '+(hf.dropped_count||0));
+  if(em.count) _why.push('岗位不对口 '+em.count);
+  if(ec.count) _why.push('校招无对口岗 '+ec.count);
+  var _summary=_why.length
+    ? '已排除 '+_why.join(' / ')+' 家 · 展开看名单与原因'
+    : '筛选说明 · 展开看排除名单与原因';
+  return '<details style="margin:0 0 10px">'
+    + '<summary style="cursor:pointer;font-size:12px;color:#6b7280;padding:3px 0">'
+    + _summary+'</summary>'
+    + '<div class="note" style="font-size:12px;margin:6px 0 0;padding:8px 10px;'
+    + 'background:#f7f8fa;border-left:3px solid #c9d0da;border-radius:0 5px 5px 0">'
     + condLine + missLine + campusLine
     + ((hf.dropped||[]).length? '<br><span style="color:#8a94a6">排除名单：'+names+more+'</span>' : '')
     + '<br><span style="color:#8a94a6">这是硬条件，不是降权——不满足的企业不会出现在任何排名里。</span>'
     + (custom ? '<br><span style="color:#b7791f">注意：这份「已排除」名单是服务端按库内画像'
         + e(D.active_fair_id||'') + '预筛的，切换本地测试画像不会重算；'
         + '它只决定谁不进榜，不影响榜内企业的分数与名次。</span>' : '')
-    + '</div>';
+    + '</div></details>';
 }
 
 /* ---------- 结束使用：一键把本次测试存进测试记录 ----------
@@ -1664,6 +1719,29 @@ function bindBlock(box){
   };
 }
 
+/* 2026-12-06：重绘保住展开状态。
+   render() 每次都 box.innerHTML=html 全量重建，<details> 的 open 会全部丢失。
+   而版本轮询（15s）、薪资轮询（60s）、画像 sig 轮询（1.2s）、MutationObserver
+   都会触发重绘——学生刚点开的「补充信息 / 细节与出处」过几秒就自己合上，
+   甚至点开瞬间被冲掉，看着像「展开不动」。这里重绘前记下哪些是展开的，
+   重绘后按同样位置恢复；默认折叠的仍然默认折叠，只有用户点过的才复原。 */
+function foldKey(d){
+  var row=d.closest?d.closest('.row'):null;
+  var scope=(row&&row.id)?row.id:'root';
+  var sm=d.querySelector('summary');
+  var label=sm?String(sm.textContent||'').replace(/\s+/g,' ').replace(/\d+/g,'#').trim().slice(0,60):'';
+  return scope+'|'+label;
+}
+function captureFolds(box){
+  var s={};
+  box.querySelectorAll('details').forEach(function(d){ if(d.open) s[foldKey(d)]=1; });
+  return s;
+}
+function restoreFolds(box,s){
+  if(!s) return;
+  box.querySelectorAll('details').forEach(function(d){ if(s[foldKey(d)]) d.open=true; });
+}
+
 function render(){
   const box=document.getElementById('mres');
   if(!box) return;
@@ -1786,6 +1864,7 @@ function render(){
   const _infoHtml='<div class="note" style="background:#eff4ff;border:1px solid #d6e4ff;border-radius:8px;'
     +'padding:9px 12px;margin:0 0 14px;font-size:12px;line-height:1.8">'
     +'<b>三端协调报告 · v7 现场回流 / 展位动线</b>　'+live+'<br>'
+    +'数据生成于 '+e(fmtGen(D.generated_at))+'<br>'
     +(_customNow
       ? '<span style="color:#b7791f">⚠ 当前画像来自浏览器本地（'+e(P.fair_id)+'），'
         +'<b>分数、岗位命中/层级提示已按这套画像重算</b>；企业理由、现场提问、'
@@ -1871,17 +1950,12 @@ function render(){
             +'。<a href="'+e(location.pathname)+'?report=1">返回排行列表</a></div>');
     }else{
       const cur=rows[t], prevT=rows[t-1], nextT=rows[t+1];
-      /* 这条页是「单家企业完整报告」钻取页（由列表「查看完整报告 →」在新标签打开）。
-         之前只显示 1 家 +「推荐序第 N 位」，容易被误认为排名塌了。
-         这里明确标注「共 M 家 / 当前第 N 位」、加醒目返回、并给上一家/下一家导航。 */
+      /* 单家企业完整报告钻取页：只保留返回与上一家/下一家导航。
+         原先常显一段黄底「排名没少」自证说明——那是给评审解释界面行为的，
+         对学生是噪声（返回按钮就在正上方），2026-12-06 移除。 */
       html='<div class="btns" style="margin:0 0 10px">'
         + '<a class="btn btn-p" href="'+e(location.pathname)+'?report=1">← 返回完整排行列表（共 '
         + rows.length+' 家）</a></div>'
-        + '<div class="note" style="font-size:12.5px;margin:0 0 12px;background:#fff7e6;'
-        + 'border:1px solid #ffe0a3;border-radius:8px;padding:9px 12px;line-height:1.7">'
-        + '⚠ 这是<b>单家企业</b>的完整报告钻取页——列表里一共有 <b>'+rows.length
-        + '</b> 家，这里只展开你点的那 1 家（当前推荐序第 <b>'+cur.rank+'</b> 位）。'
-        + '排名没有少，点上面「← 返回」即可看全部。</div>'
         + '<div class="btns" style="margin:0 0 12px">'
         + (prevT?'<a class="btn btn-g" href="'+e(location.pathname)
           + '?detail='+encodeURIComponent(prevT.name)+'">← 上一家（第 '+prevT.rank+' 位）</a> ':'')
@@ -1891,38 +1965,28 @@ function render(){
         + '<div class="note" style="font-size:12px;margin:0 0 12px"><b>完整报告 · '
         + e(cur.name)+'</b>　展位 '+e(cur.booth||'—')
         + ' · 推荐序第 '+cur.rank+' 位 / 共 '+rows.length
-        + ' 位 · 排序分 '+cur.score+'　'+live
-        + ' · 数据生成于 '+e(fmtGen(D.generated_at))+'</div>'
+        + ' 位 · 排序分 '+cur.score+'　'+live+'</div>'
         + rowHTML(cur, t, P)
         + '<details style="margin:12px 0"><summary style="cursor:pointer;font-size:12px">'
         + '本页完整信息（统计 / 权重微调 / 筛选 / 导出 / 现场进度）</summary>'
         + _infoHtml + '</details>';
     }
   }else{
-    /* 「共 50 家 / 572 条岗位」以前会被后半句挤成两行（「共 50 家 /」／
-       「572 条岗位」），断在斜杠上很难读。这一小段不允许折行，让它整体换行。 */
+    /* 2026-12-06：顶部信息条只留学生决策要用的「共几家 / 命中几家 / 我的意向岗位」。
+       岗位总数、撤出数、工程时间戳属于采集端/评审视角，挪到「更多设置」折叠区，
+       常显一行不再挤成两行。 */
     html='<div class="note" style="font-size:12px;line-height:1.75;margin:0 0 10px"><b style="white-space:nowrap">共 '
-      + D.stats.companies+' 家 / '+D.stats.jobs+' 条岗位</b>　'+live
+      + D.stats.companies+' 家</b>　'+live
       + ' · 明确命中 '+_hitN+' / 推断 '+_infN
-      + (_noAll?'　已撤出榜单 '+_noAll+' 家（公告/复核没对口岗，文末留档可查）':'')
-      /* 不在榜里的「不对口」不参与排名（硬过滤直接剔掉），没有可显示的计数；
-         原来取 D.stats.states.miss 会渲染成 undefined。换画像后按当前结果重数。 */
-      + (_customNow?'（按当前画像重算）':'')
-      + ' · 意向岗位 '+e((P.intended_jobs||[]).join('、')||'—')
-      + ' · 数据生成于 '+e(fmtGen(D.generated_at))+'</div>'
+      + ' · 意向岗位 '+e((P.intended_jobs||[]).join('、')||'—')+'</div>'
       + hardFilterNote(_customNow)
       + '<div class="btns" style="margin:0 0 12px">'
       + '<button type="button" class="btn '+(sortMode==='queue'?'btn-p':'btn-g')
-        +'" data-sort="queue">按排名</button>'
+        +'" data-sort="queue">按分数排序</button>'
       + '<button type="button" class="btn '+(sortMode==='booth'?'btn-p':'btn-g')
         +'" data-sort="booth">按展位排行</button>'
       + '<button type="button" class="btn '+(sortMode==='hit'?'btn-p':'btn-g')
         +'" data-sort="hit">明确命中优先</button>'
-      + (sortMode==='hit'
-        ? '<div class="note" style="font-size:12px;margin:8px 0 0">先排<b>明确命中</b>的 '
-          +_hitN+' 家（组内按分），再排<b>推断待核实</b>的 '+_infN
-          +' 家——推断企业分数再高也不越过命中企业。</div>'
-        : '')
       + '</div>'
       + '<details style="margin:0 0 12px"><summary style="cursor:pointer;font-size:12px">'
       + '更多设置 / 完整信息（统计 · 权重微调 · 筛选 · 导出 · 现场进度）</summary>'
@@ -1996,10 +2060,15 @@ function render(){
     html+=endSessionBar();
   }
   currentRows=rows;
+  /* 重绘前记住用户手动展开的折叠项；重绘后原位恢复。
+     默认折叠项不受影响（没被点过就不在快照里）。 */
+  var _foldState=captureFolds(box);
   suppress=true;
   box.innerHTML=html;
-  // 详情页本来就是看细节的，折叠区默认展开。
-  if(DETAIL_NAME) box.querySelectorAll('.jobbox details').forEach(function(d){ d.open=true; });
+  restoreFolds(box,_foldState);
+  /* 2026-12-06：完整报告页的折叠区一律默认折叠。
+     原来详情页强制 d.open=true 把「补充信息」「细节与出处」全展开，
+     学生一进来先看到判定日志和出处，不是要读的东西。要看自己点开。 */
   bindTestSave(box);
   bindEndSession(box);
   /* 数据版本轮询：重建 payload 后，开着的报告页 15 秒内感知并自动刷新。

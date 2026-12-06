@@ -169,7 +169,16 @@ def code_fp(deps=None, name: str = "") -> str:
     注意第一个位置参数是 deps、不是 name。历史上有人写成 code_fp("xxx")，
     于是字符串被逐字符当成文件名、全部 missing，指纹退化成常量、缓存永不失效。
     这里把「字符串 deps」宽容地当成 name，避免再踩同一个静默坑。
+
+    2026-12-06：AST 指纹跨 Python 版本不稳定——同一份源码在不同版本的
+    ast.dump 下可能得到不同字符串。托管沙箱与本地版本不一致时，随包发布的
+    payload 会被判成「代码已变」，于是每次请求都重算；沙箱里没有 LLM key，
+    重算就把大模型判定全部退化成 ask。部署时用 FAIR_CODE_FP_LOCKED 锁住
+    payload 自带的那枚指纹，跨机器一致（本地开发不设，指纹照常失效）。
     """
+    forced = (os.environ.get("FAIR_CODE_FP_LOCKED") or "").strip()
+    if forced:
+        return forced
     if isinstance(deps, str) and not name:
         deps, name = None, deps
     if deps is None:

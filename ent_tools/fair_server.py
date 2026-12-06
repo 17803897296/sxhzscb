@@ -407,6 +407,36 @@ class Handler(BaseHTTPRequestHandler):
                    extra_headers=headers)
 
     # ---------------------------------------------------------- 账号会话
+    def _is_https(self):
+        """请求是否来自 https（线上沙箱是 https 反代到本地 http）。
+
+        2026-12-06：线上多层代理，页面在宿主上下文里，cookie 必须
+        SameSite=None; Secure 才发得出去；但本地 http 调试时带 Secure 的
+        cookie 会被浏览器直接丢弃。按 X-Forwarded-Proto / 端口 判一下。
+        """
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        if proto:
+            return proto == "https"
+        fwd = (self.headers.get("Forwarded") or "").lower()
+        if "proto=https" in fwd:
+            return True
+        host = (self.headers.get("Host") or "").lower()
+        hostname = host.split(":")[0]
+        # 本地直连 / 局域网调试：http 下带 Secure 的 cookie 会被浏览器丢弃
+        if hostname in ("127.0.0.1", "localhost", "0.0.0.0", "[::1]", "::1"):
+            return False
+        if hostname.startswith("10.") or hostname.startswith("192.168."):
+            return False
+        if hostname.startswith("172."):
+            try:
+                second = int(hostname.split(".")[1])
+                if 16 <= second <= 31:
+                    return False
+            except (ValueError, IndexError):
+                pass
+        # 其余（线上域名）一律按 https
+        return True
+
     def _auth_user(self):
         """从 cookie 解出当前登录用户；未登录返回 None（匿名流程照旧走）。"""
         cache = getattr(self, "_au_cache", None)
@@ -524,7 +554,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True, "login": True, "user": u,
                             "events": auth_srv.list_events(),
                             "event_id": auth_srv.default_event_id(),
-                            "profile": auth_srv.get_profile(u["user_id"])})
+                            "profile": auth_srv.get_profile(u["user_id"]),
+                            "profiles": auth_srv.list_profiles(u["user_id"])})
+                return
+            if p == "/api/auth/profiles":
+                # 本人全部场次的画像：换场次时拿来预填，不用从头再问一遍
+                u = self._auth_user()
+                if not u:
+                    self._json({"ok": False, "login": False}, 401)
+                    return
+                self._json({"ok": True, "user_id": u["user_id"],
+                            "profiles": auth_srv.list_profiles(u["user_id"])})
                 return
             if p == "/api/fair/health":
                 # code_fp 让「跑的是哪版代码」可被外部看见；version 保留给旧探测兼容。
@@ -685,7 +725,7 @@ class Handler(BaseHTTPRequestHandler):
                             "events": auth_srv.list_events(),
                             "event_id": auth_srv.default_event_id(),
                             "profile": None},
-                           headers=[("Set-Cookie", auth_srv.cookie_header(tok))])
+                           headers=[("Set-Cookie", auth_srv.cookie_header(tok, secure=self._is_https()))])
                 return
             if p == "/api/auth/login":
                 ok, err, u, tok = auth_srv.login(
@@ -697,12 +737,12 @@ class Handler(BaseHTTPRequestHandler):
                             "events": auth_srv.list_events(),
                             "event_id": auth_srv.default_event_id(),
                             "profile": auth_srv.get_profile(u["user_id"])},
-                           headers=[("Set-Cookie", auth_srv.cookie_header(tok))])
+                           headers=[("Set-Cookie", auth_srv.cookie_header(tok, secure=self._is_https()))])
                 return
             if p == "/api/auth/logout":
                 auth_srv.logout(self._auth_token())
                 self._json({"ok": True},
-                           headers=[("Set-Cookie", auth_srv.clear_cookie_header())])
+                           headers=[("Set-Cookie", auth_srv.clear_cookie_header(secure=self._is_https()))])
                 return
             self._json({"ok": False, "error": "未知的账号接口"}, 404)
             return
@@ -970,6 +1010,26 @@ def main():
             print("  已从只读种子恢复缓存：%s" % "、".join(_restored))
     except Exception as exc:
         print("  缓存种子恢复失败：%s（首屏仍可读 payload，重建会重算）" % exc)
+    # 2026-12-06：代码指纹对齐。托管沙箱的 Python 版本与本地不同，AST 指纹会不一致，
+    # 服务因此把随包发布的 payload 判成「代码已变」→ 每次请求都重建；而沙箱没有
+    # LLM key，重建只能把大模型判定退化成 ask（页面 45 家「待核实」就是这么来的）。
+    # 显式 FAIR_PAYLOAD_FP_LOCK=1 时以 payload 自带指纹为准：不再无谓重算，
+    # 缓存 key 也能跨机器命中。本地开发不设，指纹照常随代码失效。
+    if os.environ.get("FAIR_PAYLOAD_FP_LOCK") == "1" and os.path.exists(PAYLOAD):
+        try:
+            with open(PAYLOAD, encoding="utf-8") as _pf:
+                _locked = (json.load(_pf).get("code_fp") or "").strip()
+            if _locked:
+                try:
+                    _native = cache_guard.build_fp()
+                except Exception:
+                    _native = ""
+                if _native and _native != _locked:
+                    print("  代码指纹对齐：本机 %s ≠ payload %s，以 payload 为准"
+                          "（跨 Python 版本的 AST 差异）" % (_native, _locked))
+                os.environ["FAIR_CODE_FP_LOCKED"] = _locked
+        except Exception as _exc:
+            print("  代码指纹对齐失败（按本机计算）：%s" % _exc)
     if not os.path.exists(PAYLOAD):
         fair_bridge.build()
     # 企业端搜索/初筛接口复用 portal.py，需要先初始化模型；不初始化会静默降级成关键词规则

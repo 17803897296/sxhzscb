@@ -103,6 +103,10 @@ input::placeholder{color:var(--faint)}
               <input id="school" placeholder="选填">
             </div>
           </div>
+          <div class="field" style="margin-top:10px">
+            <label for="major">专业（填了就不用在问卷里重填）</label>
+            <input id="major" placeholder="例如 化学工程与工艺，选填">
+          </div>
         </div>
         <button class="go" id="submit" type="submit">登录</button>
       </form>
@@ -143,7 +147,9 @@ input::placeholder{color:var(--faint)}
   function nextUrl(){
     var q = new URLSearchParams(location.search);
     var n = q.get('next') || '';
-    if (!n || n.charAt(0) !== '/' || n.indexOf('//') === 0) return '/fair.html';
+    // 登录后默认落在四端工作台的采集端：画像采集本来就是工作台第一步，
+    // 不再甩到单页 fair.html（单页没有工作台外壳，填完还得手动点回去）。
+    if (!n || n.charAt(0) !== '/' || n.indexOf('//') === 0) return '/#collect';
     return n;
   }
 
@@ -168,6 +174,7 @@ input::placeholder{color:var(--faint)}
     if (mode === 'reg'){
       body.nickname = $('nickname').value.trim();
       body.school = $('school').value.trim();
+      body.major = $('major').value.trim();
     }
     post(url, body).then(function(d){
       $('submit').disabled = false;
@@ -193,7 +200,23 @@ input::placeholder{color:var(--faint)}
         '</div></div><button class="out" id="btn-out">退出</button></div>';
       $('auth-box').style.display = 'none';
       $('btn-out').onclick = function(){
-        post('/api/auth/logout', {}).then(function(){ location.reload(); });
+        var b = $('btn-out');
+        b.disabled = true; b.textContent = '退出中…';
+        post('/api/auth/logout', {}).then(function(){
+          // 不再整页 reload：APK 的 WebView 里重载会重新走沙箱鉴权，
+          // cookie 时序没对上就 403，触发壳的 error 兜底跳本地快照，看着像"闪退 / 退出不了"。
+          // 直接把 UI 切回登录框，零导航最稳。
+          $('signed').style.display = 'none';
+          $('signed').innerHTML = '';
+          $('auth-box').style.display = 'block';
+          setMode('login');
+          $('account').value = ''; $('password').value = '';
+          clearMsg();
+          say('已退出，可以换账号登录了', 'ok');
+        }).catch(function(e){
+          b.disabled = false; b.textContent = '退出';
+          say('退出失败：' + e.message);
+        });
       };
       var go = document.createElement('button');
       go.className = 'go';

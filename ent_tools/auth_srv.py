@@ -243,12 +243,26 @@ def parse_cookie(header_value, name=COOKIE_NAME):
     return ""
 
 
-def cookie_header(token, max_age=TOKEN_TTL):
+def cookie_header(token, max_age=TOKEN_TTL, secure=True):
+    """会话 cookie。
+
+    2026-12-06：原来固定 SameSite=Lax。线上跑在宿主域名下（页面可能被内嵌），
+    Lax 的 cookie 在跨站上下文里根本不会发送，表现就是「登录成功了，可再点账号
+    又说没登录」。改成 SameSite=None; Secure，和沙箱自己的 __wb_rsc 保持一致。
+    None 必须配 Secure（线上是 https）；本地 http 调试时由调用方传 secure=False，
+    退回 Lax，避免浏览器直接丢弃 cookie。
+    """
+    if secure:
+        return "%s=%s; Path=/; HttpOnly; SameSite=None; Secure; Max-Age=%d" % (
+            COOKIE_NAME, token, max_age)
     return "%s=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d" % (
         COOKIE_NAME, token, max_age)
 
 
-def clear_cookie_header():
+def clear_cookie_header(secure=True):
+    """清 cookie，属性必须与设置时一致，否则浏览器不会覆盖。"""
+    if secure:
+        return "%s=; Path=/; HttpOnly; SameSite=None; Secure; Max-Age=0" % COOKIE_NAME
     return "%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % COOKIE_NAME
 
 

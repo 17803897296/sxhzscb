@@ -3,9 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CareerSafari · 双选会画像采集</title>
+<title>CareerSafari · 双选会画像与榜单</title>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/fair.css">
+<style>
+/* 被四端工作台以 iframe 内嵌时，藏掉这层单页页眉——工作台自己已有外壳与步骤条，
+   再来一层品牌栏 +「← 四端工作台」就是多余的单页形态。单页直接打开不受影响。 */
+html.embedded .topbar{display:none}
+html.embedded body{padding-top:0!important}
+</style>
+<script>
+if (window.self !== window.top) document.documentElement.classList.add('embedded');
+</script>
 </head>
 <body>
 

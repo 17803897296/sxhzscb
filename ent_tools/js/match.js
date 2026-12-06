@@ -85,21 +85,14 @@
 #mres .calc b{color:#16181d}
 #mres .calc .calc-sub{margin-top:3px;color:#7b8492}
 #mres .calc details{margin-top:6px}
+#mres .calc details>summary{font-size:11.8px}
+#mres .jobbox details>summary{line-height:1.7}
 #mres .calc summary{cursor:pointer;color:#2f5bd3;font-size:11.5px;font-weight:600}
 /* 2026-12-04：现场重点 + 现场薪酬回流。只展示不打分，配色沿用报告的蓝灰系。 */
-#mres .focus-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
-#mres .ftag{display:inline-flex;align-items:baseline;gap:4px;padding:2px 7px;border-radius:999px;
- font-size:11px;color:#3d4657;background:#f2f5fa;border:1px solid #e3e8f0;line-height:1.5}
-#mres .ftag b{font-weight:600;color:#1f2a3d}
-#mres .ftag i{font-style:normal;color:#8b94a3;font-size:10.5px}
-#mres .ftag.ok{background:#f1f8f4;border-color:#d6eadd}
-#mres .ftag.ok i{color:#2f7d5b}
-#mres .ftag.ask{background:#fdf6ec;border-color:#f3e2c7}
-#mres .ftag.ask i{color:#a9772a}
-#mres .focus{margin-top:9px;padding:10px 12px;background:#fbfcfe;border:1px solid #dfe6f1;
+#mres .core{margin-top:9px;padding:11px 13px;background:#f8fbff;border:1px solid #dbe6f5;
  border-left:3px solid #2f5bd3;border-radius:8px;font-size:12px;color:#4b5563}
-#mres .focus-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#mres .focus-h>b{font-size:12.5px;color:#16181d}
+#mres .core-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#mres .core-h>b{font-size:12.5px;color:#16181d}
 #mres .focus-chips{display:flex;gap:5px}
 #mres .fchip{padding:1px 8px;border-radius:999px;border:1px solid #d8dfea;background:#fff;
  color:#6b7280;font-size:11px;cursor:pointer;line-height:1.7}
@@ -107,14 +100,15 @@
 #mres .fbtn{margin-left:auto;padding:2px 9px;border-radius:6px;border:1px solid #cfdcef;
  background:#fff;color:#2f5bd3;font-size:11.5px;cursor:pointer}
 #mres .fbtn:hover{background:#f3f7fe}
-#mres .fitem{display:flex;align-items:baseline;gap:8px;margin-top:6px;flex-wrap:wrap}
-#mres .fitem b{min-width:32px;color:#1f2a3d;font-weight:600}
-#mres .fitem span{flex:1;min-width:0;color:#3d4657;line-height:1.6}
-#mres .fitem i{font-style:normal;font-size:10.5px;padding:0 6px;border-radius:999px;
+#mres .core-row{display:flex;align-items:baseline;gap:8px;margin-top:7px;flex-wrap:wrap}
+#mres .core-row span em{font-style:normal;color:#8b94a3;font-size:10.5px;margin-left:4px}
+#mres .core-row b{min-width:32px;color:#1f2a3d;font-weight:600}
+#mres .core-row span{flex:1;min-width:0;color:#3d4657;line-height:1.6}
+#mres .core-row i{font-style:normal;font-size:10.5px;padding:0 6px;border-radius:999px;
  background:#f2f5fa;color:#7b8492;white-space:nowrap}
-#mres .fitem i.ok{background:#f1f8f4;color:#2f7d5b}
-#mres .fitem i.ask{background:#fdf6ec;color:#a9772a}
-#mres .focus-note{margin-top:7px;font-size:11px;color:#8b94a3;line-height:1.65}
+#mres .core-row i.ok{background:#f1f8f4;color:#2f7d5b}
+#mres .core-row i.ask{background:#fdf6ec;color:#a9772a}
+#mres .core-more{margin-top:7px;font-size:11px;color:#8b94a3;line-height:1.65}
 #mres .focus-recs{margin-top:8px;padding-top:8px;border-top:1px dashed #e2e8f2}
 #mres .focus-sub{font-size:11.5px;color:#6b7280;font-weight:600}
 #mres .frec{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:5px}
@@ -136,7 +130,7 @@
  background:#fff;color:#6b7280;font-size:12px;cursor:pointer}
 #mres .fform .fmsg{font-size:11px;color:#a9772a}
 @media (max-width:640px){
- #mres .focus{padding:9px 10px}
+ #mres .core{padding:10px 11px}
  #mres .fbtn{margin-left:0}
  #mres .fform .frow{flex-direction:column;gap:6px}
 }

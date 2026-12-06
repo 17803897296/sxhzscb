@@ -1088,16 +1088,94 @@ async function generateProfile() {
     return;
   }
   if (!r.ok) { await say(note('bad', esc(r.error || '生成失败')), { fast: true }); return; }
+  showDoc(r.document, r.saved);
+}
+
+/* 生成完 / 沿用上次画像，都走这里收尾。抽出来是为了让「直接用上次那份」跳过问卷后
+   还能拿到同样的结果卡、下载按钮和完成态。 */
+function showDoc(doc, saved) {
   state.generated = true;
   $('composer').classList.add('done');
-  state.lastDoc = r.document;
-  state.lastSaved = !!r.saved;
+  state.lastDoc = doc;
+  state.lastSaved = !!saved;
   $('progress').textContent = '已完成';
   $('btn-back').disabled = true;
   disableComposer();
-  $('hint').textContent = '画像已生成，可以下载 JSON 交给后段匹配。';
-  const el = appendMsg('bot', resultHTML(r.document, r.saved), 'wide');
+  $('hint').textContent = '画像已就绪，可以下载 JSON，或去匹配端看清单。';
+  const el = appendMsg('bot', resultHTML(doc, saved), 'wide');
   el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* ---------------- 登录用户：把上次填过的带回来 ---------------- */
+/* doc.answers 就是当初 POST /api/fair/profile 的那份 state.answers，结构一致。
+   用 blankAnswers() 打底再覆盖，避免老画像缺字段时后面读到 undefined。 */
+function applyStoredProfile(doc) {
+  if (!doc) return false;
+  const base = blankAnswers();
+  const a = doc.answers || {};
+  state.answers = Object.assign(base, a);
+  ['identity', 'fair', 'values', 'riasec'].forEach(function(k){
+    if (a[k] && typeof a[k] === 'object') state.answers[k] = Object.assign(base[k] || {}, a[k]);
+  });
+  syncAnswers();
+  state.resume = doc.resume || null;
+  return true;
+}
+
+async function restoreCard(user, prof) {
+  const doc = prof.document || {};
+  const a = doc.answers || {};
+  const who = (a.identity || {}).major || prof.persona || '未填专业';
+  const when = prof.updated_at || '';
+  const html = `<div class="chat-card">
+    <div class="cc-title">找到你上次填的画像</div>
+    <div class="cc-sub">专业 ${esc(who)} · 保存于 ${esc(when)} · 完整度 ${prof.completeness || 0}。不用从头再写一遍。</div>
+    <div class="cc-actions">
+      <button type="button" class="btn btn-p" data-act="reuse">直接用这份出清单</button>
+      <button type="button" class="btn btn-g" data-act="edit">改几项再出</button>
+      <button type="button" class="btn btn-g" data-act="fresh">重新填</button>
+    </div>
+  </div>`;
+  return makeCard(html, function(root, done){
+    root.querySelector('[data-act="reuse"]').onclick = function(){ done('reuse'); };
+    root.querySelector('[data-act="edit"]').onclick = function(){ done('edit'); };
+    root.querySelector('[data-act="fresh"]').onclick = function(){ done('fresh'); };
+  });
+}
+
+async function editStoredCard(doc) {
+  const a = (doc && doc.answers) || {};
+  const id = a.identity || {};
+  const fair = a.fair || {};
+  const html = `<div class="chat-card">
+    <div class="cc-title">改哪几项？其余照旧</div>
+    <div class="cc-sub">只改这里列出的，岗位方向、经历、偏好都沿用上次那份。</div>
+    <div class="grid g2" style="margin-top:8px">
+      <div class="f"><label>专业</label><input data-k="major" type="text" maxlength="40" value="${esc(id.major || '')}"></div>
+      <div class="f"><label>家乡 / 想留在哪</label><input data-k="home_city" type="text" maxlength="40" value="${esc(fair.home_city || '')}"></div>
+    </div>
+    <div class="f" style="margin-top:10px"><label>意向岗位方向</label><input data-k="direction" type="text" maxlength="120" value="${esc(a.direction_interest || '')}" placeholder="例如 工艺工程师 / 研发管培生"></div>
+    <div class="f" style="margin-top:10px"><label>硬约束（可空）</label><input data-k="hard" type="text" maxlength="120" value="${esc(a.hard_filter || '')}" placeholder="例如 只要南京、不去教培"></div>
+    <div class="cc-actions"><button type="button" class="btn btn-p" data-act="save">保存并重算</button></div>
+  </div>`;
+  return makeCard(html, function(root, done){
+    root.querySelector('[data-act="save"]').onclick = function(){
+      const get = k => root.querySelector('[data-k="' + k + '"]').value.trim();
+      const major = get('major');
+      if (!major) {
+        const mi = root.querySelector('[data-k="major"]');
+        try { mi.style.borderColor = '#b91c1c'; mi.focus(); } catch (e) {}
+        return;
+      }
+      state.answers.identity.major = major;
+      state.answers.major = major;
+      state.answers.fair.home_city = get('home_city');
+      state.answers.direction_interest = get('direction');
+      state.answers.hard_filter = get('hard');
+      syncAnswers();
+      done('saved');
+    };
+  });
 }
 
 function resultHTML(doc, saved) {
@@ -1280,6 +1358,44 @@ async function init() {
 
   state.answers = blankAnswers();
   disableComposer();
+
+  /* 登录用户：账号里已经有学校/专业，先带进第一屏；上次填过整份画像的，
+     直接给「沿用 / 改几项 / 重填」三条路，省掉从头再问一遍。未登录流程不变。 */
+  let _me = null;
+  try { _me = await api('/api/auth/me'); } catch (e) {}
+  if (_me && _me.ok && _me.login) {
+    const u = _me.user || {};
+    if (u.major || u.school) {
+      state.answers.identity.major = u.major || '';
+      state.answers.identity.school = u.school || '';
+      if (u.major) state.answers.major = u.major;
+      await say('学校和专业从你的账号里带出来了，不用再填。', { fast: true });
+    }
+    const prof = _me.profile;
+    if (prof && prof.document) {
+      const choice = await restoreCard(u, prof);
+      if (choice === 'reuse') {
+        applyStoredProfile(prof.document);
+        await say('沿用上次那份，直接出清单。', { fast: true });
+        showDoc(prof.document, true);
+        return;
+      }
+      if (choice === 'edit') {
+        applyStoredProfile(prof.document);
+        await editStoredCard(prof.document);
+        await generateProfile();
+        return;
+      }
+      // 重新填：只保留账号带出来的学校专业，其余回到空白
+      const carried = { major: state.answers.major || '',
+                        school: state.answers.identity.school || '' };
+      state.answers = blankAnswers();
+      state.answers.major = carried.major;
+      state.answers.identity.major = carried.major;
+      state.answers.identity.school = carried.school;
+      state.resume = null;
+    }
+  }
 
   await say('我是 CareerSafari。带上简历，写过的就不再问。');
   const choice = await startCard();

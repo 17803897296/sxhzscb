@@ -105,3 +105,8 @@ ent_tools/data/_recheck_diag.json
 # 145 家增补业务档案（无 PII）：克隆断食的最后一处，必须入库
 !ent_tools/data/fair2026_enrich.db
 ent_tools/data/_stale_cache/
+
+# 本地构建/测试临时目录（JSON 桩、临时 payload，不入库）
+build/
+# 按用户画像算出来的 payload 缓存（运行态，每次请求可能改写）
+ent_tools/data/payload/

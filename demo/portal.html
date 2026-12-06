@@ -67,6 +67,9 @@ header{
 .tool:hover{border-color:var(--blue-line);color:var(--blue);background:#fff}
 .tool.on{border-style:solid;border-color:var(--blue);background:var(--blue-soft);color:var(--blue);font-weight:600}
 .tool i{font-style:normal;font-size:13px}
+/* 工程自用入口弱化：评委仍能看到，学生第一眼不会误以为是给自己用的功能 */
+.tool-muted{opacity:.45}
+.tool-muted:hover{opacity:1}
 
 /* ══════════════ 步骤条 ══════════════ */
 .steps{
@@ -210,8 +213,8 @@ iframe{flex:1;width:100%;border:0;background:#fff;display:block;min-width:0}
   <div class="hsp"></div>
 
   <button class="tool" id="btn-account" title="登录后画像跟着账号走，换双选会不用重填"><i>👤</i><span id="btn-account-t">登录</span></button>
-  <button class="tool" id="btn-tests" title="测试记录：查看 / 删除 / 批量清理每次跑的输入输出"><i>📋</i><span>测试记录</span></button>
-  <button class="tool" id="btn-test" title="工程自用，独立于主流程"><i>⚙</i><span>测试端</span></button>
+  <button class="tool tool-muted" id="btn-tests" title="测试记录：查看 / 删除 / 批量清理每次跑的输入输出"><i>📋</i><span>测试记录</span></button>
+  <button class="tool tool-muted" id="btn-test" title="工程自用，独立于主流程"><i>⚙</i><span>测试端</span></button>
 </header>
 
 <div class="steps" id="steps">
