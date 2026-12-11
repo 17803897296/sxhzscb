@@ -1685,12 +1685,14 @@ async function startCard() {
             file = small.blob; fname = small.name;
           }
         } catch (e) {
-          // 判断不了是不是图片：声明是 image/* 却压不了才报错，否则按文档原样上传。
-          if (/^image\//i.test(file.type || '')) {
-            msg.innerHTML = note('bad', '照片压缩失败：'
-              + esc(String((e && e.message) || e)) + '；请改传 .docx / .txt');
-            return;
+          // 压不了就原样上传，绝不在这里拦人：
+          // APK 相机原图已在原生侧压到 1600px，浏览器这层解不开（HEIC/内存不足）
+          // 也不影响上传；服务端读不了会自己说原因。只把体积露出来便于判断。
+          if (!/^image\//i.test(file.type || '') && !/\.(jpe?g|png|webp|bmp|heic|heif)$/i.test(fname)) {
+            /* 文档类本来就跳过压缩，这里不会走到 */
           }
+          msg.innerHTML = '<span class="spin"></span> 正在解析简历（'
+            + Math.round(file.size / 1024) + ' KB，未压缩）…';
         }
       }
       msg.innerHTML = '<span class="spin"></span> 正在解析简历（'
@@ -1771,7 +1773,32 @@ function shrinkImage(file, maxEdge, quality, targetBytes) {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('图片解码失败，可能是 HEIC 等不支持的格式'));
+      // 有些 WebView（尤其低内存或 HEIC）用 <img> 解不动，但 createImageBitmap
+      // 走另一条解码路径能成，这里补试一次再放弃。
+      if (typeof createImageBitmap !== 'function') {
+        reject(new Error('图片解码失败，可能是 HEIC 等不支持的格式'));
+        return;
+      }
+      createImageBitmap(file).then(bmp => {
+        try {
+          const w = bmp.width, h = bmp.height;
+          if (!w || !h) { reject(new Error('图片尺寸读取失败')); return; }
+          const scale = Math.min(1, maxEdge / Math.max(w, h));
+          const cw = Math.max(1, Math.round(w * scale));
+          const ch = Math.max(1, Math.round(h * scale));
+          const cv = document.createElement('canvas');
+          cv.width = cw; cv.height = ch;
+          const cx = cv.getContext('2d');
+          cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch);
+          cx.drawImage(bmp, 0, 0, cw, ch);
+          if (bmp.close) bmp.close();
+          const base = (file.name || 'resume').replace(/\.[^.]+$/, '');
+          cv.toBlob(b => {
+            if (!b) { reject(new Error('压缩失败（编码返回空）')); return; }
+            resolve({ blob: b, name: base + '.jpg', w: cw, h: ch });
+          }, 'image/jpeg', quality);
+        } catch (e) { reject(e); }
+      }).catch(() => reject(new Error('图片解码失败，可能是 HEIC 等不支持的格式')));
     };
     img.src = url;
   });
