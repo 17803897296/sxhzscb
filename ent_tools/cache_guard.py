@@ -557,3 +557,21 @@ def main(argv):
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))
+
+def profile_fp(prof):
+    """画像口径指纹：专业 + 意向岗位集合（排序后）。
+
+    llm_match 里的一条 hit/inferred/miss 只对「当时那份画像」成立。
+    2026-12-09 事故：换了计算机画像，表里仍留着化学画像的 miss（"算法岗与合成
+    研究员职能不同"），于是柏楚这种明确对口的被按「公告无对口岗」整家排掉。
+    表里补这一列后，读的时候对不上就当作「没有结论」，交给语义层按当前画像重判。
+    """
+    import hashlib as _h
+    import json as _j
+    p = prof or {}
+    major = (p.get("major") or (p.get("identity") or {}).get("major") or "")
+    intents = (p.get("intended_jobs")
+               or (p.get("answers") or {}).get("intended_jobs") or [])
+    key = _j.dumps([str(major), sorted([str(x) for x in intents])],
+                   ensure_ascii=False)
+    return _h.blake2b(key.encode("utf-8"), digest_size=8).hexdigest()

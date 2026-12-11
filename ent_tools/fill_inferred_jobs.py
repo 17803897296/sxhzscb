@@ -98,8 +98,12 @@ def targets(con):
       · 校招公告来源，但**只有管培生 / 储备干部这类泛岗**的也补 —— 那不是
         「有岗位」，只是「有批次」；学生看不出这家招什么职能，匹配端也无从
         判断对口，等于岗位名一个都没有；
-      · 校招公告来源且**有方向性真实岗**的不补 —— 公告写得清清楚楚，再塞
-        一份模型猜的编制进去，会盖住「这家实际招这些岗」这个事实；
+      · 2026-12-09 用户第四次定口径：校招公告来源**一律不补**（含只有管培生
+        这类泛岗的）——校招来源铁律是不允许有推断岗；删掉推断岗后如果只剩
+        泛岗，也保持公告原文原样，不再回填模型猜的编制。之前「只有管培生
+        也补」的分支与该铁律打架：删完又被本脚本补回，永远删不干净。
+      · 非校招来源（websearch / 社招信息 / 未知）维持全补 —— 清单注定不全，
+        推断岗供现场提问参考（jobSource=websearch/未知 的公司不挂校招来源）。
       · 推断岗只追加、同名跳过，真实岗一个字段都不动；已补过的跳过（可重复执行）；
       · 排除非企业主体（学校 / 政府 / 研究所）。
     """
@@ -115,9 +119,8 @@ def targets(con):
         jobs = [j for j in (o.get("jobs") or []) if isinstance(j, dict)]
         if any(str(j.get("job_source_kind") or "") == KIND for j in jobs):
             continue                      # 已经补过，不重复补（保证可重复执行）
-        if (str(o.get("jobSource") or "").strip() not in NO_JOB_SOURCES
-                and directed_real(o)):
-            continue                      # 校招公告 + 有方向性真实岗：清单可信，不补
+        if str(o.get("jobSource") or "").strip() not in NO_JOB_SOURCES:
+            continue                      # 校招公告：一律不补（2026-12-09 口径，铁律无推断岗）
         out.append((name, o))
     return out
 

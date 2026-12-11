@@ -442,19 +442,22 @@ function salaryFormHTML(r){
 }
 
 function _verdictLine(r){
+  /* 2026-12-09 用户口径：不排除就全按「明确命中」算——不再标有限对口，
+     也不再挂「口径分歧」；两层判断仍留在 payload（biz_recheck / xcheck）里备查。 */
   const st = stateLabel(r.state);
+  const _xcTag = '';
   const h = (r.hits || []).filter(Boolean);
   if (h.length){
     const n = r.hit_total || h.length;
-    return st + ' · 命中「' + short(h[0], 22) + '」' + (n > 1 ? '等 ' + n + ' 个岗位' : '');
+    return st + ' · 命中「' + short(h[0], 22) + '」' + (n > 1 ? '等 ' + n + ' 个岗位' : '') + _xcTag;
   }
   if (r.state === 'inferred'){
     const inf = (r.inferred_jobs || []).filter(Boolean).slice(0, 2);
-    if (inf.length) return st + ' · 按主营推断「' + inf.join('、') + '」，现场核实';
+    if (inf.length) return st + ' · 按主营推断「' + inf.join('、') + '」，现场核实' + _xcTag;
     const ask = (r.ask_jobs || []).map(function(a){ return a && a.job; }).filter(Boolean).slice(0, 2);
-    if (ask.length) return st + ' · 大类岗「' + ask.join('、') + '」，方向待核实';
+    if (ask.length) return st + ' · 大类岗「' + ask.join('、') + '」，方向待核实' + _xcTag;
   }
-  return st;
+  return st + _xcTag;
 }
 
 function coreBlockHTML(r, P){
@@ -615,6 +618,8 @@ function onlyAsk(r){
    **必须与后端 fair_bridge.rank_tier() 逐条同规则**，否则页面自己重排
    一遍之后，同一家企业前后端名次会对不上。 */
 const GENERIC_ROLE=['管培','培训生','储备干部','储干','储备生','轮岗','校招生','见习'];
+/* 2026-12-09 用户口径：不排除就全按明确命中算——code_edge 不再单独下沉，
+   只留 code_out / biz_other（这两种本就不会进榜）。 */
 const UNCERTAIN_RECHECK=['code_edge','code_out','biz_other'];
 const CONFIRMED_RECHECK=['code_core','name_dir'];
 function isGenericRole(t){
@@ -697,13 +702,38 @@ function calcOne(r,P){
 
 
 
+/* 同一份画像判定：只看内容（专业 / 意向岗位 / 五项权重），不看 fair_id。
+   原先只比 fair_id，而用户自己的 event_id 和服务端 active_fair_id 天然不同，
+   同一份画像也会被判成"换了画像"——于是每开一次「完整报告」（新标签页）都要
+   现场 POST 一次 /api/fair/preview，白等好几秒，标记还全落到「不对口」上
+   （2026-12-09 用户实测）。改成按内容比，一致就直接用 payload 的结论。 */
+function _pvW(o){
+  const k=Object.keys(o||{}).sort();
+  return k.map(function(x){return x+':'+(+o[x]||0);}).join(',');
+}
+function profileSameAsServer(P){
+  const pf=(D.profile||{});
+  if(String(P.major||'')!==String(pf.major||'')) return false;
+  if((P.intended_jobs||[]).join('|')!==((pf.intended_jobs)||[]).join('|')) return false;
+  /* 权重只在两边都拿得到时才比：payload 里的 weights 与画像文档里的 tri_weights
+     键名一致但来源不同，缺一边就当作一致，不要因为读不到又把整榜判成"换了画像"。 */
+  const a=_pvW(P.weights), b=_pvW(D.weights);
+  if(a && b) return a===b;
+  return true;
+}
+function isCustomProfile(P){
+  return !!(P && P.fair_id && D.active_fair_id
+            && String(P.fair_id)!==String(D.active_fair_id))
+         && !profileSameAsServer(P);
+}
+
 function recompute(P){
   /* 换了画像（本地切换测试画像 / 学生现场改勾选）时，payload 里的 state 与
      matched_jobs 是按**上一个画像**算好冻住的。不重算就会出现「换专业后
      明确命中还是 24 家」——分数变了、命中口径没变，是假结果。
      这里用与后端同源的规则重算（parity 测试盯的就是这两套规则的一致性），
      并把原因文案改成按当前意向描述，不冒用服务端结论。 */
-  const _custom = !!(P && P.fair_id && String(P.fair_id)!==String(D.active_fair_id||''));
+  const _custom = isCustomProfile(P);
   const rows=BASE.map(function(r){
     const c=calcOne(r,P);
     const x=Object.assign({}, r, c);
@@ -712,7 +742,13 @@ function recompute(P){
          服务端冻结值渲染（如实展示，不本地重算冒充）。 */
       const pv=(PREVIEW&&PREVIEW.sig===_psig(P))?(PREVIEW.byName[r.name]||null):null;
       if(pv){
-        x.state=pv.state; x.matched_jobs=pv.matched_jobs;
+        /* /api/fair/preview 返回的行与 payload 同形状：判定在 decision.state，
+           行上没有顶层 state。此前只读 pv.state，拿到 undefined，stateLabel()
+           一律回「不对口」——换画像预览时整榜全是不对口（2026-12-09 用户实测）。
+           这里优先读 decision.state，两级都取不到才保留原值。 */
+        const _pvd=(pv.decision||{});
+        x.state=pv.state||_pvd.state||x.state;
+        x.matched_jobs=pv.matched_jobs||_pvd.matched_jobs||[];
         x.intent_hit=(pv.intent_matches||[]).map(function(m){return m.intent;});
         x.intent_matches=pv.intent_matches||[];
         x.infer_matches=pv.infer_matches||[];
@@ -770,11 +806,11 @@ function recompute(P){
     const _st=({hit:'明确命中（有真实 JD）',inferred:'推断命中，待现场核实',miss:'无对口岗位'})[r.state];
     const _t=fitTier(r);
     const _tier=_t===1 ? ({
-        code_edge:'行业码复核：只算有限对口（只放通用职能岗），不算确定对口',
+        code_edge:'复核备注：只放通用职能岗，不算确定对口',
         code_out:'行业码复核：与你的方向不交叉，不算对口',
         biz_other:'行业码复核：主营是别的行业，不算对口'
       }[String((r.biz_recheck||{}).code||'')]
-        || '复检判「'+(((r.biz_recheck||{}).label)||'有限对口')+'」，不算确定对口')
+        || '复核备注：'+String(((r.biz_recheck||{}).label)||'仅通用职能岗').replace('有限对口','仅通用职能岗')+'，不算确定对口')
       : (_t===2 ? '只看得见管培生类岗位，不算对口'
       : (_t===3 ? '只按行业推断，没有任何岗位证据（不当作对口）' : '对口（'+_st+'）'));
     r.rank_reason='第 '+(i+1)+' 位：'+_tier+' / 排序分 '+r.score;
@@ -1041,9 +1077,20 @@ function rowHTML(r,idx,P){
   (r.questions||[]).filter(function(q){return q.infer;}).forEach(function(q){
     _push('推断','推断','#b7791f',q.q,'非招聘公告','按主营业务推定');
   });
+  /* ①.5 有限对口（kind=edge）：行业码 / 主营远段判「有限对口」的命中。
+     它不是「证据不足」，而是「这家主行业与你的方向不是一条线，但岗位名写了你的
+     方向」——单独一档，用砖红，别混进红色缺口里（2026-12-10 用户要求）。 */
+  (r.questions||[]).filter(function(q){return q.kind==='edge';}).forEach(function(q){
+    _push('有限','有限对口','#B24A33',q.q,'行业不同线',q.why||'');
+  });
+  /* ①.6 交流建议（kind=advice）：按「这个学生的专业/经历 × 这家的 JD 写法」算出来的
+     「该不该投、会不会被专业或实习卡」——不是信息缺口，单独一档（2026-12-10）。 */
+  (r.questions||[]).filter(function(q){return q.kind==='advice';}).forEach(function(q){
+    _push('建议','交流建议','#17293B',q.q,q.tag||'按画像',q.why||'');
+  });
   /* ② 缺口问句：我方没查到的基础项，线索已覆盖的不再列（减法） */
   (r.questions||[]).filter(function(q){return !q.infer && q.kind!=='verify'
-      && !(_gapCovered(r,q.kind||''));}).forEach(function(q){
+      && q.kind!=='edge' && q.kind!=='advice' && !(_gapCovered(r,q.kind||''));}).forEach(function(q){
     _push('缺口','缺口·'+(q.kind||'信息'), '#c0392b',q.q,'证据不足',q.why||'');
   });
   /* ③ 核实句：模型给出的待确认问句，性质是"验证已知"，不占缺口名额 */
@@ -1096,7 +1143,7 @@ function rowHTML(r,idx,P){
     ? '<span class="hits" style="color:#b7791f">推断命中：'
       +e(r.infer_matches.slice(0,2).map(function(m){
         return m.job+' ↔ 你选的「'+m.intent+'」'
-          +(m.weak?'（复检判有限对口，排到队尾）':'');
+          +(m.weak?'（复核后排序靠后）':'');
       }).join('；'))+(r.infer_matches.length>2?' 等 '+r.infer_matches.length+' 对':'')
       +'（大模型按主营业务推断，非企业公告，现场核实）</span>'
     : '';
@@ -1203,7 +1250,7 @@ function rowHTML(r,idx,P){
       return '';
     }
     if(_code==='code_edge')
-      return '<span class="hits" style="color:#b7791f">行业码复核：有限对口——'+_d
+      return '<span class="hits" style="color:#b7791f">复核备注：仅通用职能岗——'+_d
         +_cnt+'</span>';
     if(_code==='code_core')
       return '<span class="hits" style="color:#1a6b4f">行业码复核：对口——'+_d+'</span>';
@@ -1389,6 +1436,7 @@ function rowBrief(r, idx, P){
   if(v.industry_rank_label==='榜单在列') bright.push('榜单在列'+(v.rank_tier?' · '+v.rank_tier:''));
   if(v.growth_tier==='rising_star') bright.push('行业新星');
   const _noEv=noJobEvidence(r);
+  /* 2026-12-09 用户口径：不排除就全按「明确命中」算，不再区分有限对口/口径分歧。 */
   const line1='展位 '+e(r.booth||'—')+' · '+e(r.industry)+' · '+e(r.nature)
     +' · '+e(short(r.city,10))
     +(bright.length?' · <b>'+e(bright.join(' / '))+'</b>':'')
@@ -1418,7 +1466,7 @@ function rowBrief(r, idx, P){
   const focus=top.concat(
     hit.length?['岗位命中：'+hit.join('；')]:[],
     imb.length?['推断命中：'+imb.join('；')+(_expHit?'（你实习/竞赛做过这条线，不按专业复检）':'（大模型按主营业务推断，现场核实）')]:[],
-    imbw.length?['推断命中：'+imbw.join('；')+'（按主营推断，非公告原文；复检判有限对口，排到队尾）']:[]);
+    imbw.length?['推断命中：'+imbw.join('；')+'（按主营推断，非公告原文；复核后排序靠后）']:[]);
   const line2=focus.length?e(focus.join(' · '))
     :(_noEv?'没有任何岗位证据：只按「'+e(r.industry)+'」行业推断，没拿到岗位公告，现场问一句'
       :'按当前画像计算，暂无特别突出的命中项');
@@ -1775,8 +1823,7 @@ function render(){
   /* 换画像后 payload 里的 hit/inferred 统计是按旧画像的，这里按当前结果重数 */
   const _hitN=allRows.filter(function(r){return r.state==='hit';}).length;
   const _infN=allRows.filter(function(r){return r.state==='inferred';}).length;
-  const _customNow=!!(P.fair_id && D.active_fair_id
-                      && String(P.fair_id)!==String(D.active_fair_id));
+  const _customNow=isCustomProfile(P);
   /* ── 算不出来就不给看（2026-11-29 用户拍板）──
     三种情况一律遮住排行，只显示状态：
       ① 服务端正按新画像重算（COMPUTE_STATE=busy）

@@ -43,6 +43,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
+# pythonw.exe（无控制台启动，开机自启用它）下 sys.stdout / sys.stderr 都是 None。
+# BaseHTTPRequestHandler.send_response() 会先 log_request() 写 sys.stderr，再发状态行；
+# 于是每个请求都抛 AttributeError，客户端只看到「连接被对端关闭、响应为空」（2026-12-09 实测）。
+# 这里给标准流挂 devnull 兜底，保证无控制台启动也能正常响应。
+if sys.stdout is None or sys.stderr is None:
+    _devnull = open(os.devnull, "w", encoding="utf-8")
+    if sys.stdout is None:
+        sys.stdout = _devnull
+    if sys.stderr is None:
+        sys.stderr = _devnull
+
 import fair_ingest          # noqa: E402
 import fair_bridge          # noqa: E402
 import payload_contract
@@ -121,6 +132,19 @@ def _user_payload(user):
             json.dump(payload, f, ensure_ascii=False)
         os.replace(tmp, path)
         return payload
+
+
+def _rejudge_async(doc, uid):
+    """后台按画像重判这批企业（不阻塞提交请求）。"""
+    def _run():
+        try:
+            import fair_bridge
+            n = fair_bridge.rejudge_profile(doc, workers=6)
+            _invalidate_user_payload(uid)
+            print("[rejudge] 用户 %s 的画像已重判 %d 家，payload 作废待重建" % (uid, n))
+        except Exception as exc:                       # noqa: BLE001
+            print("[rejudge] 失败：%s: %s" % (type(exc).__name__, exc))
+    threading.Thread(target=_run, daemon=True).start()
 
 
 def _invalidate_user_payload(uid):
@@ -221,6 +245,41 @@ def _payload_titles():
 _RECOMPUTE = {"busy": False, "started": None, "done": None,
               "error": None, "profile": None, "lock": threading.Lock()}
 _SEM_LOCK = threading.Lock()      # 同一时刻只跑一次语义补判，避免并发重复调模型
+
+# ---- 换画像预览结果缓存 ----
+# 同一份画像反复预览（学生点进完整报告、再返回、再点下一家）不该每次都把
+# 145 家企业重算一遍：每次 build_preview 要几秒，点一次详情就等一次。
+# 按 doc 的内容哈希做键，只留最近几份，库变了或画像变了自然换键。
+_PREVIEW_CACHE = OrderedDict()
+_PREVIEW_CACHE_MAX = 6
+_PREVIEW_CACHE_LOCK = threading.Lock()
+_PREVIEW_CACHE_TTL = 600.0        # 10 分钟；库改动后由 _preview_cache_clear() 主动清
+
+
+def _preview_cache_clear():
+    with _PREVIEW_CACHE_LOCK:
+        _PREVIEW_CACHE.clear()
+
+
+def _preview_cache_get(key):
+    with _PREVIEW_CACHE_LOCK:
+        item = _PREVIEW_CACHE.get(key)
+        if not item:
+            return None
+        ts, payload = item
+        if time.time() - ts > _PREVIEW_CACHE_TTL:
+            _PREVIEW_CACHE.pop(key, None)
+            return None
+        _PREVIEW_CACHE.move_to_end(key)
+        return payload
+
+
+def _preview_cache_put(key, payload):
+    with _PREVIEW_CACHE_LOCK:
+        _PREVIEW_CACHE[key] = (time.time(), payload)
+        _PREVIEW_CACHE.move_to_end(key)
+        while len(_PREVIEW_CACHE) > _PREVIEW_CACHE_MAX:
+            _PREVIEW_CACHE.popitem(last=False)
 
 
 def _recompute_worker():
@@ -858,6 +917,11 @@ class Handler(BaseHTTPRequestHandler):
                     auth_srv.save_profile(user["user_id"], eid, doc,
                                           persona=persona, completeness=score)
                     _invalidate_user_payload(user["user_id"])
+                    # 换画像要按新画像重判（2026-12-09）：llm_match 是全局表、只存
+                    # 一份结论，旧 miss/hit 会被沿用（柏楚的算法岗在化学画像下被判
+                    # miss，计算机画像下因此进不了榜）。这里后台按本画像重判，
+                    # 结果按指纹另存，完成后再作废一次 payload 让页面取新结论。
+                    _rejudge_async(doc, user["user_id"])
                     self._json({"ok": True, "saved": True, "owner": "user",
                                 "user_id": user["user_id"], "event_id": eid,
                                 "fair_id": eid, "major": persona,
@@ -867,6 +931,7 @@ class Handler(BaseHTTPRequestHandler):
                 # rebuild=False：先只写库并置为生效画像，避免用旧 llm_match 生成一份
                 # 假报告；真正的重建在后台重算命中后由 _recompute_worker 完成。
                 out = fair_ingest.save_profile(doc, rebuild=False)
+                _preview_cache_clear()      # 生效画像换了，预览缓存作废
                 _trigger_recompute()
                 out["recomputing"] = True
                 self._json(out)
@@ -914,6 +979,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if p == "/api/fair/rebuild":
                 payload = fair_bridge.build()
+                _preview_cache_clear()      # 库变了，旧画像预览不再可信
                 self._json({"ok": True, "stats": payload["stats"]})
                 return
             if p == "/api/fair/preview":
@@ -921,6 +987,18 @@ class Handler(BaseHTTPRequestHandler):
                 # 返回与 payload 同形状的结果。不动 fair_active、不写 fair_profiles、
                 # 不覆盖 data/fair_payload.json —— 生效画像仍是当前学生那份。
                 doc = body.get("document") or body.get("profile") or body
+                # 同一份画像反复预览（点详情/返回/点下一家）直接命中缓存，
+                # 不再每次重算 145 家。键用内容哈希，库或画像一变就是新键。
+                try:
+                    _ck = hashlib.blake2b(
+                        json.dumps(doc, ensure_ascii=False, sort_keys=True).encode("utf-8"),
+                        digest_size=16).hexdigest()
+                except Exception:
+                    _ck = ""
+                _hit = _preview_cache_get(_ck) if _ck else None
+                if _hit is not None:
+                    self._json(dict(_hit, cached=True))
+                    return
                 try:
                     payload = fair_bridge.build_preview(doc)
                 except Exception as exc:
@@ -928,13 +1006,16 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"ok": False,
                                 "error": "%s: %s" % (type(exc).__name__, str(exc)[:200])})
                     return
-                self._json({"ok": True, "rows": payload.get("rows") or [],
-                            "weights": payload.get("weights") or {},
-                            "profile": payload.get("profile") or {},
-                            "intent_semantics": payload.get("intent_semantics") or {},
-                            "campus_no_fit": payload.get("campus_no_fit") or {},
-                            "biz_fit_no": payload.get("biz_fit_no") or {},
-                            "stats": payload.get("stats") or {}})
+                _out = {"ok": True, "rows": payload.get("rows") or [],
+                        "weights": payload.get("weights") or {},
+                        "profile": payload.get("profile") or {},
+                        "intent_semantics": payload.get("intent_semantics") or {},
+                        "campus_no_fit": payload.get("campus_no_fit") or {},
+                        "biz_fit_no": payload.get("biz_fit_no") or {},
+                        "stats": payload.get("stats") or {}}
+                if _ck:
+                    _preview_cache_put(_ck, _out)
+                self._json(_out)
                 return
             # v12 测试数据库：把「这次填了什么 + 排出了什么」落一条只追加的记录
             if p == "/api/fair/test-save":
@@ -1010,15 +1091,16 @@ def main():
             print("  已从只读种子恢复缓存：%s" % "、".join(_restored))
     except Exception as exc:
         print("  缓存种子恢复失败：%s（首屏仍可读 payload，重建会重算）" % exc)
-    # 2026-12-06：代码指纹对齐。托管沙箱的 Python 版本与本地不同，AST 指纹会不一致，
-    # 服务因此把随包发布的 payload 判成「代码已变」→ 每次请求都重建；而沙箱没有
-    # LLM key，重建只能把大模型判定退化成 ask（页面 45 家「待核实」就是这么来的）。
-    # 显式 FAIR_PAYLOAD_FP_LOCK=1 时以 payload 自带指纹为准：不再无谓重算，
-    # 缓存 key 也能跨机器命中。本地开发不设，指纹照常随代码失效。
+    # 2026-12-06：演示环境的两个对齐。托管沙箱的 Python 版本与本地不同，AST 指纹
+    # 不一致 → payload 被误判「代码已变」；再加上有人在网页上提交过新画像，
+    # 库里 current 指向了别的 fair_id → 每次请求都重建，而沙箱没有 LLM key，
+    # 重建只能把大模型判定退化成 ask（网页版 30 家「待核实」就是这么来的）。
+    # FAIR_PAYLOAD_FP_LOCK=1 时按 payload 对齐指纹与生效画像指针，只改指针不动画像内容。
     if os.environ.get("FAIR_PAYLOAD_FP_LOCK") == "1" and os.path.exists(PAYLOAD):
         try:
             with open(PAYLOAD, encoding="utf-8") as _pf:
-                _locked = (json.load(_pf).get("code_fp") or "").strip()
+                _pdata = json.load(_pf)
+            _locked = (_pdata.get("code_fp") or "").strip()
             if _locked:
                 try:
                     _native = cache_guard.build_fp()
@@ -1028,8 +1110,27 @@ def main():
                     print("  代码指纹对齐：本机 %s ≠ payload %s，以 payload 为准"
                           "（跨 Python 版本的 AST 差异）" % (_native, _locked))
                 os.environ["FAIR_CODE_FP_LOCKED"] = _locked
+            _want = (_pdata.get("active_fair_id") or "").strip()
+            if _want:
+                try:
+                    import fair_ingest as _fi
+                    _con = _fi.connect()
+                    try:
+                        _cur = _con.execute(
+                            "SELECT fair_id FROM fair_active WHERE id='current'").fetchone()
+                        _has = _con.execute(
+                            "SELECT 1 FROM fair_profiles WHERE fair_id=?", (_want,)).fetchone()
+                        if _cur and _cur[0] != _want and _has:
+                            _con.execute(
+                                "UPDATE fair_active SET fair_id=? WHERE id='current'", (_want,))
+                            _con.commit()
+                            print("  生效画像对齐：库内 %s → payload 的 %s" % (_cur[0], _want))
+                    finally:
+                        _con.close()
+                except Exception as _exc:
+                    print("  生效画像对齐失败（沿用库内当前画像）：%s" % _exc)
         except Exception as _exc:
-            print("  代码指纹对齐失败（按本机计算）：%s" % _exc)
+            print("  指纹对齐失败（按本机计算）：%s" % _exc)
     if not os.path.exists(PAYLOAD):
         fair_bridge.build()
     # 企业端搜索/初筛接口复用 portal.py，需要先初始化模型；不初始化会静默降级成关键词规则

@@ -123,9 +123,14 @@ import unknown_infer         # noqa: E402  无具体岗企业按意向岗位判�
 import biz_fit               # noqa: E402  按主营业务判企业与学生方向是否交叉（yes/ask/no）
 import job_profile           # noqa: E402  方案一：先建企业岗位画像，再和意向比对
 import job_direction         # noqa: E402  岗位方向：按主营推定「工艺工程师」是哪个方向
+import advice_q              # noqa: E402  交流建议问句（规则+填空，不调模型）
 import hard_filter           # noqa: E402  v12 硬约束解析与教培类判定
 import job_level             # noqa: E402  岗位层级：主管/资深 vs 管培生/专员
 import cache_guard           # noqa: E402  缓存卫生：代码指纹 / 失效告警
+import judge_v2              # noqa: E402  方向判定 V2：硬约束+一次模型判定（FAIR_JUDGE=v2 启用）
+
+# 判定开关：默认仍走旧四层（词表+行业码+复核+业务推断），设 FAIR_JUDGE=v2 走新两层。
+_USE_JUDGE_V2 = (os.environ.get("FAIR_JUDGE") or "").strip().lower() == "v2"
 
 # ── v4.2 最新数据源（hy3 工作区产出）────────────────────────────
 # 采集流程（校招官网 → 招聘软件 → 联网兜底 / 4 列库）保持原样，一步不改。
@@ -358,6 +363,8 @@ def read_db():
                 "matched_jobs": json.loads(r["matched_jobs"]),
                 "reason": r["reason"], "gaps": json.loads(r["gaps"]),
                 "verify_question": r["verify_question"], "has_jd": bool(r["has_jd"]),
+                # 2026-12-09：这条判定是对哪份画像算的。换专业后靠它判断能不能沿用。
+                "profile_fp": (r["profile_fp"] if "profile_fp" in r.keys() else None),
             }
         # v6：优先读 fair_ingest 标记的「当前生效画像」；没有则退回时间最新一条。
         # 这样采集端写库后，匹配端读到的确实是学生刚提交的那份，而不是冻结快照。
@@ -1490,9 +1497,20 @@ def _evidence(name, c, m, intent_sem, hit_verdicts, by_title, dir_book, intended
     #    不再受「LLM 当时挑出了哪几个」限制。原来前端按 job_titles 全量判、
     #    后端只看 matched_jobs，出现「江苏东成有同名『质量工程师』仍显示推断」
     #    这类前后端各说各话。岗位名都来自库里的 jobs，不是模型编的。
-    aligned_all, _, lvl_blocked, asks = intent_semantics.align_jobs_detail(
-        intended, title_all, intent_sem, biz_text,
-        dir_hint=dir_hint, dir_notes=dir_notes)
+    if _USE_JUDGE_V2:
+        # V2：硬约束（层级/轮岗）+ 一次模型判定，词表与行业码不参与。
+        # 结论读 data/job_verdicts.db，未判过的岗位名进 unjudged（不冒充命中）。
+        _jv = judge_v2.judge_company(
+            name, biz_text, title_all, intended,
+            (profile or {}).get("major") or "")
+        aligned_all, lvl_blocked, asks = _jv["hits"], _jv["levels"], _jv["asks"]
+        dropped_jobs = []
+        if _jv["unjudged"]:
+            _v2_unjudged = _jv["unjudged"]
+    else:
+        aligned_all, _, lvl_blocked, asks = intent_semantics.align_jobs_detail(
+            intended, title_all, intent_sem, biz_text,
+            dir_hint=dir_hint, dir_notes=dir_notes)
     # 复核否决（0）不算命中：只共享「研发 / 工程」这类词的跨方向岗位不写进证据。
     # 弃权（0.5）也不算命中证据——「不确定」不冒充复核过的对口——但按 hit_verify
     # 的三态设计，它**不是否决**：不删、不记成「不同职能」，转成一条现场待问。
@@ -1569,22 +1587,30 @@ def _evidence(name, c, m, intent_sem, hit_verdicts, by_title, dir_book, intended
     _exp_meta = (profile or {}).get("exp_meta") or {}
     _exp_real = [p for p in _real_pairs if p[0] in _exp_set or p[1] in _exp_set]
     _oth_real = [p for p in _real_pairs if p not in _exp_real]
-    _biz_r = biz_recheck.recheck_real(
-        _oth_real, _dom_kw, _dom_fields, _biz_text_rk,
-        (profile or {}).get("major") or "", parts=_biz_parts, diag=_biz_diag,
-        code=_ind_code)
-    _exp_r = biz_recheck.exp_recheck(_exp_real, _exp_meta, _ind_code)
-    _biz_diag.extend(_exp_r["diag"])
-    _real_kept = _biz_r["kept"] + _exp_r["kept"]
-    _biz_blocked = _biz_r["blocked"] + _exp_r["blocked"]
-    _biz_watch = _biz_r["watch"]
+    if _USE_JUDGE_V2:
+        # V2 已经把「企业主营」放进判定输入，行业码不再二次否决：
+        # 主营是一票否决的错源（琥崧被同类码判成机械装备，整家被挡）。
+        _biz_r = {"kept": [], "blocked": [], "watch": [], "weak": [], "diag": []}
+        _exp_r = {"kept": [], "blocked": [], "watch": [], "weak": [], "diag": []}
+        _real_kept = list(_real_pairs)
+        _biz_blocked, _biz_watch = [], []
+    else:
+        _biz_r = biz_recheck.recheck_real(
+            _oth_real, _dom_kw, _dom_fields, _biz_text_rk,
+            (profile or {}).get("major") or "", parts=_biz_parts, diag=_biz_diag,
+            code=_ind_code)
+        _exp_r = biz_recheck.exp_recheck(_exp_real, _exp_meta, _ind_code)
+        _biz_diag.extend(_exp_r["diag"])
+        _real_kept = _biz_r["kept"] + _exp_r["kept"]
+        _biz_blocked = _biz_r["blocked"] + _exp_r["blocked"]
+        _biz_watch = _biz_r["watch"]
     # 有限对口的真实命中（行业码 edge；没打码时未验主营的通用职能/方向岗；
     # 实习行业与本家只算相邻的经历岗）：2026-11-18 用户拍板「都得复检，
     # 公告自证不再是免检金牌」——半导体公司的「研发工程师」对生物学生，
     # 公告里有、意向也有，主营对不上就是匹配不上。复检判 edge 的：命中照样
     # 显示（不藏判断依据），行级结论标 code_edge，名次沉到队尾（rank_tier
     # 认 code_edge）；判 out 的进 blocked 转现场待问。
-    _real_weak = (_biz_r.get("weak") or []) + _exp_r["weak"]
+    _real_weak = [] if _USE_JUDGE_V2 else ((_biz_r.get("weak") or []) + _exp_r["weak"])
     real = [t for t, _it in _real_kept] + [t for t, _it in _real_weak]
     for _bt, _bi in _biz_r["blocked"]:
         if any(a.get("job") == _bt for a in asks):
@@ -1716,11 +1742,70 @@ def _evidence(name, c, m, intent_sem, hit_verdicts, by_title, dir_book, intended
         "dir_notes": dir_notes, "dropped_jobs": dropped_jobs, "aligned_all": aligned_all,
         "biz_rk": _biz_rk, "biz_diag": _biz_diag, "biz_text_rk": _biz_text_rk,
         "lvl_blocked": lvl_blocked, "ask_blocked": ask_blocked, "real": real, "asks": asks,
+        # 有限对口（行业码 edge / 主营远段）：命中保留、名次沉队尾，但要单独生成
+        # 一句「这个岗要不要我这个专业的学生」的现场问句（2026-12-10 用户要求）。
+        "weak": _real_weak, "biz_code": _ind_code,
         # 经历岗复检放行的真实命中岗名（公告岗位名 == 经历岗、且实习行业复检通过）
         "exp_kept": [t for t, _it in _exp_r["kept"]],
         "guard": guard, "m_eff": m_eff, "trust": trust, "check_notes": check_notes,
         "gaps": dynamic_gaps(c, m_gap, bm.get(name)), "sc": score_parts(c, W, profile),
     }
+
+
+LLM_BY_PROFILE = os.path.join(DATA, "llm_match_by_profile.json")
+
+
+def _load_lp():
+    try:
+        with open(LLM_BY_PROFILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save_lp(d):
+    tmp = LLM_BY_PROFILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False)
+    os.replace(tmp, LLM_BY_PROFILE)
+
+
+def rejudge_profile(profile_doc, names=None, workers=4):
+    """按**指定画像**重判一批企业，结果按口径指纹落 llm_match_by_profile.json。
+
+    为什么要有它：llm_match 是全局表、只存一份结论，换专业后旧结论会被沿用
+    （柏楚的算法岗在化学画像下被判 miss，计算机画像下因此进不了榜）。
+    这里不动全局表，把「这份画像下的判定」单独存一份，按 fp 取用；
+    同一份画像第二次直接用缓存，不再调模型。
+    """
+    import llm_match
+    pfp = cache_guard.profile_fp(profile_doc)
+    companies, llm, _ = read_db()
+    todo = [n for n in companies
+            if (names is None and (llm.get(n) or {}).get("profile_fp") != pfp)
+            or (names is not None and n in set(names))]
+    if not todo:
+        return 0
+    prof = profile_from(profile_doc)
+    cfg = llm_match.load_config()
+    batch = [dict(companies[n]) for n in todo]
+    out = llm_match.run(prof, batch, cfg, workers=workers)
+    rows = {r["name"]: r for r in (out.get("rows") or [])}
+    store = _load_lp()
+    cur = store.get(pfp) or {}
+    for n, r in rows.items():
+        cur[n] = {"state": r.get("state", "miss"),
+                  "priority": int(r.get("priority", 3) or 3),
+                  "matched_jobs": r.get("matched_jobs") or [],
+                  "reason": r.get("reason", ""),
+                  "gaps": r.get("gaps") or [],
+                  "verify_question": r.get("verify_question", ""),
+                  "has_jd": bool(r.get("has_jd")),
+                  "profile_fp": pfp}
+    store[pfp] = cur
+    _save_lp(store)
+    print("[rejudge] %d 家已按本画像重判（fp=%s）" % (len(rows), pfp))
+    return len(rows)
 
 
 def load_inputs(profile_override=None):
@@ -1753,6 +1838,42 @@ def load_inputs(profile_override=None):
     _src_count = _merge_sources(companies, enrich, v42)
     profile = profile_from(raw_profile)
 
+    # ── 换画像不沿用旧结论（2026-12-09 架构修复）──────────────────────────
+    # llm_match 的一条 hit/inferred/miss 只对「生成它时那份画像」成立，表里现在
+    # 带 profile_fp。指纹不符的：降成 inferred 并打标（不删行——删了企业就没判定，
+    # 会落进 miss 被整家排除），交给语义层按当前画像重判。
+    # 先叠加「本画像专属判定」缓存（rejudge_profile 写入的那份），
+    # 它天然带本口径指纹，后面的 stale 过滤不会误伤。
+    _lp = _load_lp().get(cache_guard.profile_fp(profile)) or {}
+    for _n, _m in _lp.items():
+        if _n in llm:
+            llm[_n] = dict(_m)
+
+    _pfp = cache_guard.profile_fp(profile)
+    _stale_prof = [k for k, v in llm.items()
+                   if (v or {}).get("profile_fp") and v["profile_fp"] != _pfp]
+    for _n in _stale_prof:
+        _m = dict(llm[_n] or {})
+        _m.update(state="inferred", matched_jobs=[], _stale_miss_promoted=True,
+                  _profile_stale=True)
+        llm[_n] = _m
+    if _stale_prof:
+        print("[profile_fp] %d 条判定非本画像，已降级待重判（%s…）"
+              % (len(_stale_prof), "、".join(_stale_prof[:3])))
+
+    # 无指纹的老数据（2026-12-09 之前生成）：沿用 12-08 的兜底口径——旧 miss 一律
+    # 按 inferred 重判，不拿上一个专业的结论去排除企业。
+    _promoted = 0
+    for _nm, _m in list(llm.items()):
+        if ((_m or {}).get("state") == "miss" and not (_m or {}).get("profile_fp")):
+            _m = dict(_m)
+            _m["state"] = "inferred"
+            _m["_stale_miss_promoted"] = True
+            llm[_nm] = _m
+            _promoted += 1
+    if _promoted:
+        print("[llm_match] %d 条无指纹的旧 miss 降为 inferred，按当前画像重判" % _promoted)
+
     companies, _dropped, _conds = _apply_hard_constraints(companies, raw_profile)
     companies, _miss_names = _drop_miss(companies, llm)
     companies, _campus_names = _drop_campus_unfit(companies, llm)
@@ -1778,7 +1899,11 @@ def load_inputs(profile_override=None):
     # 结果写进 payload 的 hit_verdicts，前端判命中时按它否决/确认。
     # 只判候选对（当前 126 对，实测一次调用约 2.4s），且 pair 级缓存；
     # 模型不可用时返回空表，前端按「未复核」如实标注，不编结论。
-    hit_verdicts, hit_verify_meta = hit_verify.build_verdicts(_intended_sem, _all_titles)
+    if _USE_JUDGE_V2:
+        # V2 的判定本身就是一次模型结论，再套一层复核等于两次模型互相否决。
+        hit_verdicts, hit_verify_meta = {}, {"skipped": "judge_v2"}
+    else:
+        hit_verdicts, hit_verify_meta = hit_verify.build_verdicts(_intended_sem, _all_titles)
     # v18：未知1（有粗略业务描述）/ 未知2（联网检索仍无岗）两类「无具体岗」
     # 企业，匹配端一视同仁，交给大模型按学生当前勾选的意向岗位判断可能招什么。
     # 结果按 (意向岗位 + 企业清单指纹) 缓存，模型不可用时退回中性话术。
@@ -2161,6 +2286,36 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
              [p for p in ev["aligned_all"] if p[0] in ev["real"]], ctx.intent_sem) or m["reason"])))
     _d_verify = (prep.ask_question if prep.state_final == "inferred"
                  else m["verify_question"])
+    # —— 有限对口的现场问句（2026-12-10 用户要求）——
+    # 行业码 / 主营远段判「有限对口」的命中，不能只在页面角落写一句「名次靠后」，
+    # 得给学生一句能直接问出口的话：这家是 X 行业，公告里招 Y，要不要我这个专业。
+    # 只取第一条命中岗（问句最多 3 条，不挤掉别的）；没有专业字段时用「我这个专业」。
+    _edge_qs = []
+    _wk = [(str(p[0] or "").strip(), str(p[1] or "").strip())
+           for p in (ev.get("weak") or []) if str(p[0] or "").strip()]
+    if _wk and prep.state_final == "hit":
+        _jt, _ji = _wk[0]
+        _ind = (biz_recheck._code_name(ev.get("biz_code"))
+                if ev.get("biz_code") else (c.get("industry") or ""))
+        _mj = str((ctx.profile or {}).get("major") or "").strip()
+        _edge_qs = [{
+            "q": ("你们是%s行业，这次招「%s」——这个岗要%s的学生吗？"
+                  % (_ind or "这一行", _jt, (_mj + "专业") if _mj else "我这个专业")),
+            "priority": 28, "infer": False, "kind": "edge",
+            "why": ("行业码判「有限对口」：企业主行业与你的方向不是一条线，"
+                    "但岗位名写了你的方向。现场问一句就能定，不用先跑一趟。"),
+        }]
+    # —— 交流建议问句（2026-12-10 用户要求）——
+    # 与信息缺口不同：按「这个学生的专业/经历 × 这家的 JD 写法」算出来的
+    # 「该不该投、会不会被卡」。纯规则填空，零模型消耗，只问网上查不到的。
+    _adv_qs = advice_q.build(ctx.profile or {}, c, list(_dedup(m_eff["matched_jobs"])))
+    decisions_q = _edge_qs + _adv_qs + prep.qs[:2] + ([{"q": _d_verify, "priority": 0,
+                                      "infer": False, "kind": "verify",
+                                      "why": "模型给出的待核实问句"}]
+                                     if _d_verify else [])
+    # 统一按优先级取前 3：能决定投不投的（有限对口 / 专业卡边 / 没实习 / 经验卡边）
+    # 排在作息、招聘量这类信息缺口前面；verify 垫底，挤掉也不可惜。
+    decisions_q.sort(key=lambda q: -int(q.get("priority") or 0))
     decision = {
         "state": prep.state_final,
         "original_state": guard["original_state"],
@@ -2179,10 +2334,7 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
         "reasons": ([{"kind": "primary", "text": _d_reason}]
                     + [{"kind": "note", "text": t} for t in prep.notes_final]
                     + [{"kind": "guard", "text": guard.get("note", "")}]),
-        "questions": prep.qs[:2] + ([{"q": _d_verify, "priority": 0,
-                                      "infer": False, "kind": "verify",
-                                      "why": "模型给出的待核实问句"}]
-                                     if _d_verify else []),
+        "questions": decisions_q[:3],
         "provenance": {
             "method": (("job-profile" if prep.fit_info.get("mode") == "profile" else "biz-fit")
                        if (prep.fit_info.get("via") == "llm" and m_eff["state"] == "inferred")
@@ -2214,7 +2366,11 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
         # dropped_jobs / reason / verify_question 已收进 decision，不双写。
         # hits/misses 是截断后的展示清单；*_total 是去重后的真实条数，
         # 页面按它标「等 N 个 / 示例 x/y」，避免学生以为企业只招这几类。
-        "hits": prep.hits, "misses": prep.misses, "job_count": len(prep.jobs),
+        "hits": prep.hits, "misses": prep.misses,
+        # 2026-12-10 口径统一：job_count 只算公告/网页原文岗，不含推断岗。
+        # 原先把推断岗一起算，「0 个真实岗」的企业显示 18 个岗，报告与页面两头对不上。
+        "job_count": len([j for j in prep.jobs
+                          if str(j.get("job_source_kind") or "") != INFER_JOB_KIND]),
         # 后端按主营业务方向判定的命中岗位（岗位名不带方向）。前端「岗位语义
         # 命中」标签采信它，否则两栏打架：命中岗位里有、语义命中里没有。
         "dir_hit_jobs": _dedup([d["job"] for d in prep.dir_hit]),
@@ -2413,7 +2569,11 @@ def match_rows(st):
         # 降级成 inferred 后，反而带着「建议现场确认是否招数据分析师」出场 ——
         # 与「有就是有，没有就是没有」正好相反。
         # 现场已确认招（fbrow=yes）的企业不在此列：那是事实，不是推断。
-        if (prep.state_final == "inferred" and prep.jobs
+        # 2026-12-09 用户拍板：**不再按「公告里其他岗位没有对口的」整家排除**。
+        # 只保留三条判据——主营×岗位、专业×意向、实习×实习企业主营。
+        # 「公告视为齐全所以这家不招」这条属于拿别的岗位替这家企业下结论，
+        # 直接停用（代码留着，便于回退）；这类企业留下的结论是「推断待核实」。
+        if (False and prep.state_final == "inferred" and prep.jobs
                 and _has_directed_jobs(prep.jobs)
                 and not (prep.fbrow and prep.fbrow["result"] == "yes")
                 and source_class(c, prep.jobs)[0] == "campus"):
@@ -2469,12 +2629,36 @@ def match_rows(st):
         # 意思，不该只靠分层垫到队尾。有真实命中岗（real 非空）的不撤：那是有
         # 公告原文撑着的，交给分层处理。
         _rk_code = (ev.get("biz_rk") or {}).get("code")
+        # 2026-12-09：模型已判 hit 且点得出岗位名时，行业码不能推翻它。
+        # 行业码表没有「计算机/软件」这一类，柏楚（算法/C++/AI 岗，模型命中三个）
+        # 就是被 code_out 这道挡掉的。模型判定优先于粗粒度行业码。
+        _model_says_hit = (str((m or {}).get("state") or "") == "hit"
+                           and bool((m or {}).get("matched_jobs")))
         if (_rk_code == "code_out" and not ev.get("real")
-                and prep.state_final != "hit"):
+                and prep.state_final != "hit" and not _model_says_hit):
             _bizfit_nofit.append({
                 "name": name,
                 "why": "行业码复核判「不是这个方向」，与你的意向不交叉；"
                        "也没有任何岗位证据，不进榜",
+            })
+            continue
+
+        # —— 未命中不再用推断占榜（2026-12-10 用户拍板）——
+        # 校招公告 / 网页资料都拿到了，仍未命中，就说明这份材料里没有这个方向的岗。
+        # 推断岗只作现场参考，不再占名次、不再撑「67 家进榜」这个数。
+        # 现场已确认招（fbrow=yes）是事实，不在此列。
+        # 三类都进排除清单：0 个真实岗（只有推断岗）、岗位完全不沾、岗位沾边
+        # 但没通过命中三门槛——清单保留，便于回查是不是判定误伤。
+        if (prep.state_final != "hit"
+                and not (prep.fbrow and prep.fbrow["result"] == "yes")):
+            _real_n = len([j for j in prep.jobs
+                           if str(j.get("job_source_kind") or "") != INFER_JOB_KIND])
+            _bizfit_nofit.append({
+                "name": name,
+                "why": ("公告 / 网页里的岗位都不在你的方向上，未命中不进榜"
+                        if _real_n else
+                        "只有推断岗、没有公告原文岗位，不进榜")
+                       + "（清单保留供核对，可回查是否判定误伤）",
             })
             continue
 
@@ -2838,7 +3022,11 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
         "stats": {
             "companies": len(rows),
             # 与卡片上的「N 条岗位记录」同口径：批次名 / 专业类目 / 招考名目不算岗位
-            "jobs": sum(len(_clean_jobs(c.get("jobs"))) for c in companies.values()),
+            # 2026-12-10 口径统一：这一个数原先是「剔除校招不符后的全库岗位」（858），
+            # 与「67 家进榜」并列写在 BP / PPT 里，两边分母不同，自相矛盾。
+            # jobs 改为**榜内行合计**（只算原文岗）；全库口径另存 jobs_library。
+            "jobs": sum(int(r.get("job_count") or 0) for r in rows),
+            "jobs_library": sum(len(_clean_jobs(c.get("jobs"))) for c in companies.values()),
             "states": dict(Counter(r["decision"]["state"] for r in rows)),
             "distinct_gap_sets": len(set(tuple(sorted(g["why"] for g in r["gaps"])) for r in rows)),
             "distinct_reasons": len(set(next(

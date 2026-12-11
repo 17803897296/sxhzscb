@@ -277,7 +277,12 @@ DIR_WORDS = ("前端", "后端", "服务端", "客户端", "嵌入式", "上位�
 # 漏了它，「机械设计师」会剩成「机械设计师」≠「机械设计」，被判成「岗位更细」→ ask，
 # 于是一整类设计岗（银河航天 / 卫星机构 / 模具）在页面上显示「不一致」。
 DIR_NEUTRAL = ("开发", "研发", "软件", "程序", "工程师", "设计师",
-               "技术", "应用", "系统", "岗", "员")
+               "技术", "应用", "系统", "岗", "员",
+               # 修饰词不是方向（2026-12-10）：「核心研发储备岗」剥完剩「核心」，
+               # 被当成「研发的核心方向」→ 泛研发意向判 ask。核心/高级/储备这类
+               # 只表示层级或强调，去掉后才是真实方向。
+               "核心", "重点", "综合", "高级", "中级", "初级", "资深", "储备",
+               "见习", "实习", "助理")
 
 # 职责词不是方向：设备维护 / 设备检修 / 设备点检 都是设备岗的职责范围，
 # 不是与设备并列的另一条路。抹掉后与意向一致 → 同一岗位的不同写法，算命中。
@@ -305,6 +310,11 @@ PROF_SEQ = ("工程师", "专工", "研究员", "研发", "工艺", "技术员",
 # 与 fair_report_js.MI_PROFDIR 逐词同源。
 PROF_DIR = ("分析", "环保", "合成", "工艺", "研发", "测试", "算法",
             "机械", "电气", "材料", "医药", "食品", "纺织", "环境", "安全")
+
+# 学科向方向簇：这些方向的「研发岗」是学生本专业能投的岗，泛「研发工程师」
+# 意向撞上时应算命中；技术栈方向（it / auto / elec / mech / civil / elec2 /
+# textile / energy）不在此列——那是另一条职业线，只能现场问。
+ACADEMIC_DIRS = frozenset({"chem", "pharma", "food", "env", "metal"})
 # 上位泛学科岗位名：没写具体学科，不能反推某个具体学科教师的对口。
 # 「高中学科教师」不是「高中化学教师」——小类能进大类，大类不能反推小类。
 GENERIC_SUBJ_TITLE = ("学科教师", "各科教师", "全科教师", "学科老师")
@@ -467,6 +477,18 @@ def pair_verdict(title, intent):
             _tf = job_family.family_of(title)
             if _tf in NON_RD_FAMILIES and not _any_word(title, ("研发", "研究", "开发")):
                 return "no"
+            # 方向未识别（2026-12-10）：岗位名带「研发/研究」，但那个修饰词不是任何
+            # 已知方向簇的词（「胶体金研发助理」的「胶体金」是产品名，「核心研发
+            # 储备岗」的「核心」是修饰）——说明这个岗没限定方向，泛研发意向就是它的
+            # 对口范围，按命中处理。软件栈词除外：C++研发 / Java研发 仍是另一条线。
+            # 学科方向 ≠ 技术栈方向（2026-12-10）：学生勾的是泛「研发工程师」，
+            # 撞上「材料研发 / 生物技术研发」这种**学科**方向的岗，本来就该投；
+            # 撞上「C++研发 / 运动控制算法」这种技术栈方向的岗，才是另一条线。
+            _td = job_direction.title_dir(title)
+            if _td in ACADEMIC_DIRS:
+                return "ok"
+            if not _td and not _any_word(title, DEV_TITLE_HINTS):
+                return "ok"
             return "ask"
         return "ok"
     if not b:                       # 岗位没方向 → 更泛的同类岗，可投
@@ -527,6 +549,13 @@ def pair_verdict(title, intent):
         if _same_line(at, bt):       # 采购/物流/仓储 ⊂ 供应链：同一条线的细分，照旧算
             return "ok"
         return "no"
+    # 共享专业方向核（2026-12-10）：族表把「化学分析工程师」归 chem、「分析测试岗」
+    # 归 test，于是判跨职能。但两者共享「分析」这个方向核，是同一件事的两种叫法
+    # （分析测试就是化学分析的一种）。只要岗位名与意向名共享一个 PROF_DIR 方向词，
+    # 就不按「跨职能」否掉——否则化学学生永远看不到「化学分析工程师」。
+    _shared_prof = {w for w in PROF_DIR if w in title and w in intent}
+    if _cross and _shared_prof:
+        return "ok"
     # 兜底：走到这里说明两边没互相包含、方向词也没有交集（多半是岗位名只有职能
     # 没有方向，如「UI设计师」「财务专员」）。同职能的按原约定放行；明确跨职能的
     # 不能兜底当成对口——原先这里一律 return "ok"，是规则误报的主要出口。
@@ -1061,6 +1090,11 @@ def _share_core(intent, title):
     # 于是「风险管理岗 = 施工管理岗」「采购寻源专员 = 人力资源专员」。
     # 只共享到「以岗位后缀字结尾」的片段（岗/员/师/专/长/工…）时不算共享。
     shared = [g for g in (grams - GEN_GRAMS) if g in title]
+    # 专业方向词豁免（2026-12-10）：「分析」「测试」「研发」「研究」这些词既是高频
+    # 通用词，也是 PROF_DIR 里的实质方向词。学生写「分析测试岗」、岗位写「金相分析
+    # 工程师」时，两边确实共享「分析」这个方向——不该因为它是高频词就判「一个字
+    # 都不共享」。只在意向自己含该词、岗位名也含时才补，不会把无关岗位拉进来。
+    shared += [g for g in grams if g in PROF_DIR and g in title and g not in shared]
     if any(g[-1] not in BOUNDARY_TAIL for g in shared):
         return True
     # 词首片段不受边界规则约束：那条规则只为挡「风险管理岗」里跨词造出来的「理岗」，
@@ -1081,6 +1115,11 @@ def _share_core(intent, title):
     # 但只对「只说了软件、没限定方向」的笼统意向生效：算法与前端是并列方向，
     # 「算法工程师」不能因为都带「工程师」就吃下前端 / 后端 / Unity3d。
     if _soft_broad(intent) and any(h in title for h in DEV_TITLE_HINTS):
+        return True
+    # 泛研发意向 × 带「研发/研究/开发」字样的岗位（2026-12-10）：「电芯开发工程师」
+    # 「材料研发工程师」本身就是研发职能，方向写在前面。pair 层已判过方向是否同域，
+    # 共享核这一关不该再因为「研发」是高频词而把整个岗否掉。
+    if _soft_broad(intent) and _any_word(title, ("研发", "研究", "开发")):
         return True
     if not (_func_family(intent) & _func_family(title)):
         return False
@@ -1177,6 +1216,29 @@ def align_jobs(intended, jobs, sem=None, biz="", dir_hint=None, dir_notes=None):
                                             dir_hint=dir_hint,
                                             dir_notes=dir_notes)
     return kept, dropped
+
+
+_SEG_SPLIT = re.compile(r"[/／、,，;；]")
+
+
+def _seg_cover(title, intent):
+    """意向名并列了多个可接受方向时（化验/质检岗），岗位名命中任一段即算对口。
+
+    「化验/质检岗」是学生自己写的范围，岗位叫「化验工程师」不是「更宽一层」的
+    上位类，而是正好落在范围内。原先被 is_wider_job 打回待问，于是东明石化的
+    化验工程师（采样 / 制样 / 分析）永远进不了命中。只按分隔符拆，不做 2 字窗口，
+    避免「研发/工艺」这类泛词把整片岗位拉进来。
+    """
+    t = str(title or "")
+    for seg in _SEG_SPLIT.split(str(intent or "")):
+        s = seg.strip()
+        for w in ("工程师", "技术员", "专员", "岗位", "人员", "岗"):
+            if s.endswith(w) and len(s) > len(w) + 1:
+                s = s[: -len(w)]
+                break
+        if len(s) >= 2 and s not in GEN_GRAMS and s in t:
+            return True
+    return False
 
 
 def _ask_why(t, intent, hot=False):
@@ -1414,7 +1476,8 @@ def align_jobs_detail(intended, jobs, sem=None, biz="", dir_hint=None,
                 asks.append((it, "dir", hcn, _multisense))
                 continue
             hint_ok = bool(hd) and bool(sds)
-            if is_wider_job(t, it) and not (hint_ok or biz_ok(it, biz)):
+            if is_wider_job(t, it) and not (hint_ok or biz_ok(it, biz)) \
+                    and not _seg_cover(t, it):
                 # 岗名比意向宽一层（算法工程师 × AI算法研究工程师）：沾边但看不出细分。
                 asks.append((it, "wider"))
                 continue

@@ -314,6 +314,63 @@ def families_of_major(major) -> set:
     return out
 
 
+# ── 主营细分：行业码只说得清「哪一大行」，说不清「这一大行里的哪一段」──
+# 2026-12-09 用户反馈：化学专业被判成「材料企业都对口」。实际化学只覆盖材料
+# 里的一部分环节（合成/配方/表面处理/镀膜/电池材料/农药/医药中间体…）；
+# 冶金压延（铝铜钢）、水泥玻璃陶瓷、纺织皮革、食品饮料，化学基本只沾
+# 「化验/质检」这类通用职能岗，领域工艺岗并不对口。
+# 原来 code_core 一律直放，等于把整个大类都算对口；这里用**主营原文**再判一次
+# 这一段落在大类的哪个位置。只对化学/材料类专业生效，其他专业一律 unknown、
+# 保持原口径不变（避免一改就把别人的判据带偏）。
+_CHEM_SPAN_CORE = re.compile(
+    r"化学|化工|合成|催化|助剂|涂料|树脂|高分子|精细化工|电子化学品|湿电子|"
+    r"电镀|表面处理|镀膜|薄膜|材料配方|电池材料|锂电|正极|负极|电解液|"
+    r"农药|原料药|医药中间体|中间体|制剂|试剂|溶剂|胶粘|油墨|颜料|染料|有机硅|"
+    r"氟化工|聚氨酯|添加剂|水处理剂|脱硫|脱硝|色谱|分离纯化|纯化|日化|香精|香料|石化|炼化")
+_CHEM_SPAN_NEAR = re.compile(
+    r"半导体|芯片|集成电路|晶圆|封装|光伏|太阳能|显示|面板|光电|"
+    r"电子材料|磁材|靶材|粉末冶金")
+# 注意：「电池」单独不算近旁支——「电池铝箔」是铝压延，不是化学配方；
+# 真正的电池化学已在 _CHEM_SPAN_CORE 里（电池材料/锂电/正极/负极/电解液）。
+_CHEM_SPAN_FAR = re.compile(
+    r"铝|铜|钢|冶炼|电解|铸造|锻造|压延|水泥|玻璃|陶瓷|耐火|建材|"
+    r"纺织|印染|皮革|食品|茶饮|饮料|餐饮")
+
+_CHEM_SPAN_MAJORS = ("化学", "化工", "材料", "高分子", "应用化学", "制药", "药学")
+
+
+def span_applicable(major):
+    """主营细分规则只对化学/材料类专业成立。
+
+    别的专业（计算机/机械/会计…）的「核心环节」完全是另一套词，
+    拿化学词表去判它们的岗位是不是「泛称」没有意义——2026-12-09 埋过这个雷：
+    非化学专业 span 恒为 unknown，一旦模型判 yes 且岗位名不在化学词表里，
+    就会被误判成「泛称岗」整家排除。调用方必须先问这一句。
+    """
+    m = str(major or "")
+    return any(k in m for k in _CHEM_SPAN_MAJORS)
+
+
+def biz_span(major, biz_text):
+    """主营原文 → (tier, matched)。tier ∈ core / near / far / unknown。
+
+    判序是从近到远：只要主营里出现化学核心环节（合成/配方/镀膜/电池材料…），
+    就算核心，哪怕同一段里也提了铝铜钢（「铝箔涂布」既是铝加工也是化学配方）。
+    """
+    m = str(major or "")
+    if not any(k in m for k in _CHEM_SPAN_MAJORS):
+        return ("unknown", "")
+    biz = _clean_biz(biz_text)
+    if not biz:
+        return ("unknown", "")
+    for tier, pat in (("core", _CHEM_SPAN_CORE), ("near", _CHEM_SPAN_NEAR),
+                      ("far", _CHEM_SPAN_FAR)):
+        hit = pat.search(biz)
+        if hit:
+            return (tier, hit.group(0))
+    return ("unknown", "")
+
+
 def table_verdict(major, intent, code):
     """(专业, 单个意向, 企业行业码) → core / edge / out / None。
 
@@ -488,6 +545,31 @@ def name_dir_words(job, fields) -> list:
             if w and w in js]
 
 
+_GENERIC_SELF_WORDS = frozenset({
+    "制造", "生产", "加工", "设备", "实业", "工厂", "工程", "技术", "研发",
+    "科技", "系统", "服务", "贸易", "销售", "市场", "运营", "管理", "项目",
+})
+
+
+def _job_self_evident(title, major=""):
+    """岗位名里是否直接写了学生专业方向的学科词（公告自证）。
+
+    行业码按企业**主行业**归类，不等于它的每条业务线：琥崧科技的主行业码是
+    「机械装备」，公告上却写着「化学工程与工艺（电化学工程）」「材料研发工程师」。
+    岗位名白纸黑字写了专业方向，就不该被整家行业码一票否决。只认学科性强的词，
+    通用工程词（制造/生产/设备/技术/研发）不算——否则满屏岗位都能自证。
+    """
+    t = str(title or "")
+    m = str(major or "").strip()
+    if not t or not m:
+        return False
+    for f in student_domain([], m)[1]:
+        for k in (_HIT_BY_FIELD.get(f) or ()):
+            if len(k) >= 2 and k not in _GENERIC_SELF_WORDS and k in t:
+                return True
+    return False
+
+
 def recheck_real(real_pairs, kw, kw_fields, biz_text, major="", parts=None,
                  policy=None, diag=None, code=None):
     """明确命中复检（三态）：通过 / 待补 / 不通过，并记下「为什么」。
@@ -525,12 +607,40 @@ def recheck_real(real_pairs, kw, kw_fields, biz_text, major="", parts=None,
         # 白名单都救不回来。
         v = table_verdict(major, it, code) if code else None
         if v == ind_code.FIT_CORE:
+            # 行业码说「大行对口」，再用主营原文看它落在这一大行的哪一段。
+            # 落在远段（冶金压延/建材/纺织/食品）且不是通用职能岗的：不给直放，
+            # 降为「有限对口」——保留这条命中（公告里确实有岗），但排到队尾并写明
+            # 为什么打折，现场问一句就能定（2026-12-09 用户：化学不是材料全对口）。
+            _span, _word = biz_span(major, biz_text)
+            if _span == "far" and not (_GENERIC_JOB.search(it) or _GENERIC_JOB.search(t)):
+                weak.append(pair)
+                rows.append({"job": t, "intent": it, "code": "code_edge",
+                             "label": DIAG_TEXT["code_edge"], "verdict": "keep_weak",
+                             "detail": ("行业码是「%s」，但主营原文落在「%s」这一段；"
+                                        "化学覆盖的是配方/合成/表面处理这类环节，"
+                                        "这条命中保留、名次排到队尾，现场确认这个岗是不是化学方向"
+                                        % (_code_name(code), _word or "材料旁支")),
+                             "biz": _clean_biz(biz_text)[:60],
+                             "name": (parts or {}).get("name") or ""})
+                continue
             kept.append(pair)
             continue
         if v == ind_code.FIT_EDGE:
             weak.append(pair)
             continue
         if v == ind_code.FIT_OUT:
+            # 公告自证（2026-12-10）：岗位名直接写了学生的专业方向时，行业码 out
+            # 不再一票否决，降为「有限对口」——命中保留、名次沉队尾，现场问一句。
+            if _job_self_evident(t, major):
+                weak.append(pair)
+                rows.append({"job": t, "intent": it, "code": "code_edge",
+                             "label": DIAG_TEXT["code_edge"], "verdict": "keep_weak",
+                             "detail": ("这家按行业码是「%s」，但岗位名「%s」直接写了你的"
+                                        "专业方向；命中保留、名次排到队尾，现场确认这个岗"
+                                        "是不是真做这个方向" % (_code_name(code), t)),
+                             "biz": _clean_biz(biz_text)[:60],
+                             "name": (parts or {}).get("name") or ""})
+                continue
             rows.append({"job": t, "intent": it, "code": "code_out",
                          "label": DIAG_TEXT["code_out"], "verdict": "blocked",
                          "detail": ("这家按行业码是「%s」，与你的方向不是一条线（不是没查到主营，"

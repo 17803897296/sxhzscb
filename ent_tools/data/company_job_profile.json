@@ -2749,7 +2749,19 @@
   "chain": "商业综合体招商、运营管理、物业服务与商户管理",
   "jobs": [
    {
+    "title": "招商经理",
+    "strength": "strong",
+    "stage": "销售",
+    "suspect": false
+   },
+   {
     "title": "招商专员",
+    "strength": "strong",
+    "stage": "销售",
+    "suspect": false
+   },
+   {
+    "title": "运营经理",
     "strength": "strong",
     "stage": "销售",
     "suspect": false
@@ -2768,12 +2780,12 @@
    },
    {
     "title": "客服专员",
-    "strength": "medium",
+    "strength": "strong",
     "stage": "销售",
     "suspect": false
    },
    {
-    "title": "物业工程主管",
+    "title": "物业工程经理",
     "strength": "strong",
     "stage": "生产",
     "suspect": false
@@ -2792,7 +2804,7 @@
    },
    {
     "title": "暖通工程师",
-    "strength": "medium",
+    "strength": "strong",
     "stage": "生产",
     "suspect": false
    },
@@ -2849,12 +2861,6 @@
     "strength": "medium",
     "stage": "职能",
     "suspect": false
-   },
-   {
-    "title": "信息运维工程师",
-    "strength": "medium",
-    "stage": "职能",
-    "suspect": true
    }
   ],
   "via": "llm",
@@ -2889,14 +2895,26 @@
    },
    {
     "title": "结构工程师",
-    "strength": "medium",
+    "strength": "strong",
     "stage": "研发",
     "suspect": false
    },
    {
     "title": "测试工程师",
     "strength": "strong",
-    "stage": "质量",
+    "stage": "研发",
+    "suspect": false
+   },
+   {
+    "title": "网络安全工程师",
+    "strength": "strong",
+    "stage": "研发",
+    "suspect": false
+   },
+   {
+    "title": "系统工程师",
+    "strength": "medium",
+    "stage": "研发",
     "suspect": false
    },
    {
@@ -2943,7 +2961,7 @@
    },
    {
     "title": "售前工程师",
-    "strength": "medium",
+    "strength": "strong",
     "stage": "销售",
     "suspect": false
    },
@@ -2968,18 +2986,6 @@
    {
     "title": "人力资源专员",
     "strength": "strong",
-    "stage": "职能",
-    "suspect": false
-   },
-   {
-    "title": "行政专员",
-    "strength": "medium",
-    "stage": "职能",
-    "suspect": false
-   },
-   {
-    "title": "法务专员",
-    "strength": "weak",
     "stage": "职能",
     "suspect": false
    }
@@ -3230,7 +3236,7 @@
   "biz": "北京市教委直属的十二年一体化（小学、初中、高中）公办学校，由北京市育英学校承办，紧邻国家农业科技创新港，主打“以农业的理念办教育”特色课程，2027年起招生。"
  },
  "南通海星电子股份有限公司": {
-  "chain": "电极箔基础功能材料研发、腐蚀化成生产、质量检测、供应链与销售",
+  "chain": "电极箔基础功能材料研发、生产、质量管控、供应链与销售",
   "jobs": [
    {
     "title": "研发工程师",
@@ -3245,21 +3251,21 @@
     "suspect": false
    },
    {
-    "title": "化工工艺工程师",
-    "strength": "strong",
-    "stage": "生产",
-    "suspect": false
-   },
-   {
     "title": "工艺工程师",
     "strength": "strong",
     "stage": "生产",
     "suspect": false
    },
    {
-    "title": "设备维护工程师",
+    "title": "化工工艺工程师",
     "strength": "strong",
     "stage": "生产",
+    "suspect": false
+   },
+   {
+    "title": "机械设计工程师",
+    "strength": "strong",
+    "stage": "研发",
     "suspect": false
    },
    {
@@ -3275,9 +3281,9 @@
     "suspect": false
    },
    {
-    "title": "机械设计工程师",
-    "strength": "medium",
-    "stage": "研发",
+    "title": "设备维护工程师",
+    "strength": "strong",
+    "stage": "生产",
     "suspect": false
    },
    {
@@ -3466,8 +3472,38 @@
   "biz": "内蒙古自治区首批示范性普通高级中学（公立），呼伦、如意、金川三校区共124个教学班、在校生5900余人，办学以高中升学教学为主。"
  },
  "南京泛成生物科技有限公司": {
-  "chain": "功能性食品原料（瓜尔胶、鱼油、天然色素等）的研发、生产、质控与全球分销",
+  "chain": "食品与保健功能性原料分销与制造：原料采购、生产加工、质量控制、仓储物流、国内外销售",
   "jobs": [
+   {
+    "title": "销售工程师",
+    "strength": "strong",
+    "stage": "销售",
+    "suspect": false
+   },
+   {
+    "title": "外贸销售专员",
+    "strength": "strong",
+    "stage": "销售",
+    "suspect": false
+   },
+   {
+    "title": "采购专员",
+    "strength": "strong",
+    "stage": "供应链",
+    "suspect": false
+   },
+   {
+    "title": "供应链专员",
+    "strength": "strong",
+    "stage": "供应链",
+    "suspect": false
+   },
+   {
+    "title": "物流专员",
+    "strength": "medium",
+    "stage": "供应链",
+    "suspect": false
+   },
    {
     "title": "食品研发工程师",
     "strength": "strong",
@@ -3477,6 +3513,30 @@
    {
     "title": "化工工艺工程师",
     "strength": "strong",
+    "stage": "生产",
+    "suspect": false
+   },
+   {
+    "title": "生产操作员",
+    "strength": "strong",
+    "stage": "生产",
+    "suspect": true
+   },
+   {
+    "title": "设备维护工程师",
+    "strength": "strong",
+    "stage": "生产",
+    "suspect": false
+   },
+   {
+    "title": "电气工程师",
+    "strength": "medium",
+    "stage": "生产",
+    "suspect": false
+   },
+   {
+    "title": "自动化工程师",
+    "strength": "medium",
     "stage": "生产",
     "suspect": false
    },
@@ -3493,40 +3553,16 @@
     "suspect": false
    },
    {
-    "title": "采购专员",
+    "title": "化验员",
     "strength": "strong",
-    "stage": "供应链",
+    "stage": "质量",
     "suspect": false
    },
    {
-    "title": "物流专员",
+    "title": "食品法规注册专员",
     "strength": "medium",
-    "stage": "供应链",
-    "suspect": false
-   },
-   {
-    "title": "销售工程师",
-    "strength": "strong",
-    "stage": "销售",
-    "suspect": false
-   },
-   {
-    "title": "海外销售经理",
-    "strength": "medium",
-    "stage": "销售",
-    "suspect": false
-   },
-   {
-    "title": "市场专员",
-    "strength": "medium",
-    "stage": "销售",
-    "suspect": false
-   },
-   {
-    "title": "客户服务专员",
-    "strength": "medium",
-    "stage": "销售",
-    "suspect": false
+    "stage": "质量",
+    "suspect": true
    },
    {
     "title": "财务主管",
@@ -3547,45 +3583,15 @@
     "suspect": false
    },
    {
-    "title": "法务专员",
+    "title": "市场推广专员",
+    "strength": "medium",
+    "stage": "销售",
+    "suspect": false
+   },
+   {
+    "title": "客服专员",
     "strength": "weak",
-    "stage": "职能",
-    "suspect": false
-   },
-   {
-    "title": "设备维护工程师",
-    "strength": "medium",
-    "stage": "生产",
-    "suspect": false
-   },
-   {
-    "title": "电气工程师",
-    "strength": "medium",
-    "stage": "生产",
-    "suspect": false
-   },
-   {
-    "title": "自动化工程师",
-    "strength": "medium",
-    "stage": "生产",
-    "suspect": false
-   },
-   {
-    "title": "分析检测工程师",
-    "strength": "medium",
-    "stage": "质量",
-    "suspect": true
-   },
-   {
-    "title": "食品工艺工程师",
-    "strength": "medium",
-    "stage": "生产",
-    "suspect": false
-   },
-   {
-    "title": "仓储管理员",
-    "strength": "weak",
-    "stage": "供应链",
+    "stage": "销售",
     "suspect": false
    }
   ],
@@ -3593,7 +3599,7 @@
   "biz": "食品与保健功能性原料的分销与制造，主营瓜尔胶、刺槐豆胶、鱼油/角鲨烯、天然色素、MCT、膳食纤维等，服务食品饮料、营养健康、动物营养行业，设16家海外分公司。"
  },
  "国联财务有限责任公司": {
-  "chain": "集团财务公司，吸收成员单位存款、发放贷款、结算票据、资金归集与司库管理",
+  "chain": "集团财务公司：吸收成员单位存款、发放贷款、结算与票据贴现、资金归集与司库管理",
   "jobs": [
    {
     "title": "客户经理",
@@ -3638,10 +3644,10 @@
     "suspect": true
    },
    {
-    "title": "投资研究专员",
+    "title": "司库管理专员",
     "strength": "medium",
-    "stage": "研发",
-    "suspect": false
+    "stage": "供应链",
+    "suspect": true
    },
    {
     "title": "金融产品经理",
@@ -3650,16 +3656,10 @@
     "suspect": true
    },
    {
-    "title": "软件工程师",
+    "title": "数据分析工程师",
     "strength": "medium",
     "stage": "研发",
-    "suspect": false
-   },
-   {
-    "title": "数据分析师",
-    "strength": "medium",
-    "stage": "研发",
-    "suspect": false
+    "suspect": true
    },
    {
     "title": "系统运维工程师",
@@ -3668,22 +3668,22 @@
     "suspect": false
    },
    {
-    "title": "财务主管",
+    "title": "信息安全工程师",
+    "strength": "medium",
+    "stage": "研发",
+    "suspect": false
+   },
+   {
+    "title": "财务核算专员",
     "strength": "strong",
     "stage": "职能",
     "suspect": false
    },
    {
-    "title": "会计专员",
+    "title": "内部审计专员",
     "strength": "strong",
     "stage": "职能",
-    "suspect": false
-   },
-   {
-    "title": "审计专员",
-    "strength": "strong",
-    "stage": "职能",
-    "suspect": false
+    "suspect": true
    },
    {
     "title": "人力资源专员",
@@ -3692,13 +3692,13 @@
     "suspect": false
    },
    {
-    "title": "法务专员",
+    "title": "综合行政专员",
     "strength": "medium",
     "stage": "职能",
     "suspect": false
    },
    {
-    "title": "行政专员",
+    "title": "法务专员",
     "strength": "medium",
     "stage": "职能",
     "suspect": false
@@ -4074,12 +4074,6 @@
     "suspect": false
    },
    {
-    "title": "选矿工程师",
-    "strength": "medium",
-    "stage": "生产",
-    "suspect": false
-   },
-   {
     "title": "氧化铝工艺工程师",
     "strength": "strong",
     "stage": "生产",
@@ -4128,37 +4122,13 @@
     "suspect": false
    },
    {
-    "title": "仪表工程师",
-    "strength": "medium",
-    "stage": "生产",
-    "suspect": false
-   },
-   {
-    "title": "热工工程师",
-    "strength": "medium",
-    "stage": "生产",
-    "suspect": true
-   },
-   {
-    "title": "安全工程师",
-    "strength": "strong",
-    "stage": "职能",
-    "suspect": false
-   },
-   {
-    "title": "环保工程师",
-    "strength": "strong",
-    "stage": "职能",
-    "suspect": false
-   },
-   {
     "title": "质量工程师",
     "strength": "strong",
     "stage": "质量",
     "suspect": false
    },
    {
-    "title": "化验工程师",
+    "title": "供应商质量工程师",
     "strength": "medium",
     "stage": "质量",
     "suspect": false
@@ -4179,6 +4149,18 @@
     "title": "销售工程师",
     "strength": "strong",
     "stage": "销售",
+    "suspect": false
+   },
+   {
+    "title": "安全工程师",
+    "strength": "strong",
+    "stage": "职能",
+    "suspect": false
+   },
+   {
+    "title": "环保工程师",
+    "strength": "medium",
+    "stage": "职能",
     "suspect": false
    },
    {
@@ -5441,7 +5423,7 @@
     "suspect": false
    },
    {
-    "title": "市场推广专员",
+    "title": "市场专员",
     "strength": "medium",
     "stage": "销售",
     "suspect": false
@@ -5471,12 +5453,6 @@
     "suspect": false
    },
    {
-    "title": "新能源系统工程师",
-    "strength": "medium",
-    "stage": "研发",
-    "suspect": false
-   },
-   {
     "title": "电气工程师",
     "strength": "medium",
     "stage": "研发",
@@ -5501,6 +5477,18 @@
     "suspect": false
    },
    {
+    "title": "项目经理",
+    "strength": "medium",
+    "stage": "生产",
+    "suspect": false
+   },
+   {
+    "title": "运营专员",
+    "strength": "medium",
+    "stage": "生产",
+    "suspect": false
+   },
+   {
     "title": "质量工程师",
     "strength": "medium",
     "stage": "质量",
@@ -5513,14 +5501,8 @@
     "suspect": false
    },
    {
-    "title": "项目管理专员",
-    "strength": "medium",
-    "stage": "生产",
-    "suspect": false
-   },
-   {
-    "title": "运营专员",
-    "strength": "medium",
+    "title": "设备维护工程师",
+    "strength": "weak",
     "stage": "生产",
     "suspect": false
    }
@@ -5910,14 +5892,8 @@
   "biz": "体外诊断试剂及仪器的研发生产，化学发光免疫分析产品"
  },
  "南京媛颂医疗美容诊所有限公司": {
-  "chain": "医疗美容连锁机构：医美服务（美容外科/皮肤科/牙科）＋器械与化妆品零售",
+  "chain": "医疗美容连锁：医美项目研发与方案设计、诊疗服务、耗材药品供应链、客户销售与运营",
   "jobs": [
-   {
-    "title": "医美咨询师",
-    "strength": "strong",
-    "stage": "销售",
-    "suspect": true
-   },
    {
     "title": "皮肤科医生",
     "strength": "strong",
@@ -5931,8 +5907,8 @@
     "suspect": true
    },
    {
-    "title": "牙科医生",
-    "strength": "strong",
+    "title": "口腔科医生",
+    "strength": "medium",
     "stage": "生产",
     "suspect": true
    },
@@ -5943,19 +5919,13 @@
     "suspect": false
    },
    {
-    "title": "医美治疗师",
-    "strength": "medium",
-    "stage": "生产",
-    "suspect": true
-   },
-   {
-    "title": "美学设计师",
+    "title": "医美咨询师",
     "strength": "strong",
     "stage": "销售",
     "suspect": true
    },
    {
-    "title": "客户服务专员",
+    "title": "客户经理",
     "strength": "medium",
     "stage": "销售",
     "suspect": false
@@ -5967,16 +5937,22 @@
     "suspect": false
    },
    {
-    "title": "药品耗材采购专员",
+    "title": "新媒体运营专员",
     "strength": "medium",
-    "stage": "供应链",
-    "suspect": true
+    "stage": "销售",
+    "suspect": false
    },
    {
-    "title": "医疗器械质量管理专员",
+    "title": "客服专员",
+    "strength": "medium",
+    "stage": "销售",
+    "suspect": false
+   },
+   {
+    "title": "医疗质量管理专员",
     "strength": "medium",
     "stage": "质量",
-    "suspect": false
+    "suspect": true
    },
    {
     "title": "院感控制专员",
@@ -5985,9 +5961,21 @@
     "suspect": true
    },
    {
+    "title": "药品耗材采购专员",
+    "strength": "strong",
+    "stage": "供应链",
+    "suspect": true
+   },
+   {
+    "title": "库房管理员",
+    "strength": "medium",
+    "stage": "供应链",
+    "suspect": true
+   },
+   {
     "title": "设备维护工程师",
     "strength": "medium",
-    "stage": "生产",
+    "stage": "供应链",
     "suspect": false
    },
    {
@@ -6012,12 +6000,6 @@
     "title": "法务专员",
     "strength": "weak",
     "stage": "职能",
-    "suspect": false
-   },
-   {
-    "title": "新媒体运营专员",
-    "strength": "medium",
-    "stage": "销售",
     "suspect": false
    }
   ],
@@ -6415,12 +6397,6 @@
     "suspect": false
    },
    {
-    "title": "学习管理师",
-    "strength": "medium",
-    "stage": "职能",
-    "suspect": true
-   },
-   {
     "title": "市场推广专员",
     "strength": "medium",
     "stage": "销售",
@@ -6433,13 +6409,13 @@
     "suspect": false
    },
    {
-    "title": "行政专员",
+    "title": "人力资源专员",
     "strength": "medium",
     "stage": "职能",
     "suspect": false
    },
    {
-    "title": "人力资源专员",
+    "title": "行政专员",
     "strength": "medium",
     "stage": "职能",
     "suspect": false
@@ -6457,16 +6433,22 @@
     "suspect": false
    },
    {
-    "title": "平面设计",
-    "strength": "weak",
-    "stage": "研发",
+    "title": "教学主管",
+    "strength": "medium",
+    "stage": "生产",
+    "suspect": false
+   },
+   {
+    "title": "校区运营专员",
+    "strength": "medium",
+    "stage": "生产",
     "suspect": true
    },
    {
-    "title": "后勤专员",
+    "title": "兼职教师",
     "strength": "weak",
-    "stage": "职能",
-    "suspect": false
+    "stage": "研发",
+    "suspect": true
    }
   ],
   "via": "llm",
@@ -6733,7 +6715,7 @@
   "biz": "教育图书出版策划公司（隶属江苏城市阅读传媒），以高考研究统领教育图书研发与高端提优产品，兼营大阅读/英语专项课程研发、教育软件开发与出版物发行，参保166人。"
  },
  "深圳联塑艾博科工程设计有限公司": {
-  "chain": "建筑机电与给排水/暖通/照明工程设计、智能化系统设计、太阳能与合同能源管理、软件开发",
+  "chain": "建筑机电与给排水/暖通/照明工程设计、智能化系统设计、光伏与合同能源管理、软件开发",
   "jobs": [
    {
     "title": "给排水设计工程师",
@@ -6754,12 +6736,6 @@
     "suspect": false
    },
    {
-    "title": "照明设计工程师",
-    "strength": "medium",
-    "stage": "研发",
-    "suspect": true
-   },
-   {
     "title": "建筑智能化设计工程师",
     "strength": "strong",
     "stage": "研发",
@@ -6767,12 +6743,6 @@
    },
    {
     "title": "结构工程师",
-    "strength": "medium",
-    "stage": "研发",
-    "suspect": false
-   },
-   {
-    "title": "机械设计工程师",
     "strength": "medium",
     "stage": "研发",
     "suspect": false
@@ -6790,26 +6760,20 @@
     "suspect": false
    },
    {
-    "title": "自动化工程师",
+    "title": "BIM工程师",
     "strength": "medium",
     "stage": "研发",
     "suspect": false
    },
    {
-    "title": "造价工程师",
-    "strength": "strong",
-    "stage": "供应链",
-    "suspect": false
+    "title": "设计绘图员",
+    "strength": "medium",
+    "stage": "研发",
+    "suspect": true
    },
    {
-    "title": "采购专员",
-    "strength": "medium",
-    "stage": "供应链",
-    "suspect": false
-   },
-   {
-    "title": "施工管理工程师",
-    "strength": "medium",
+    "title": "工艺工程师",
+    "strength": "weak",
     "stage": "生产",
     "suspect": false
    },
@@ -6821,8 +6785,14 @@
    },
    {
     "title": "质量工程师",
-    "strength": "medium",
+    "strength": "weak",
     "stage": "质量",
+    "suspect": false
+   },
+   {
+    "title": "采购专员",
+    "strength": "medium",
+    "stage": "供应链",
     "suspect": false
    },
    {
@@ -6852,6 +6822,18 @@
    {
     "title": "人力资源专员",
     "strength": "strong",
+    "stage": "职能",
+    "suspect": false
+   },
+   {
+    "title": "行政专员",
+    "strength": "medium",
+    "stage": "职能",
+    "suspect": false
+   },
+   {
+    "title": "法务专员",
+    "strength": "weak",
     "stage": "职能",
     "suspect": false
    }
@@ -7135,10 +7117,10 @@
     "suspect": false
    },
    {
-    "title": "试剂检验员",
+    "title": "检验员",
     "strength": "strong",
     "stage": "质量",
-    "suspect": true
+    "suspect": false
    },
    {
     "title": "采购专员",
@@ -8213,7 +8195,19 @@
     "suspect": false
    },
    {
+    "title": "工艺工程师",
+    "strength": "medium",
+    "stage": "生产",
+    "suspect": false
+   },
+   {
     "title": "质量工程师",
+    "strength": "medium",
+    "stage": "质量",
+    "suspect": false
+   },
+   {
+    "title": "测试工程师",
     "strength": "medium",
     "stage": "质量",
     "suspect": false
@@ -8237,7 +8231,7 @@
     "suspect": false
    },
    {
-    "title": "市场推广专员",
+    "title": "市场专员",
     "strength": "medium",
     "stage": "销售",
     "suspect": false
@@ -8770,7 +8764,7 @@
     "suspect": false
    },
    {
-    "title": "商品专员",
+    "title": "商品运营专员",
     "strength": "strong",
     "stage": "供应链",
     "suspect": true
@@ -8806,19 +8800,7 @@
     "suspect": false
    },
    {
-    "title": "O2O运营专员",
-    "strength": "medium",
-    "stage": "销售",
-    "suspect": false
-   },
-   {
     "title": "B2B销售专员",
-    "strength": "medium",
-    "stage": "销售",
-    "suspect": false
-   },
-   {
-    "title": "市场推广专员",
     "strength": "medium",
     "stage": "销售",
     "suspect": false
@@ -8836,13 +8818,19 @@
     "suspect": false
    },
    {
-    "title": "质量管理员",
+    "title": "质量工程师",
     "strength": "medium",
     "stage": "质量",
     "suspect": false
    },
    {
-    "title": "财务专员",
+    "title": "药品验收员",
+    "strength": "medium",
+    "stage": "质量",
+    "suspect": true
+   },
+   {
+    "title": "财务主管",
     "strength": "strong",
     "stage": "职能",
     "suspect": false
@@ -8863,6 +8851,18 @@
     "title": "法务专员",
     "strength": "weak",
     "stage": "职能",
+    "suspect": false
+   },
+   {
+    "title": "市场推广专员",
+    "strength": "medium",
+    "stage": "销售",
+    "suspect": false
+   },
+   {
+    "title": "客服专员",
+    "strength": "medium",
+    "stage": "销售",
     "suspect": false
    }
   ],
@@ -12170,13 +12170,7 @@
     "suspect": true
    },
    {
-    "title": "厨师长",
-    "strength": "strong",
-    "stage": "生产",
-    "suspect": false
-   },
-   {
-    "title": "面点师",
+    "title": "中央厨房厨师长",
     "strength": "strong",
     "stage": "生产",
     "suspect": true
@@ -12213,12 +12207,12 @@
    },
    {
     "title": "仓储管理员",
-    "strength": "strong",
+    "strength": "medium",
     "stage": "供应链",
     "suspect": false
    },
    {
-    "title": "销售专员",
+    "title": "销售经理",
     "strength": "strong",
     "stage": "销售",
     "suspect": false
@@ -12273,15 +12267,9 @@
    },
    {
     "title": "电气工程师",
-    "strength": "medium",
+    "strength": "weak",
     "stage": "生产",
     "suspect": false
-   },
-   {
-    "title": "营养师",
-    "strength": "medium",
-    "stage": "研发",
-    "suspect": true
    }
   ],
   "via": "llm",
@@ -12835,8 +12823,8 @@
     "suspect": false
    },
    {
-    "title": "前端工程师",
-    "strength": "medium",
+    "title": "嵌入式工程师",
+    "strength": "weak",
     "stage": "研发",
     "suspect": false
    },
@@ -12853,22 +12841,40 @@
     "suspect": false
    },
    {
+    "title": "UI设计师",
+    "strength": "medium",
+    "stage": "研发",
+    "suspect": false
+   },
+   {
     "title": "运营专员",
     "strength": "strong",
-    "stage": "销售",
+    "stage": "生产",
     "suspect": false
    },
    {
-    "title": "销售专员",
+    "title": "内容运营专员",
+    "strength": "medium",
+    "stage": "生产",
+    "suspect": false
+   },
+   {
+    "title": "数据分析师",
+    "strength": "medium",
+    "stage": "生产",
+    "suspect": false
+   },
+   {
+    "title": "销售工程师",
     "strength": "strong",
     "stage": "销售",
     "suspect": false
    },
    {
-    "title": "客户成功专员",
-    "strength": "medium",
+    "title": "客户经理",
+    "strength": "strong",
     "stage": "销售",
-    "suspect": true
+    "suspect": false
    },
    {
     "title": "市场推广专员",
@@ -12877,14 +12883,32 @@
     "suspect": false
    },
    {
-    "title": "客服专员",
-    "strength": "medium",
+    "title": "客户服务专员",
+    "strength": "strong",
     "stage": "销售",
     "suspect": false
    },
    {
-    "title": "数据分析师",
+    "title": "供应商质量工程师",
+    "strength": "weak",
+    "stage": "质量",
+    "suspect": false
+   },
+   {
+    "title": "采购专员",
+    "strength": "weak",
+    "stage": "供应链",
+    "suspect": false
+   },
+   {
+    "title": "物流专员",
     "strength": "medium",
+    "stage": "供应链",
+    "suspect": false
+   },
+   {
+    "title": "财务主管",
+    "strength": "strong",
     "stage": "职能",
     "suspect": false
    },
@@ -12895,8 +12919,8 @@
     "suspect": false
    },
    {
-    "title": "财务专员",
-    "strength": "strong",
+    "title": "法务专员",
+    "strength": "medium",
     "stage": "职能",
     "suspect": false
    },
@@ -12905,25 +12929,19 @@
     "strength": "medium",
     "stage": "职能",
     "suspect": false
-   },
-   {
-    "title": "法务专员",
-    "strength": "weak",
-    "stage": "职能",
-    "suspect": false
    }
   ],
   "via": "llm",
   "biz": "全球物流B2B平台，为货代提供商机链接服务，拥有注册用户、付费企业及全球活跃会员"
  },
  "古茗科技集团有限公司": {
-  "chain": "现制茶饮连锁加盟：产品研发、原料供应、门店营运、品牌营销、加盟拓展",
+  "chain": "现制茶饮连锁加盟：产品研发→原料采购与供应链→门店营运→品牌营销→加盟拓展",
   "jobs": [
    {
-    "title": "产品研发工程师",
+    "title": "饮品研发工程师",
     "strength": "strong",
     "stage": "研发",
-    "suspect": false
+    "suspect": true
    },
    {
     "title": "食品工艺工程师",
@@ -12950,13 +12968,13 @@
     "suspect": false
    },
    {
-    "title": "物流专员",
-    "strength": "medium",
+    "title": "供应链计划专员",
+    "strength": "strong",
     "stage": "供应链",
     "suspect": false
    },
    {
-    "title": "仓储管理专员",
+    "title": "仓储物流专员",
     "strength": "medium",
     "stage": "供应链",
     "suspect": false
@@ -12974,19 +12992,13 @@
     "suspect": true
    },
    {
-    "title": "加盟拓展专员",
+    "title": "招商加盟专员",
     "strength": "strong",
     "stage": "销售",
     "suspect": true
    },
    {
-    "title": "线上运营专员",
-    "strength": "strong",
-    "stage": "销售",
-    "suspect": true
-   },
-   {
-    "title": "用户增长专员",
+    "title": "选址拓展专员",
     "strength": "medium",
     "stage": "销售",
     "suspect": true
@@ -13043,7 +13055,13 @@
    {
     "title": "物业项目经理",
     "strength": "strong",
-    "stage": "生产",
+    "stage": "职能",
+    "suspect": false
+   },
+   {
+    "title": "客服主管",
+    "strength": "strong",
+    "stage": "销售",
     "suspect": false
    },
    {
@@ -13107,25 +13125,13 @@
     "suspect": false
    },
    {
-    "title": "客户服务专员",
-    "strength": "strong",
-    "stage": "销售",
-    "suspect": false
-   },
-   {
-    "title": "市场拓展专员",
-    "strength": "medium",
-    "stage": "销售",
-    "suspect": true
-   },
-   {
     "title": "采购专员",
     "strength": "medium",
     "stage": "供应链",
     "suspect": false
    },
    {
-    "title": "仓储管理员",
+    "title": "仓库管理员",
     "strength": "weak",
     "stage": "供应链",
     "suspect": false
@@ -13153,9 +13159,130 @@
     "strength": "weak",
     "stage": "职能",
     "suspect": false
+   },
+   {
+    "title": "市场推广专员",
+    "strength": "medium",
+    "stage": "销售",
+    "suspect": false
    }
   ],
   "via": "llm",
   "biz": "物业管理服务，包括住宅与商业物业的秩序维护、保洁绿化、设施设备运维"
+ },
+ "北京趣加科技有限公司": {
+  "chain": "移动游戏研发与发行：研发→测试→发行运营→市场推广",
+  "jobs": [
+   {
+    "title": "游戏策划",
+    "strength": "strong",
+    "stage": "研发",
+    "suspect": true
+   },
+   {
+    "title": "游戏程序开发工程师",
+    "strength": "strong",
+    "stage": "研发",
+    "suspect": true
+   },
+   {
+    "title": "游戏美术设计师",
+    "strength": "strong",
+    "stage": "研发",
+    "suspect": true
+   },
+   {
+    "title": "游戏UI设计师",
+    "strength": "strong",
+    "stage": "研发",
+    "suspect": true
+   },
+   {
+    "title": "游戏特效设计师",
+    "strength": "strong",
+    "stage": "研发",
+    "suspect": true
+   },
+   {
+    "title": "游戏动画设计师",
+    "strength": "strong",
+    "stage": "研发",
+    "suspect": true
+   },
+   {
+    "title": "游戏测试工程师",
+    "strength": "strong",
+    "stage": "质量",
+    "suspect": true
+   },
+   {
+    "title": "游戏运营专员",
+    "strength": "strong",
+    "stage": "销售",
+    "suspect": true
+   },
+   {
+    "title": "游戏发行专员",
+    "strength": "strong",
+    "stage": "销售",
+    "suspect": true
+   },
+   {
+    "title": "市场推广专员",
+    "strength": "medium",
+    "stage": "销售",
+    "suspect": false
+   },
+   {
+    "title": "数据分析师",
+    "strength": "medium",
+    "stage": "销售",
+    "suspect": false
+   },
+   {
+    "title": "用户研究专员",
+    "strength": "medium",
+    "stage": "研发",
+    "suspect": true
+   },
+   {
+    "title": "本地化专员",
+    "strength": "medium",
+    "stage": "销售",
+    "suspect": true
+   },
+   {
+    "title": "客服专员",
+    "strength": "medium",
+    "stage": "销售",
+    "suspect": false
+   },
+   {
+    "title": "人力资源专员",
+    "strength": "strong",
+    "stage": "职能",
+    "suspect": false
+   },
+   {
+    "title": "财务专员",
+    "strength": "strong",
+    "stage": "职能",
+    "suspect": false
+   },
+   {
+    "title": "法务专员",
+    "strength": "medium",
+    "stage": "职能",
+    "suspect": false
+   },
+   {
+    "title": "行政专员",
+    "strength": "medium",
+    "stage": "职能",
+    "suspect": false
+   }
+  ],
+  "via": "llm",
+  "biz": "移动游戏研发与发行，代表产品包括策略类与休闲类手游的海外发行运营"
  }
 }

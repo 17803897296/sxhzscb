@@ -1342,7 +1342,7 @@ def api_lookup(payload):
     store = job_store.get_store()
     out, missed, hit_cache = [], [], 0
     todo = []
-    # 库里有企业记录但没岗位的：不算命中，留作联网补时的元数据兜底。
+    # 库里有企业记录但没岗位的：不再联网重搜，直接按「库内已收录、未查到岗位」返回。
     db_partial = {}
     for n in names:
         try:
@@ -1353,16 +1353,17 @@ def api_lookup(payload):
         if db_item is not None:
             item = dict(db_item)
             item.setdefault("name", n)
-            item.setdefault("note", "数据库命中")
             if item.get("jobs"):
+                item["note"] = item.get("note") or "数据库命中"
                 hit_cache += 1
                 out.append(item)
-                continue
-            # 「先查库，没找到再去联网补」：库里有企业档案但岗位为空 = 岗位没找到，
-            # 必须继续走联网补全，不能在这里直接短路成 missed。
-            # 旧逻辑在此处 continue，导致库里 0 岗的企业永远搜不到岗位。
-            db_partial[n] = item
-            todo.append(n)
+            else:
+                # 库里已有这家企业（名称、主营之类的档案），只是没抓到岗位。
+                # 名单里有名字就算数，不再联网：单家 20 秒、并发 4，名单一长就是几分钟，
+                # 而且每次导入都要重搜一遍（0 岗不落库）。要重搜走采集端，不走名单导入。
+                item["note"] = "库内已收录，未查到岗位"
+                hit_cache += 1
+                missed.append(item)
             continue
         if n in CACHE:
             item = CACHE[n]

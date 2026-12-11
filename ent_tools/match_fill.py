@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import cache_guard
 import sqlite3
 import sys
 import time
@@ -78,14 +79,16 @@ def fill(force=False, batch=8, workers=5, skip_sources=("未知1", "未知2"), p
     print("模型返回 %d 条，统计 %s" % (len(rows), json.dumps(out.get("stats", {}), ensure_ascii=False)))
 
     now = time.strftime("%Y-%m-%d %H:%M:%S")
+    _pfp = cache_guard.profile_fp(prof)
     for r in rows:
         con.execute("INSERT OR REPLACE INTO llm_match(name,state,priority,matched_jobs,reason,"
-                    "gaps,verify_question,has_jd,generated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    "gaps,verify_question,has_jd,generated_at,profile_fp) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (r["name"], r.get("state", "miss"), int(r.get("priority", 3) or 3),
                      json.dumps(r.get("matched_jobs") or [], ensure_ascii=False),
                      r.get("reason", ""),
                      json.dumps(r.get("gaps") or [], ensure_ascii=False),
-                     r.get("verify_question", ""), 1 if r.get("has_jd") else 0, now))
+                     r.get("verify_question", ""), 1 if r.get("has_jd") else 0, now, _pfp))
     con.commit()
     got = {r["name"] for r in rows}
     left = [n for n in todo if n not in got]
