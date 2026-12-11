@@ -555,6 +555,7 @@ if (window.self !== window.top) document.documentElement.classList.add('embedded
   <div class="footer">
     <span>CareerSafari · 双选会采集端</span>
     <span class="mono" id="ver"></span>
+    <span class="mono" id="build-tag" style="margin-left:8px;padding:1px 6px;border-radius:4px;background:#eef3ff;color:#1f4fd8;font-weight:600"></span>
   </div>
 </div>
 
@@ -2716,6 +2717,10 @@ async function init() {
   $('status-t').textContent = Q.fair.llm_configured ? '模型可用（可增强抽取）' : '仅本地规则抽取';
   $('status').querySelector('.dot').className = 'dot ' + (Q.fair.llm_configured ? 'ok' : 'warn');
   $('ver').textContent = 'fair_doc ' + Q.fair.doc_version + ' · schema ' + Q.schema_version;
+  // 构建戳：一眼区分「线上是不是最新页面」。客户端缓存/旧包排查全靠它。
+  // 2026-12-11 21:56：拍照压缩+服务端兜底版。
+  var bt = document.getElementById('build-tag');
+  if (bt) bt.textContent = '页面 1211-2156';
 
   $('send').onclick = sendTyped;
   $('msg').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendTyped(); } });

@@ -236,8 +236,18 @@ def ocr_image(data: bytes) -> tuple:
             warnings.append("有 %d 处字迹模糊无法辨认，已用「□」标出，建议核对" % n_bad)
         return text, warnings, "image-ocr"
     except Exception as exc:
-        warnings.append("图片识别失败（%s）；请改传 .docx / .txt 或重拍更清晰的照片"
-                        % str(exc)[:60])
+        # 把上游返回的正文也带上：只报「HTTP 400」等于没说，看不到到底嫌什么
+        # （体积超限 / 格式不认 / 图片损坏，三种都回 400）。
+        detail = ""
+        try:
+            body = exc.read().decode("utf-8", "ignore")       # HTTPError 才有 read
+            body = re.sub(r"\s+", " ", body).strip()
+            if body:
+                detail = "，上游说：%s" % body[:180]
+        except Exception:
+            pass
+        warnings.append("图片识别失败（%s%s）；请改传 .docx / .txt 或重拍更清晰的照片"
+                        % (str(exc)[:60], detail))
         return "", warnings, "image-error"
 
 
