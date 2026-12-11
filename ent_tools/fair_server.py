@@ -75,6 +75,14 @@ import field_feedback        # noqa: E402  现场薪酬反馈：学生提交 →
 PAGE = os.path.join(ROOT, "demo", "fair.html")
 PAYLOAD = os.path.join(HERE, "data", "fair_payload.json")
 
+# 已下线页（2026-12-11 用户口径：样例报告/内部榜单/旧门户不该对外）。
+# 托管是增量上传，删本地文件不会删远端旧文件，必须在路由层挡。
+_RETIRED_PAGES = frozenset((
+    "sample_report_askqa.html", "sample_report_growth.html",
+    "sample_report_huahai.html", "sample_report_zq_dims.html",
+    "rank_nanda_chem_20261208.html", "portal.old.html",
+))
+
 # ---------------------------------------------------------------- 登录用户 payload
 # 全局那份 fair_payload.json 只服务「匿名演示」（当前生效画像）。登录用户各算一份，
 # 落在 data/payload/<user_id>.json，绝不写 fair_active / fair_profiles，
@@ -566,6 +574,11 @@ class Handler(BaseHTTPRequestHandler):
             # demo 目录下的其它静态页（展位排行快照 / 样例 / 演练页）：
             # 只放行 demo/ 下的单层 .html 文件，不接受带目录的路径，防穿越。
             if p.endswith(".html") and p.count("/") == 1:
+                # 已下线页：文件虽已从 demo/ 删除，但托管是增量上传、不删远端旧文件，
+                # 所以在路由层显式挡掉，避免内部榜单/样例报告继续可访问（2026-12-11）。
+                if p.lstrip("/") in _RETIRED_PAGES:
+                    self.send_error(404, "Not Found")
+                    return
                 cand = os.path.join(ROOT, "demo", p.lstrip("/"))
                 if os.path.isfile(cand):
                     self._bytes_file(cand, "text/html; charset=utf-8")
