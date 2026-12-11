@@ -282,7 +282,11 @@ def verify_pairs(pairs, timeout=120):
     biz_by_co = globals().get("_BIZ_BY_CO") or {}
     todo = []          # [(t, it, co, key)]
     for t, it, co in pairs:
-        k = cache_guard.key("hit_verify", it, t, co) if have_key else None
+        # key 必须含学生专业：prompt 已把专业喂给模型，同一对岗位在不同专业下
+        # 结论本就不同。原来漏了这一维，只换专业（不换意向）会命中旧结论，
+        # 等于新专业没参与复核（2026-12-12 修）。
+        k = cache_guard.key("hit_verify", it, t, co,
+                            _STUDENT_MAJOR or "") if have_key else None
         ckey = it + "||" + t + ("||" + co if co else "")
         rec = items.get(ckey) or {}
         if k and rec.get("k") == k and rec.get("v") in VERDICTS:
@@ -292,24 +296,37 @@ def verify_pairs(pairs, timeout=120):
 
     meta["asked"] = len(todo)
     dirty = False
-    for start in range(0, len(todo), BATCH):
-        chunk = todo[start:start + BATCH]
-        prompt = PROMPT % "\n".join(
-            "%d. 企业「%s」主营「%s」/ 学生专业「%s」/ 岗位「%s」× 意向「%s」" % (
-                i, co or "（未注明）", (biz_by_co.get(co) or "（未查到主营）")[:120],
-                _STUDENT_MAJOR or "（未填）", t, it)
-            for i, (t, it, co, _) in enumerate(chunk))
-        try:
-            txt = _raw_call(cfg, prompt, timeout)
-            got = _parse(txt, len(chunk))
-        except Exception as exc:
-            print("[hit_verify] 复核失败（%d 对）：%s" % (len(chunk), exc))
-            meta["failed"] += 1
-            continue
-        for i, (t, it, co, k) in enumerate(chunk):
-            if i in got and k:
-                items[it + "||" + t + ("||" + co if co else "")] = {"k": k, "v": got[i]}
-                dirty = True
+    if todo:
+        # 分块并发：换画像时全库候选对都要重问（实测 588 对 = 4 块），串行
+        # 一块一块问是换画像 1–3 分钟的主因。并发只「算」不「写」——各块只
+        # 返回结论，主线程统一合并入 items / 落盘，避免多线程读改写丢结论。
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        def _run(chunk):
+            prompt = PROMPT % "\n".join(
+                "%d. 企业「%s」主营「%s」/ 学生专业「%s」/ 岗位「%s」× 意向「%s」" % (
+                    i, co or "（未注明）", (biz_by_co.get(co) or "（未查到主营）")[:120],
+                    _STUDENT_MAJOR or "（未填）", t, it)
+                for i, (t, it, co, _) in enumerate(chunk))
+            return _parse(_raw_call(cfg, prompt, timeout), len(chunk))
+
+        chunks = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)]
+        workers = max(1, int(os.environ.get("FAIR_LLM_WORKERS") or 8))
+        with ThreadPoolExecutor(max_workers=min(workers, len(chunks))) as ex:
+            futs = {ex.submit(_run, ch): ch for ch in chunks}
+            for fu in as_completed(futs):
+                ch = futs[fu]
+                try:
+                    got = fu.result()
+                except Exception as exc:
+                    print("[hit_verify] 复核失败（%d 对）：%s" % (len(ch), exc))
+                    meta["failed"] += 1
+                    continue
+                for i, (t, it, co, k) in enumerate(ch):
+                    if i in got and k:
+                        items[it + "||" + t + ("||" + co if co else "")] = {
+                            "k": k, "v": got[i]}
+                        dirty = True
 
     if dirty:
         _save_cache(fp, items, model)
@@ -321,6 +338,13 @@ def verify_pairs(pairs, timeout=120):
         v = rec.get("v")
         if v not in VERDICTS:
             continue                      # 未复核，交回本地规则
+        # 结论必须由同一 (意向, 岗位, 企业, 学生专业) 算出。上面把专业加进了 key，
+        # 这里就必须比对——否则重问失败时仍会拿旧专业的结论顶上，等于新专业
+        # 没参与复核（2026-12-12 与 key 改动配套）。
+        if have_key:
+            k = cache_guard.key("hit_verify", it, t, co, _STUDENT_MAJOR or "")
+            if rec.get("k") != k:
+                continue                  # 指纹不符 = 未复核，交回本地规则
         fv = fuse(IS.pair_verdict(t, it), v, t, it)
         if fv is None:
             continue
