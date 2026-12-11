@@ -1,0 +1,28 @@
+# Render 一键部署模板：仓库连着 Render 后，它会读这个文件自动建服务。
+#
+# 用法：Render 控制台 → New → Blueprint → 选本仓库 → Apply。
+# 模型 key 标了 sync: false，部署界面上会让你手填，不会进 git。
+services:
+  - type: web
+    name: careersafari-fair
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    healthCheckPath: /api/fair/health
+    autoDeploy: true
+    envVars:
+      - key: FAIR_HOST
+        value: 0.0.0.0
+      - key: FAIR_PAYLOAD_FP_LOCK
+        value: "1"
+      - key: DEEPSEEK_BASE_URL
+        value: https://api.deepseek.com
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: VISION_BASE_URL
+        value: https://open.bigmodel.cn/api/paas/v4
+      - key: VISION_MODEL
+        value: glm-4v-flash
+      - key: VISION_API_KEY
+        sync: false
