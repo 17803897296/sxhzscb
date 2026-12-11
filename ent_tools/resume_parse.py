@@ -140,6 +140,48 @@ def _vision_cfg() -> tuple:
     return key, base, model
 
 
+_MAX_EDGE = 1600
+# 视觉模型对 base64 体积有上限：实测 6.9MB 原图必 400，0.5MB 稳定成功。
+# 这里按 base64 后的 3MB 留余量（对应原图约 2MB）。
+_MAX_B64_BYTES = 3 * 1024 * 1024
+
+
+def shrink_for_vision(data: bytes):
+    """把图片压到视觉模型能接受的体积。返回 (新bytes, 说明)。
+
+    客户端那层压缩不总是靠得住：HEIC 格式 WebView 解不开、低端机解 4000×3000
+    会内存不足、老 APK 里干脆没有压缩代码。所以服务端必须自己也兜一道，
+    不能假设前端已经把图压好了。
+    """
+    try:
+        from PIL import Image, ImageOps
+        import io
+    except Exception:
+        return data, "no-pillow"
+    try:
+        im = Image.open(io.BytesIO(data))
+        im = ImageOps.exif_transpose(im)      # 手机竖拍会带方向标记，先转正
+        if im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        w, h = im.size
+        if w < 2 or h < 2:
+            return data, "bad-size"
+        scale = min(1.0, _MAX_EDGE / float(max(w, h)))
+        if scale < 1.0:
+            im = im.resize((max(1, int(w * scale)), max(1, int(h * scale))),
+                           Image.LANCZOS)
+        out = b""
+        for q in (85, 78, 70, 60, 50):
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=q, optimize=True)
+            out = buf.getvalue()
+            if len(out) * 4 // 3 <= _MAX_B64_BYTES:
+                break
+        return out, "ok"
+    except Exception as exc:
+        return data, "err:%s" % str(exc)[:40]
+
+
 def ocr_image(data: bytes) -> tuple:
     """图片 -> 文字。走智谱 GLM-4V 系列视觉模型（标准库实现，无需第三方 SDK）。
 
@@ -152,6 +194,18 @@ def ocr_image(data: bytes) -> tuple:
         warnings.append("没有配置视觉模型（VISION_API_KEY / VISION_BASE_URL），"
                         "图片简历无法识别；请改传 .docx / .txt，或把简历另存为文字版再上传")
         return "", warnings, "image-no-key"
+
+    # 体积兜底：超 2MB 先压。压完记下实际大小，出问题时日志里能对上。
+    if len(data) > 2 * 1024 * 1024:
+        shrunk, how = shrink_for_vision(data)
+        if how == "ok" and len(shrunk) < len(data):
+            warnings.append("原图 %.1fMB 已自动压缩到 %.0fKB 再识别"
+                            % (len(data) / 1048576.0, len(shrunk) / 1024.0))
+            data = shrunk
+        elif how == "no-pillow":
+            warnings.append("原图较大（%.1fMB）且服务端缺少 Pillow，无法压缩，可能识别失败"
+                            % (len(data) / 1048576.0))
+
 
     b64 = base64.b64encode(data).decode("ascii")
     payload = {

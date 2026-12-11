@@ -3,10 +3,16 @@ name = "careersafari-fair"
 version = "3.3.0"
 description = "双选会工作台：企业采集、画像匹配、报告单页的构建与服务"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["pillow"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+
+[tool.setuptools]
+# 部署沙箱会跑 pip install .；服务按源码目录直接启动（python -m ent_tools serve），
+# 不需要把 demo/contract/ent_tools 装成包。显式置空，避免 setuptools 自动发现
+# 多个顶层目录时报 “Multiple top-level packages discovered in a flat-layout”。
+packages = []
 
 [tool.pytest.ini_options]
 # 克隆后在仓库根一条命令能跑：pytest
