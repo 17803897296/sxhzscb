@@ -1667,19 +1667,35 @@ async function startCard() {
         msg.innerHTML = note('bad', `文件超过 ${Math.round(Q.fair.max_resume_bytes / 1024 / 1024)} MB 上限。`);
         return;
       }
-      msg.innerHTML = '<span class="spin"></span> 正在本机压缩并解析简历…';
       // 手机原图动辄 6-10MB，视觉模型对整图 base64 有体积上限，超了直接 400
-      // （2026-12-11 实测 6.9MB 原图必失败、0.5MB 稳定成功）。上传前先缩到最长边
-      // 1600px + JPEG 0.85，通常压到几百 KB，文字清晰度不受影响。
-      if (/^image\//i.test(file.type || '') && file.size > 1.2 * 1024 * 1024) {
+      // （2026-12-11 实测 6.9MB 原图必失败、0.5-0.6MB 稳定成功）。上传前压到 900KB 内。
+      // 关键：不能用 new File()——部分 Android WebView 不支持该构造器，抛错后会被
+      // 静默 catch 掉、回落成原图，表现成「压了还是 400」。这里一律用 Blob，
+      // 文件名走 FormData.append 的第三个参数。
+      let fname = file.name || 'resume.jpg';
+      // 只有文档类才跳过压缩。其余一律先试着当图片压——Android 拍照回来的文件
+      // 常常既没有扩展名、type 也是空串，按类型判断会漏掉，结果原图直传被模型 400。
+      const isDoc = /\.(docx|txt|md|html?|pdf)$/i.test(fname);
+      if (!isDoc) {
         try {
-          const small = await shrinkImage(file, 1600, 0.85);
-          if (small && small.size < file.size) file = small;
-        } catch (e) { /* 压缩失败就传原图，服务端会把具体原因写在 warnings 里 */ }
+          msg.innerHTML = '<span class="spin"></span> 正在压缩照片…';
+          const small = await shrinkImage(file, 1600, 0.85, 900 * 1024);
+          if (small && small.blob && small.blob.size < file.size) {
+            file = small.blob; fname = small.name;
+          }
+        } catch (e) {
+          // 判断不了是不是图片：声明是 image/* 却压不了才报错，否则按文档原样上传。
+          if (/^image\//i.test(file.type || '')) {
+            msg.innerHTML = note('bad', '照片压缩失败：'
+              + esc(String((e && e.message) || e)) + '；请改传 .docx / .txt');
+            return;
+          }
+        }
       }
-      msg.innerHTML = '<span class="spin"></span> 正在本机解析简历…';
+      msg.innerHTML = '<span class="spin"></span> 正在解析简历（'
+        + Math.round(file.size / 1024) + ' KB）…';
       const fd = new FormData();
-      fd.append('file', file, file.name || 'resume.jpg');
+      fd.append('file', file, fname);
       let r;
       try {
         r = await (await fetch(`/api/fair/resume?use_llm=${useLLM.checked ? 'true' : 'false'}`,
@@ -1708,13 +1724,13 @@ async function startCard() {
 }
 
 /** 上传前把手机原图缩到可识别尺寸：最长边 maxEdge、JPEG quality。 */
-function shrinkImage(file, maxEdge, quality) {
+function shrinkImage(file, maxEdge, quality, targetBytes) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
+      URL.revokeObjectURL(url);
       try {
-        URL.revokeObjectURL(url);
         const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
         if (!w || !h) { reject(new Error('图片尺寸读取失败')); return; }
         const scale = Math.min(1, maxEdge / Math.max(w, h));
@@ -1725,14 +1741,37 @@ function shrinkImage(file, maxEdge, quality) {
         const cx = cv.getContext('2d');
         cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch);
         cx.drawImage(img, 0, 0, cw, ch);
-        cv.toBlob(b => {
-          if (!b) { reject(new Error('压缩失败')); return; }
-          const base = (file.name || 'resume').replace(/\.[^.]+$/, '');
-          resolve(new File([b], base + '.jpg', { type: 'image/jpeg' }));
-        }, 'image/jpeg', quality);
+        const base = (file.name || 'resume').replace(/\.[^.]+$/, '');
+        // 一次压不到目标体积就逐级降质（0.85 → 0.75 → 0.65 → 0.55）。
+        const tries = [quality, 0.75, 0.65, 0.55];
+        let i = 0;
+        const attempt = () => {
+          const done = b => {
+            if (!b) { reject(new Error('压缩失败（编码返回空）')); return; }
+            if (!targetBytes || b.size <= targetBytes || i >= tries.length - 1) {
+              resolve({ blob: b, name: base + '.jpg', w: cw, h: ch });
+            } else { i++; attempt(); }
+          };
+          if (cv.toBlob) {
+            cv.toBlob(done, 'image/jpeg', tries[i]);
+          } else {
+            // 老 WebView 没有 canvas.toBlob，用 toDataURL 手工转回 Blob。
+            try {
+              const durl = cv.toDataURL('image/jpeg', tries[i]);
+              const bin = atob(durl.split(',')[1]);
+              const buf = new Uint8Array(bin.length);
+              for (let k = 0; k < bin.length; k++) buf[k] = bin.charCodeAt(k);
+              done(new Blob([buf], { type: 'image/jpeg' }));
+            } catch (e2) { reject(new Error('压缩失败（不支持 canvas 编码）')); }
+          }
+        };
+        attempt();
       } catch (e) { reject(e); }
     };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片解码失败')); };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('图片解码失败，可能是 HEIC 等不支持的格式'));
+    };
     img.src = url;
   });
 }
