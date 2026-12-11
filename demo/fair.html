@@ -6523,6 +6523,21 @@ function fitTier(r){
   if(noJobEvidence(r)) return 3;
   return 0;
 }
+/* 四档对口带（2026-12-12 用户定）：完全对口 0 / 有限对口 1 / 推断命中 2 / 其余 3。
+   用户原话：「推断命中也是命中」——12-10 那条「未命中不占榜」指的是真未命中，
+   推断有对的岗照样占名次，只是排在所有有限对口之后。
+   **必须与后端 fair_bridge.fit_band() 逐条同规则**，否则页面重排后名次会对不上。 */
+function fitBand(r){
+  const st=String(r.state||'');
+  const code=String((r.biz_recheck||{}).code||'');
+  const inf=(r.infer_matches_backend||[]).length>0;
+  if(st==='hit'){
+    if(code==='code_edge'||(r.biz_recheck&&r.biz_recheck.weak)) return 1;
+    return 0;
+  }
+  if(inf) return 2;
+  return 3;
+}
 /* groupTitle 已删（2026-11-17 死代码清理）：无任何调用方，分组标题由 render
    按 state 直出。 */
 
@@ -6665,13 +6680,14 @@ function recompute(P){
     const afn=fn(a), bfn=fn(b);
     const ao=onlyAsk(a)?1:0, bo=onlyAsk(b)?1:0;
     const at=fitTier(a), bt=fitTier(b);
+    const ab=fitBand(a), bb=fitBand(b);
     /* 细分产业带（2026-11-18）：行业枚举里「医药」只有一格，但生物对的是生物药、
        化学对的是原料药与制剂。同层内先把同一条产业带聚在一起，再比分数。
        不分带的专业全是 0，等于规则不变。与后端 fair_bridge.sector_rank 同规则。 */
     const as=(a.sector&&a.sector.rank!=null)?a.sector.rank:0;
     const bs=(b.sector&&b.sector.rank!=null)?b.sector.rank:0;
     const ah=a.state==='hit'?0:1, bh=b.state==='hit'?0:1;
-    return (an-bn) || (afn-bfn) || (at-bt) || (ao-bo) || (as-bs) || (b.score-a.score) || (ah-bh)
+    return (an-bn) || (afn-bfn) || (ab-bb) || (at-bt) || (ao-bo) || (as-bs) || (b.score-a.score) || (ah-bh)
         || String(a.booth||'999').localeCompare(String(b.booth||'999'))
         || a.name.localeCompare(b.name);
   });
@@ -7926,10 +7942,11 @@ function render(){
       const bn=(feedback[b.name]||{}).result==='no'?1:0;
       const ao=onlyAsk(a)?1:0, bo=onlyAsk(b)?1:0;
       const at=fitTier(a), bt=fitTier(b);
+      const ab=fitBand(a), bb=fitBand(b);
       const ah=a.state==='hit'?0:1, bh=b.state==='hit'?0:1;
       const as=(a.sector&&a.sector.rank!=null)?a.sector.rank:0;
       const bs=(b.sector&&b.sector.rank!=null)?b.sector.rank:0;
-      return (an-bn) || (at-bt) || (ah-bh) || (ao-bo) || (as-bs) || (b.score-a.score)
+      return (an-bn) || (ab-bb) || (at-bt) || (ah-bh) || (ao-bo) || (as-bs) || (b.score-a.score)
         || String(a.booth||'999').localeCompare(String(b.booth||'999'))
         || a.name.localeCompare(b.name);
     });

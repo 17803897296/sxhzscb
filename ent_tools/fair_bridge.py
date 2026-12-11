@@ -2649,8 +2649,13 @@ def match_rows(st):
         # 现场已确认招（fbrow=yes）是事实，不在此列。
         # 三类都进排除清单：0 个真实岗（只有推断岗）、岗位完全不沾、岗位沾边
         # 但没通过命中三门槛——清单保留，便于回查是不是判定误伤。
+        # 2026-12-12 用户口径修正：「未命中不占榜」只针对**真未命中**；推断命中
+        # 也算命中，照样占名次，只是排在有限对口之后（见 fit_band）。
+        # 所以这里只拦「一条推断对都没有、也没有现场确认」的那种。
+        _has_infer = bool(prep.pairs or prep.soft_pairs)
         if (prep.state_final != "hit"
-                and not (prep.fbrow and prep.fbrow["result"] == "yes")):
+                and not (prep.fbrow and prep.fbrow["result"] == "yes")
+                and not _has_infer):
             _real_n = len([j for j in prep.jobs
                            if str(j.get("job_source_kind") or "") != INFER_JOB_KIND])
             _bizfit_nofit.append({
@@ -2662,7 +2667,8 @@ def match_rows(st):
             })
             continue
 
-        rows.append(_compose_row(ctx, name, c, ev, prep, m, sector=_sector))
+        rows.append(apply_jd_hits(_compose_row(ctx, name, c, ev, prep, m, sector=_sector),
+                                  c, ctx.profile))
 
     # 名次只由排序分决定。
 
@@ -2794,6 +2800,117 @@ def sector_rank(row):
     return int(v) if isinstance(v, int) else 0
 
 
+_MAJOR_KEYS = ("化学", "化工", "材料", "机械", "电气", "电子", "计算机", "软件",
+               "生物", "环境", "食品", "制药", "药学", "土木", "会计", "金融",
+               "自动化", "通信", "光学", "能源", "安全")
+
+
+def _major_tokens(major):
+    """学生专业 -> 用于在 JD 里找专业的词（专业全名 + 学科大类）。"""
+    m = str(major or "").strip()
+    if not m:
+        return []
+    toks = [m]
+    toks += [k for k in _MAJOR_KEYS if k in m]
+    return list(dict.fromkeys([t for t in toks if len(t) >= 2]))
+
+
+_DIR_WORDS_IN_TITLE = ("化学", "化工", "材料", "分析", "化验", "质检", "合成", "制剂",
+                       "色谱", "电化学", "制药", "生物", "发酵", "环境", "安全",
+                       "食品", "检测", "机械", "电气", "电子", "设备", "结构",
+                       "软件", "算法", "销售", "财务", "人力", "采购", "物流",
+                       "光学", "镀膜", "封装", "工艺")
+
+
+def _is_directionless_role(title):
+    """岗位名只写到「工程师/技术员/研发/技术」这一层，没写方向。
+
+    这类岗必须靠 JD 或主营才能判，正是 2026-12-12 用户说的「泛化岗位」。
+    """
+    t = str(title or "").strip()
+    if not t:
+        return False
+    if not any(k in t for k in ("工程师", "技术员", "研发", "技术")):
+        return False
+    return not any(k in t for k in _DIR_WORDS_IN_TITLE)
+
+
+def apply_jd_hits(row, c, profile):
+    """泛化岗的 JD 优先判定（2026-12-12 用户口径）。
+
+    岗位名不带方向（研发工程师 / 技术员 / 工艺工程师）时，先看公告 JD 里写的
+    专业要求：**写了学生这个专业，就直接判对口**，不再让模型从企业主营去猜。
+    JD 里没有专业信息，才回到原来的主营复核路径（由上游判定负责）。
+
+    只在"JD 明写专业"这一种情形生效，所以不会把没有依据的岗判进来；
+    判定依据落 decision.reasons，页面上能看见原话。
+    """
+    major = str((profile or {}).get("major") or "").strip()
+    toks = _major_tokens(major)
+    if not toks:
+        return row
+    d = row.get("decision") or {}
+    # 已经判成 hits 的，方向判定已经给出了依据 —— 不改写它的主结论，
+    # JD 这条只负责把「方向判不出来」的那些补成命中。
+    if d.get("state") == "hit":
+        return row
+    hits = []
+    for j in (c.get("jobs") or []):
+        t = str(j.get("title") or "").strip()
+        rq = str(j.get("requirements") or "")
+        if not t or "专业" not in rq:
+            continue
+        if not _is_directionless_role(t):
+            continue
+        if any(k in rq for k in toks):
+            hits.append(t)
+    if not hits:
+        return row
+    d = row.get("decision") or {}
+    cur = list(d.get("matched_jobs") or [])
+    new = [h for h in _dedup(hits) if h not in cur]
+    if not new and d.get("state") == "hit":
+        return row
+    d["state"] = "hit"
+    d["matched_jobs"] = _dedup(cur + new)
+    # 契约：decision 是闭集，且 reasons 里的 primary 恰好一条 —— 所以改原主结论
+    # 的文字，不新增字段、不新增 primary 条。
+    _jd_text = ("岗位名没写方向，但公告 JD 写明了「%s」，按原文判为对口（不靠主营推断）"
+                % major)
+    _reasons = d.get("reasons") or []
+    if _reasons and isinstance(_reasons[0], dict):
+        _reasons[0]["text"] = _jd_text
+    else:
+        d["reasons"] = [{"kind": "primary", "text": _jd_text}]
+    d["reasons"] = _reasons
+    row["decision"] = d
+    return row
+
+
+def fit_band(row):
+    """四档对口带（2026-12-12 用户定）。
+
+    0 完全对口 —— 有真实岗位命中，且复核没判「有限对口」
+    1 有限对口 —— 命中成立，但行业码/主营复核只到「这个岗要你这个专业吗」这一层
+    2 推断命中 —— 公告里没有你的岗，按主营业务推断可能招；也算命中，
+                  但排在所有有限对口之后（用户原话：推断命中也是命中）
+    3 其余     —— 只有问句 / 没有任何岗位证据
+
+    **前端 fitBand() 必须与此逐条同规则**：页面会把 rows 拿过去自己再排一遍，
+    两端一旦不同源，同一家企业前后端名次就不一样。
+    """
+    state = (row.get("decision") or {}).get("state") or row.get("state") or ""
+    code = str((row.get("biz_recheck") or {}).get("code") or "")
+    has_infer = bool(row.get("infer_matches_backend") or [])
+    if state == "hit":
+        if code == "code_edge" or bool((row.get("biz_recheck") or {}).get("weak")):
+            return 1
+        return 0
+    if has_infer:
+        return 2
+    return 3
+
+
 def rank_sort_key(row):
     """主榜排序键：先分层，层内再按细分产业带，最后才比分数。
 
@@ -2802,6 +2919,7 @@ def rank_sort_key(row):
     """
     return (
         1 if (row.get("feedback") or {}).get("result") == "no" else 0,
+        fit_band(row),
         1 if (row.get("fit") == "no" and (row.get("biz_fit") or {}).get("via") == "llm"
              and row["decision"]["state"] == "inferred") else 0,
         rank_tier(row),
