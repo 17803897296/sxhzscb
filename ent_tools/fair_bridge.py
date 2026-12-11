@@ -2752,7 +2752,11 @@ def _no_job_evidence(row):
     复检判了 code_core / name_dir 的照样正常排——那是「方向确认过、只是没拿到
     公告」，与「什么都没确认」不是一回事（见 test_推断但方向一致_不下沉）。
     """
-    if row.get("state") == "hit":
+    # 2026-12-12：state 只在 decision 里（前端 hydrateDecision 才会把它平铺到
+    # row.state），排序发生在 hydrate 之前的后端，所以这里必须回退读 decision。
+    # 只读顶层会恒为 None → 命中企业被当成「没有岗位证据」下沉。
+    state = (row.get("decision") or {}).get("state") or row.get("state") or ""
+    if state == "hit":
         return False
     if row.get("intent_matches_backend") or row.get("infer_matches_backend"):
         return False
@@ -2783,7 +2787,11 @@ def _only_ask(row):
     原型：`state!='hit' && !infer_matches.length && ask_jobs.length`。
     保留它是因为「只能问一句」比「有推断线索」更虚，层内该垫底。
     """
-    return (row.get("state") != "hit"
+    # 同上：后端排序时 row 还没有平铺的 state，必须读 decision.state。
+    # 2026-12-12 前这里读顶层 → 9 家「有命中岗、附带一句现场问句」的企业
+    # 被误判为 only-ask，沉到同档末尾（运达 76.8 分排到 43.9 分之后）。
+    state = (row.get("decision") or {}).get("state") or row.get("state") or ""
+    return (state != "hit"
             and not (row.get("infer_matches_backend") or [])
             and bool(row.get("ask_jobs") or []))
 
