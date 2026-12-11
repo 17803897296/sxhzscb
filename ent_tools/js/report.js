@@ -94,8 +94,10 @@ let semTried={}, semNoteTimer=null;
     window.fetch=function(u,o){
       try{
         var s=(typeof u==='string')?u:(u&&u.url)||'';
-        var isApi=(s.charAt(0)==='/' && s.indexOf('/api/')>0);
-        if(isApi && s.indexOf('sharecode=')<0){
+        /* 同源相对路径全都补：静态资源 /js/* 同样要求 sharecode
+           （实测不带参访问 /js/match.js 是 403），不只是 /api/* */
+        var rel=(s.charAt(0)==='/' && s.charAt(1)!=='/');
+        if(rel && s.indexOf('sharecode=')<0){
           var nu=s+(s.indexOf('?')>=0?'&':'?')+'sharecode='+encodeURIComponent(_sc);
           u=(typeof u==='string')?nu:new Request(nu,u);
         }

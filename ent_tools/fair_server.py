@@ -75,6 +75,37 @@ import field_feedback        # noqa: E402  现场薪酬反馈：学生提交 →
 PAGE = os.path.join(ROOT, "demo", "fair.html")
 PAYLOAD = os.path.join(HERE, "data", "fair_payload.json")
 
+# 2026-12-12：线上沙箱的鉴权 cookie（__wb_rsc）是**会话级**的，杀掉 app 就丢；
+# 而 portal 的 iframe 加载 /fair.html 不带 sharecode，页面内 fetch('/js/*')、
+# fetch('/api/*') 也都不带 —— cookie 一没就 403，整个 app 白屏（实测：不带
+# sharecode 访问 /fair.html、/js/match.js 全是 403）。
+# 这里在返回 HTML 时注入一小段引导脚本：把 URL 里的 sharecode 补到所有同源相对
+# 请求上，鉴权不再依赖 cookie。只补参数，不改任何页面逻辑。
+_SC_BOOT = (
+    b"<script>(function(){try{"
+    b"var m=/[?&]sharecode=([^&#]*)/.exec(location.search||'');"
+    b"var s=m?decodeURIComponent(m[1]):'';if(!s)return;window.__SC=s;"
+    b"var f=window.fetch;if(f){window.fetch=function(u,o){try{"
+    b"var t=(typeof u==='string')?u:(u&&u.url)||'';"
+    b"if(t.charAt(0)==='/'&&t.charAt(1)!=='/'&&t.indexOf('sharecode=')<0){"
+    b"var sep=t.indexOf('?')>=0?'&':'?';"
+    b"var n=t+sep+'sharecode='+encodeURIComponent(s);"
+    b"u=(typeof u==='string')?n:new Request(n,u);}}catch(e){}"
+    b"return f.call(window,u,o);};}"
+    b"}catch(e){}})();</script>"
+)
+
+
+def _inject_sc_boot(data: bytes) -> bytes:
+    """把 sharecode 引导脚本插到 <head> 之后（先于页面自身脚本执行）。"""
+    if b"window.__SC" in data:          # 页面自带（report.js 版）就不再插
+        return data
+    m = re.search(rb"<head[^>]*>", data, re.I)
+    if not m:
+        return data
+    return data[:m.end()] + _SC_BOOT + data[m.end():]
+
+
 # 已下线页（2026-12-11 用户口径：样例报告/内部榜单/旧门户不该对外）。
 # 托管是增量上传，删本地文件不会删远端旧文件，必须在路由层挡。
 _RETIRED_PAGES = frozenset((
@@ -552,6 +583,8 @@ class Handler(BaseHTTPRequestHandler):
         st = os.stat(path)
         with open(path, "rb") as f:
             data = f.read()
+        if "text/html" in ctype:
+            data = _inject_sc_boot(data)
         self._send(data, ctype, etag='"%x-%x"' % (st.st_mtime_ns, st.st_size))
 
     # ------------------------------------------------------------ routes
