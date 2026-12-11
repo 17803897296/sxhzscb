@@ -79,6 +79,44 @@ let semTried={}, semNoteTimer=null;
    多实例 8102/8103 各自正确）；file:// 打开才回退本机 8102（兼容保留，
    双击模式已停用，正常入口一律同源取数），
    服务端已开 Access-Control-Allow-Origin: *。 */
+/* 2026-12-12：线上沙箱的鉴权 cookie（__wb_rsc）是**会话级**的——杀掉 app 就丢。
+   而 portal 里 iframe 加载的是 /fair.html（不带 sharecode），页面内所有
+   fetch('/api/fair/*') 也不带；cookie 一没就 403，整页白屏，连提示都出不来。
+   这里把 sharecode 从 URL 继承下来，自动补到同源 /api/* 请求与站内链接上，
+   鉴权不再依赖 cookie（重开 app 也能进）。只做参数补全，不改任何业务逻辑。 */
+(function(){
+  var _sc='';
+  try{ _sc=new URLSearchParams(location.search).get('sharecode')||''; }catch(err){}
+  if(!_sc) return;
+  window.__SC=_sc;
+  var _f=window.fetch;
+  if(_f){
+    window.fetch=function(u,o){
+      try{
+        var s=(typeof u==='string')?u:(u&&u.url)||'';
+        var isApi=(s.charAt(0)==='/' && s.indexOf('/api/')>0);
+        if(isApi && s.indexOf('sharecode=')<0){
+          var nu=s+(s.indexOf('?')>=0?'&':'?')+'sharecode='+encodeURIComponent(_sc);
+          u=(typeof u==='string')?nu:new Request(nu,u);
+        }
+      }catch(err){}
+      return _f.call(window,u,o);
+    };
+  }
+  /* 站内链接（「← 四端工作台」等）同样补参：cookie 丢了点一下就是 403 */
+  document.addEventListener('click',function(e){
+    try{
+      var t=e.target;
+      var a=(t&&t.closest)?t.closest('a[href]'):null;
+      if(!a) return;
+      var h=a.getAttribute('href')||'';
+      if(h.charAt(0)==='/' && h.indexOf('sharecode=')<0){
+        a.setAttribute('href',h+(h.indexOf('?')>=0?'&':'?')+'sharecode='+encodeURIComponent(_sc));
+      }
+    }catch(err){}
+  },true);
+})();
+
 const SEM_BASE=(function(){
   try{
     if(/^https?:$/.test(location.protocol)) return '';

@@ -444,7 +444,11 @@ iframe{flex:1;width:100%;border:0;background:#fff;display:block;min-width:0}
       G.ent = true; save();
     }
 
-    frame.src = t.url;
+    /* 2026-12-12：iframe 原来只写 /fair.html，不带 sharecode。线上沙箱的
+       __wb_rsc 是会话 cookie，杀掉 app 就丢 —— 没有 cookie 时 iframe 直接
+       403，整个 app 白屏（连「正在打开…」的提示都看不到）。把 sharecode
+       继承到子页面，鉴权不再依赖 cookie。 */
+    frame.src = t.url + (location.search || '');
     loading.classList.remove('off');
 
     if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
