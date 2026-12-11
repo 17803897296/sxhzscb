@@ -1518,14 +1518,20 @@ def _evidence(name, c, m, intent_sem, hit_verdicts, by_title, dir_book, intended
     # 企业从 hit 降成 inferred 却只说「不同职能」，与复核结论自相矛盾。
     # 判过的才算；没判过的（模型不可用）保持原样并在前端标「未复核」。
     abstain_pairs = []
+    hv_denied = []      # 复核明确否决（v=0）的对：用于「否决了不再推断占榜」判定
     if hit_verdicts:
         _kept, abstain_pairs = [], []
         for pair in aligned_all:
-            v = hit_verdicts.get(str(pair[1]) + "||" + pair[0])
+            # 优先查带企业名的复核结论（主营+专业版），回退到不带企业的老 key
+            v = hit_verdicts.get(str(pair[1]) + "||" + pair[0] + "||" + name)
+            if v is None:
+                v = hit_verdicts.get(str(pair[1]) + "||" + pair[0])
             if v == 0.5:
                 abstain_pairs.append(pair)
             elif not hit_verify.blocks(v):
                 _kept.append(pair)
+            else:
+                hv_denied.append(pair)
         aligned_all = _kept
     _abstain_titles = {t for t, _ in abstain_pairs}
     for t, it in abstain_pairs:
@@ -1602,6 +1608,21 @@ def _evidence(name, c, m, intent_sem, hit_verdicts, by_title, dir_book, intended
         _exp_r = biz_recheck.exp_recheck(_exp_real, _exp_meta, _ind_code)
         _biz_diag.extend(_exp_r["diag"])
         _real_kept = _biz_r["kept"] + _exp_r["kept"]
+        # 2026-12-12：大模型复核已带企业主营+学生专业，v=0/0.5 的对从命中证据撤下
+        # （原来只过滤展示层 aligned_all，没进 real，导致「复核否决了但 state 仍 hit」）。
+        if hit_verdicts:
+            _hv_kept = []
+            for pair in _real_kept:
+                _v = hit_verdicts.get(str(pair[1]) + "||" + pair[0] + "||" + name)
+                if _v is None:
+                    _v = hit_verdicts.get(str(pair[1]) + "||" + pair[0])
+                if _v is not None and hit_verify.blocks(_v):
+                    _biz_diag.append({"job": pair[0], "intent": pair[1],
+                                      "detail": "复核（主营+专业）否决"})
+                    hv_denied.append(pair)
+                    continue
+                _hv_kept.append(pair)
+            _real_kept = _hv_kept
         _biz_blocked = _biz_r["blocked"] + _exp_r["blocked"]
         _biz_watch = _biz_r["watch"]
     # 有限对口的真实命中（行业码 edge；没打码时未验主营的通用职能/方向岗；
@@ -1748,6 +1769,7 @@ def _evidence(name, c, m, intent_sem, hit_verdicts, by_title, dir_book, intended
         # 经历岗复检放行的真实命中岗名（公告岗位名 == 经历岗、且实习行业复检通过）
         "exp_kept": [t for t, _it in _exp_r["kept"]],
         "guard": guard, "m_eff": m_eff, "trust": trust, "check_notes": check_notes,
+        "hv_denied": hv_denied,
         "gaps": dynamic_gaps(c, m_gap, bm.get(name)), "sc": score_parts(c, W, profile),
     }
 
@@ -1903,7 +1925,22 @@ def load_inputs(profile_override=None):
         # V2 的判定本身就是一次模型结论，再套一层复核等于两次模型互相否决。
         hit_verdicts, hit_verify_meta = {}, {"skipped": "judge_v2"}
     else:
-        hit_verdicts, hit_verify_meta = hit_verify.build_verdicts(_intended_sem, _all_titles)
+        # 2026-12-12：复核带企业主营与学生专业（用户拍板「一起加」）。
+        # 候选对按企业展开，同一岗位在不同主营的企业各判一次。
+        _biz_for_hv = {n: str((co or {}).get("biz_scope") or (co or {}).get("segment") or "")
+                       for n, co in companies.items()}
+        # 岗位名 -> 拥有它的企业集合，避免笛卡尔积被 MAX_PAIRS 截断（2026-12-12 修）
+        _own_by_co = {n: set() for n in companies}
+        for _n, _co in companies.items():
+            for _j in _clean_jobs(_co.get("jobs")):
+                _t = str(_j.get("title") or "").strip()
+                if _t:
+                    _own_by_co[_n].add(_t)
+        for _n, _ts in _own_by_co.items():
+            _biz_for_hv[_n + "__own"] = frozenset(_ts)
+        hit_verdicts, hit_verify_meta = hit_verify.build_verdicts(
+            _intended_sem, _all_titles, biz_by_co=_biz_for_hv,
+            major=str((profile or {}).get("major") or ""))
     # v18：未知1（有粗略业务描述）/ 未知2（联网检索仍无岗）两类「无具体岗」
     # 企业，匹配端一视同仁，交给大模型按学生当前勾选的意向岗位判断可能招什么。
     # 结果按 (意向岗位 + 企业清单指纹) 缓存，模型不可用时退回中性话术。
@@ -2652,6 +2689,19 @@ def match_rows(st):
         # 2026-12-12 用户口径修正：「未命中不占榜」只针对**真未命中**；推断命中
         # 也算命中，照样占名次，只是排在有限对口之后（见 fit_band）。
         # 所以这里只拦「一条推断对都没有、也没有现场确认」的那种。
+        # 2026-12-12 用户拍板（选 A）：复核明确否决（v=0）的对，企业不再靠推断占榜。
+        # 原来「未命中不占榜」只顾「一条推断对都没有」，运达被复核判 0 后仍有推断对
+        # （unknown_infer 按行业编的岗），于是「判了否决还能算推断」——逻辑自相矛盾。
+        # 现在：有复核否决 且 没有其它真实命中 → 不进榜，只留展位号供现场参考。
+        _hv_veto = bool(ev.get("hv_denied")) and not ev.get("real")
+        if (_hv_veto
+                and not (prep.fbrow and prep.fbrow["result"] == "yes")):
+            _bizfit_nofit.append({
+                "name": name,
+                "why": ("复核（企业主营 × 学生专业）判这个岗不对口，已撤下；"
+                         "推断岗不再替你占名次。展位号保留，现场可自行确认。"),
+            })
+            continue
         _has_infer = bool(prep.pairs or prep.soft_pairs)
         if (prep.state_final != "hit"
                 and not (prep.fbrow and prep.fbrow["result"] == "yes")
@@ -3015,7 +3065,10 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
     # 名单口径（2026-11-18 用户拍板）：企业端导入的名单落库后，榜单只排名单里的
     # 企业——学生看的是「这场会能投谁」，不是全库 145 家。名单为空（没导入 /
     # 冷克隆 / CI）时一行不动，构建产物与改动前逐字节一致。
-    rows, _campus_nofit, _bizfit_nofit, _campus_names, _miss_names, _roster_block = \
+    # 2026-12-12 修 bug：apply_roster 返回 (rows, bizfit_nofit, campus_nofit, ...)，
+    # 原来解包写成了 (rows, _campus_nofit, _bizfit_nofit, ...)——两个清单对调，
+    # 导致 biz_fit_no 永远 count=0（撤榜企业查不到原因）。
+    rows, _bizfit_nofit, _campus_nofit, _campus_names, _miss_names, _roster_block = \
         apply_roster(profile.get("fair_id"), rows, _dropped, _bizfit_nofit,
                      _campus_nofit, _campus_names, _miss_names)
     rows.sort(key=rank_sort_key)

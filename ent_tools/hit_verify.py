@@ -60,12 +60,13 @@ from hit_prompt import PROMPT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "data", "hit_verdicts.json")
+_STUDENT_MAJOR = ""   # build_verdicts 注入；复核 prompt 里给学生专业
 
 # 一批判多少对。126 对实测 2.4s；留余量压到 160，既少往返又不至于 prompt 过长。
 BATCH = 160
 # 候选对上限：超过就只判前 N 对（按意向/岗位名排序稳定），其余标未复核，
 # 绝不悄悄截断后当成「已复核」。
-MAX_PAIRS = 640
+MAX_PAIRS = 2400
 
 # 提示词在 hit_prompt.py：它是缓存 key 的唯一依据（改它才重问模型，
 # 改本文件的融合逻辑不重问）。导入即可，别在这里手改字符串。
@@ -140,47 +141,37 @@ def _same_dir(title, intent):
 
 
 def fuse(rule, model, title="", intent=""):
-    """把本地规则三态与模型三态合成最终结论。返回 None = 未复核（交回本地规则）。
+    """把模型三态与本地规则合成最终结论。返回 None = 未复核（交回本地规则）。
 
-    分层原则：规则管确定性事实（跨职能 / 跨专业 / 档位 / 并列方向 / 更泛），模型
-    管需要常识的族内细分。任何一方不能确定时都不硬给结论——弃权（0.5）比判错便宜。
+    2026-12-12 用户拍板「本地规则放模型后面」——分层顺序反转：
 
-    | 规则  | 模型 | 融合 | 理由                                        |
-    |-------|------|------|---------------------------------------------|
-    | no    | 1    | 0.5  | 多半是词表没覆盖某种叫法（服务端→后端），    |
-    |       |      |      | 不硬压成否，也不放行成命中                   |
-    | no    | 0/.5 | 0    | 双方都不认为同类                            |
-    | ask   | 1/.5 | 1/0.5| 泛研发意向撞带方向岗位（研发工程师 × C++研发）：同族同向   |
-    |       |      |      | 的细分说法放行，换对象的（器件测试 × 测试）弃权              |
-    | ask   | 0    | 0    | 双方都否决                                  |
-    | ok    | 1    | 1    | 双证据                                      |
-    | ok    | .5   | 1/0.5| 岗位比意向更泛（开发工程师 × 后端）或同族同 ▸ |
-    |       |      |      | 方向 → 规则裁定；其余弃权不进证据            |
-    | ok    | 0    | 0    | 模型明确否认（挡错是它的强项，精确率 90.9%） |
+    · **模型优先**：模型判了 1 / 0.5 / 0，直接采信（它现在读得到企业主营和
+      学生专业，判得比词表细）。
+    · **规则兜底**：模型没判（None / 未复核 / 调用失败）时才看 rule。
+    · **唯一保留的规则硬否决**：档位高一级（主管/经理/总监）——这是确定性事实，
+      模型常在「并列档位」上判错；以及轮岗大类（管培生）不可反推小类。
+
+    | 模型 | 融合 | 理由 |
+    |------|------|------|
+    | 1    | 1    | 采信模型（含主营+专业） |
+    | 0.5  | 0.5  | 弃权，不进命中证据，也不冒充已否决 |
+    | 0    | 0    | 采信模型否决 |
+    | None | 规则三态 | 模型不可用/未判，退回词表兜底 |
     """
     if model is None:
-        return None
-    if rule == "no":
-        return 0.5 if model == 1 else 0
-    if rule == "ask":
-        if model == 0:
-            return 0
-        # ask 只剩「泛研发意向 × 带方向岗位」这一种（2026-11-17 删「更细≠同岗」后，
-        # 大类进小类在规则层已是 ok，不会走到这里）。原约定「确认同类也不升格」，
-        # 但换意向实测发现这条把 AI算法工程师 / 数据分析岗 这类同名同族的岗也挡在
-        # 证据外——既不命中、也不进「待问」，静默消失。同族 + 方向核包含 + 意向核
-        # 不是职责词时放行；其余（器件测试 × 测试、电商运营 × 运营）继续弃权。
-        try:
-            if _same_dir(title, intent) and not IS.is_rotation_job(intent):
-                return 1
-        except Exception:
-            pass
-        return 0.5
-    if model == 1:
-        return 1
-    if model == 0.5:
-        return 1 if (_general_enough(title, intent) or _same_dir(title, intent)) else 0.5
-    return 0
+        # 模型没结论 → 规则兜底（这是唯一的规则出口）
+        return {"ok": 1, "ask": 0.5, "no": 0}.get(rule)
+    # 确定性事实：档位高一级 / 轮岗大类不可反推——模型给 1 也不采信
+    try:
+        if model == 1 and title and intent:
+            import job_level
+            if job_level.level_of(title) > job_level.level_of(intent):
+                return 0
+            if IS.is_rotation_job(title) or IS.is_bare_generic(title):
+                return 0.5
+    except Exception:
+        pass
+    return model
 
 
 def _parse(txt, n):
@@ -221,19 +212,19 @@ def _num(s):
 
 
 def candidate_pairs(intents, titles):
-    """本地规则认为「可能命中 / 待问」的对子，作为复核候选。
+    """复核候选集：只留「共享核心词或同职能族」的对，判不判得中交给模型。
 
-    用与页面同源的两道闸：_share_core（共享核心词或同职能族）+ pair_verdict
-    （学科 / 档位 / 方向三道常识互斥）。这里只做**超集**，判不判得中交给模型，
-    所以宁可多留几个，也不让真命中漏过复核。
+    2026-12-12 用户拍板「本地规则放模型后面」：这里**不再用 pair_verdict 的
+    no 先筛**——那三张表（方向相容 / 职能交叉 / 多义岗名）降级为模型之后的
+    兜底（见 fuse）。候选只做「字面沾边就送判」的超集，模型有主营+专业后
+    能判得比词表细；词表只在模型弃权/失败时接手，保证不出灾难性误报。
     """
     intents = [str(x).strip() for x in (intents or []) if str(x).strip()]
     titles = sorted({str(t).strip() for t in (titles or []) if str(t).strip()})
     pairs = []
     for it in intents:
         for t in titles:
-            if (IS._share_core(it, t) or it in t or (t in it and len(t) >= 4)) \
-                    and IS.pair_verdict(t, it) != "no":
+            if IS._share_core(it, t) or it in t or (t in it and len(t) >= 4):
                 pairs.append((t, it))
     pairs.sort(key=lambda p: (p[1], p[0]))
     return pairs[:MAX_PAIRS]
@@ -270,8 +261,10 @@ def verify_pairs(pairs, timeout=120):
     给「现场临时填的意向」用——payload 里没有这些意向的预计算结论，
     页面按需补一次，结果照样进同一个 pair 缓存。
     """
-    pairs = [(str(t).strip(), str(it).strip()) for t, it in (pairs or [])
-             if str(t).strip() and str(it).strip()]
+    # 三元组 (岗位, 意向, 企业)；企业用于带主营进 prompt，兼容老二元组。
+    pairs = [(str(p[0]).strip(), str(p[1]).strip(), str(p[2]).strip() if len(p) > 2 else "")
+             for p in (pairs or ())
+             if str(p[0]).strip() and str(p[1]).strip()]
     # 去重，保持稳定顺序
     pairs = list(dict.fromkeys(pairs))[:MAX_PAIRS]
     meta = {"total": len(pairs), "asked": 0, "cached": 0, "verified": 0,
@@ -286,22 +279,26 @@ def verify_pairs(pairs, timeout=120):
     meta["model"] = model
     have_key = bool(os.environ.get("DEEPSEEK_API_KEY") or cfg.get("DEEPSEEK_API_KEY", ""))
 
-    todo = []          # [(t, it, key)]
-    for t, it in pairs:
-        k = cache_guard.key("hit_verify", it, t) if have_key else None
-        rec = items.get(it + "||" + t) or {}
+    biz_by_co = globals().get("_BIZ_BY_CO") or {}
+    todo = []          # [(t, it, co, key)]
+    for t, it, co in pairs:
+        k = cache_guard.key("hit_verify", it, t, co) if have_key else None
+        ckey = it + "||" + t + ("||" + co if co else "")
+        rec = items.get(ckey) or {}
         if k and rec.get("k") == k and rec.get("v") in VERDICTS:
             meta["cached"] += 1
         else:
-            todo.append((t, it, k))
+            todo.append((t, it, co, k))
 
     meta["asked"] = len(todo)
     dirty = False
     for start in range(0, len(todo), BATCH):
         chunk = todo[start:start + BATCH]
         prompt = PROMPT % "\n".join(
-            "%d. 企业岗位「%s」× 学生意向「%s」" % (i, t, it)
-            for i, (t, it, _) in enumerate(chunk))
+            "%d. 企业「%s」主营「%s」/ 学生专业「%s」/ 岗位「%s」× 意向「%s」" % (
+                i, co or "（未注明）", (biz_by_co.get(co) or "（未查到主营）")[:120],
+                _STUDENT_MAJOR or "（未填）", t, it)
+            for i, (t, it, co, _) in enumerate(chunk))
         try:
             txt = _raw_call(cfg, prompt, timeout)
             got = _parse(txt, len(chunk))
@@ -309,31 +306,36 @@ def verify_pairs(pairs, timeout=120):
             print("[hit_verify] 复核失败（%d 对）：%s" % (len(chunk), exc))
             meta["failed"] += 1
             continue
-        for i, (t, it, k) in enumerate(chunk):
+        for i, (t, it, co, k) in enumerate(chunk):
             if i in got and k:
-                items[it + "||" + t] = {"k": k, "v": got[i]}
+                items[it + "||" + t + ("||" + co if co else "")] = {"k": k, "v": got[i]}
                 dirty = True
 
     if dirty:
         _save_cache(fp, items, model)
 
     verdicts = {}
-    for t, it in pairs:
-        rec = items.get(it + "||" + t) or {}
+    for t, it, co in pairs:
+        ckey = it + "||" + t + ("||" + co if co else "")
+        rec = items.get(ckey) or {}
         v = rec.get("v")
         if v not in VERDICTS:
             continue                      # 未复核，交回本地规则
         fv = fuse(IS.pair_verdict(t, it), v, t, it)
         if fv is None:
             continue
-        verdicts[it + "||" + t] = fv
+        verdicts[ckey] = fv
+        # 兼容查法：同一(意向,岗位)若被多家企业复核，取最严（否决优先）
+        base = it + "||" + t
+        if base not in verdicts or (fv in (0, 0.5)):
+            verdicts[base] = fv
         if fv == 0.5:
             meta["abstain"] += 1
     meta["verified"] = len(verdicts)
     return verdicts, meta
 
 
-def build_verdicts(intents, titles, timeout=120):
+def build_verdicts(intents, titles, timeout=120, biz_by_co=None, major=""):
     """返回 (verdicts, meta)。
 
     verdicts: {"意向||岗位名": 0|0.5|1}——只含真正判过的对；没判的键不存在。
@@ -342,7 +344,29 @@ def build_verdicts(intents, titles, timeout=120):
                "verified": 有结论数, "abstain": 其中弃权数, "model": 模型名,
                "failed": 失败批次数}
     """
+    global _STUDENT_MAJOR, _BIZ_BY_CO
+    _STUDENT_MAJOR = major or ""
+    _BIZ_BY_CO = biz_by_co or {}
     pairs = candidate_pairs(intents, titles)
+    # 按企业展开：(岗位, 意向, 企业)，同一岗位在多家企业带不同主营各判一次。
+    # 2026-12-12 修 bug：原来对 *全部企业* 做笛卡尔积（617×145≈8.9万），被
+    # MAX_PAIRS=640 截断，排在后面的企业（如运达）整对丢失、复核结论查不到，
+    # state 仍按本地规则判 hit。改为只展开「该企业真实拥有这个岗位名」的组合，
+    # 811 对 / 6 次调用，既不截断也不重复判不存在的组合。
+    if _BIZ_BY_CO:
+        # 企业名 = 不以 __own 结尾的键；__own 是「岗位名→拥有它的企业」旁路表
+        _cos = [k for k in _BIZ_BY_CO if not str(k).endswith("__own")]
+        expanded = []
+        for t, it in pairs:
+            for co in _cos:
+                if t in (_BIZ_BY_CO.get(co + "__own") or ()):
+                    expanded.append((t, it, co))
+        # 兼容：调用方没传岗位归属表时，退回按全部企业展开（老行为）
+        if not expanded:
+            for t, it in pairs:
+                for co in _cos:
+                    expanded.append((t, it, co))
+        pairs = expanded[:MAX_PAIRS]
     verdicts, meta = verify_pairs(pairs, timeout)
     meta["total"] = len(pairs)
     return verdicts, meta
