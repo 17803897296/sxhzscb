@@ -95,4 +95,24 @@ for intent, v in verify.items():
 print("\n--- 新意向种子（新规则）---")
 for it in ("质量工程师", "新媒体运营专员", "外贸业务员"):
     print("%-12s %s" % (it, "、".join(sorted(new._seeds(it, tset))[:20]) or "—"))
+# --- 页面极简口径门禁（2026-12-12）---
+# 12-11 的极简改造一度只落在页面产物上，源码 js 是旧版，每次重建都把 UI 冲回
+# 「查看完整报告 / 补充信息与出处 / 其它线索折叠」。线上被覆盖过两次，最后是从
+# 手机截图里发现的。这里把几个可判定特征并进退化计数：重建一退回去，refresh_all
+# 直接失败，不用等人看图。
+_page = os.path.join(os.path.dirname(HERE), "demo", "fair.html")
+if os.path.isfile(_page):
+    import re as _re
+    _s = open(_page, encoding="utf-8", errors="ignore").read()
+    _miss = []
+    if "网上信息" not in _s:
+        _miss.append("线索块未改名（应为「网上信息」）")
+    if "function goodHTML" not in _s:
+        _miss.append("首屏好评块丢失")
+    if _re.search(r"font-weight:700[^>]*>\s*补充信息", _s):
+        _miss.append("线索块退回旧标题「补充信息 · 原文与出处」")
+    if _miss:
+        print("[页面] 极简口径回退：%s" % "；".join(_miss))
+        bad += len(_miss)
+
 print("\n退化项 %d 个" % bad)
