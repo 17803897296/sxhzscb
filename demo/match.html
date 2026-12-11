@@ -1661,16 +1661,26 @@ async function startCard() {
     root.querySelector('[data-act="upload"]').onclick = () => fileInput.click();
     root.querySelector('[data-act="manual"]').onclick = () => { state.resumeLLM = false; done('manual'); };
     fileInput.onchange = async () => {
-      const file = fileInput.files[0];
+      let file = fileInput.files[0];
       if (!file) return;
       const msg = root.querySelector('#upload-msg');
       if (file.size > Q.fair.max_resume_bytes) {
         msg.innerHTML = note('bad', `文件超过 ${Math.round(Q.fair.max_resume_bytes / 1024 / 1024)} MB 上限。`);
         return;
       }
+      msg.innerHTML = '<span class="spin"></span> 正在本机压缩并解析简历…';
+      // 手机原图动辄 6-10MB，视觉模型对整图 base64 有体积上限，超了直接 400
+      // （2026-12-11 实测 6.9MB 原图必失败、0.5MB 稳定成功）。上传前先缩到最长边
+      // 1600px + JPEG 0.85，通常压到几百 KB，文字清晰度不受影响。
+      if (/^image\//i.test(file.type || '') && file.size > 1.2 * 1024 * 1024) {
+        try {
+          const small = await shrinkImage(file, 1600, 0.85);
+          if (small && small.size < file.size) file = small;
+        } catch (e) { /* 压缩失败就传原图，服务端会把具体原因写在 warnings 里 */ }
+      }
       msg.innerHTML = '<span class="spin"></span> 正在本机解析简历…';
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', file, file.name || 'resume.jpg');
       let r;
       try {
         r = await (await fetch(`/api/fair/resume?use_llm=${useLLM.checked ? 'true' : 'false'}`,
@@ -1679,7 +1689,12 @@ async function startCard() {
         msg.innerHTML = note('bad', '上传失败，请重试或直接聊。');
         return;
       }
-      if (!r.ok) { msg.innerHTML = note('bad', esc(r.error || '解析失败')); return; }
+      if (!r.ok) {
+        // 光显示「没读到文字」会让人干瞪眼，把服务端给的原因一并露出来。
+        const why = (r.warnings || []).filter(Boolean).slice(0, 2).map(esc).join('<br>');
+        msg.innerHTML = note('bad', esc(r.error || '解析失败') + (why ? '<br>' + why : ''));
+        return;
+      }
       state.resumeLLM = useLLM.checked;
       state.resume = {
         uploaded: true, filename: r.filename, chars: r.chars, sha256: r.sha256,
@@ -1690,6 +1705,36 @@ async function startCard() {
       prefillFromResume(r.fields || {});
       done('uploaded');
     };
+  });
+}
+
+/** 上传前把手机原图缩到可识别尺寸：最长边 maxEdge、JPEG quality。 */
+function shrinkImage(file, maxEdge, quality) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        URL.revokeObjectURL(url);
+        const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        if (!w || !h) { reject(new Error('图片尺寸读取失败')); return; }
+        const scale = Math.min(1, maxEdge / Math.max(w, h));
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
+        const cv = document.createElement('canvas');
+        cv.width = cw; cv.height = ch;
+        const cx = cv.getContext('2d');
+        cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch);
+        cx.drawImage(img, 0, 0, cw, ch);
+        cv.toBlob(b => {
+          if (!b) { reject(new Error('压缩失败')); return; }
+          const base = (file.name || 'resume').replace(/\.[^.]+$/, '');
+          resolve(new File([b], base + '.jpg', { type: 'image/jpeg' }));
+        }, 'image/jpeg', quality);
+      } catch (e) { reject(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片解码失败')); };
+    img.src = url;
   });
 }
 
