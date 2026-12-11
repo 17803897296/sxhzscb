@@ -941,7 +941,7 @@ function recompute(P){
   /* 薄变体：有行等待换画像预览，且这个画像还没问过 → 触发一次。
      加 tried 守卫：preview 只覆盖部分企业，pending 永远消不干净，只看 pending
      会无限重发（2026-12-12 app 一直转「换画像预览」）。没覆盖到的行保持原判定。 */
-  if(P && !(PREVIEW&&PREVIEW.inflight)
+  if(P && PREVIEW && !PREVIEW.inflight
      && PREVIEW.tried!==_psig(P)
      && rows.some(function(r){return r.preview_pending;})) previewFromServer(P);
   return rows;
