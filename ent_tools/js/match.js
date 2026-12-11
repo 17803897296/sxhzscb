@@ -533,7 +533,7 @@ function renderJobs(r){
           ? '<div class="job-req" style="color:#8b6d1f">薪资来自平台在招岗（社招为主），不是校招官方口径</div>' : "")
       + ((!j.salary || j.salary === "未知") && salClues
           ? '<div class="job-req" style="color:#8b94a3">这家公司另有 ' + salClues
-            + ' 条薪资参考（见下方「补充信息 · 原文与出处」）</div>' : "")
+            + ' 条薪资参考（见下方「网上信息」）</div>' : "")
       + "</div>";
   }).join("");
   return '<details class="jobbox"><summary>岗位与要求（' + jobs.length + " 个）</summary>"

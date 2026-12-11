@@ -406,16 +406,44 @@ async function startCard() {
     root.querySelector('[data-act="upload"]').onclick = () => fileInput.click();
     root.querySelector('[data-act="manual"]').onclick = () => { state.resumeLLM = false; done('manual'); };
     fileInput.onchange = async () => {
-      const file = fileInput.files[0];
+      let file = fileInput.files[0];
       if (!file) return;
       const msg = root.querySelector('#upload-msg');
       if (file.size > Q.fair.max_resume_bytes) {
         msg.innerHTML = note('bad', `文件超过 ${Math.round(Q.fair.max_resume_bytes / 1024 / 1024)} MB 上限。`);
         return;
       }
-      msg.innerHTML = '<span class="spin"></span> 正在本机解析简历…';
+      // 手机原图动辄 6-10MB，视觉模型对整图 base64 有体积上限，超了直接 400
+      // （2026-12-11 实测 6.9MB 原图必失败、0.5-0.6MB 稳定成功）。上传前压到 900KB 内。
+      // 关键：不能用 new File()——部分 Android WebView 不支持该构造器，抛错后会被
+      // 静默 catch 掉、回落成原图，表现成「压了还是 400」。这里一律用 Blob，
+      // 文件名走 FormData.append 的第三个参数。
+      let fname = file.name || 'resume.jpg';
+      // 只有文档类才跳过压缩。其余一律先试着当图片压——Android 拍照回来的文件
+      // 常常既没有扩展名、type 也是空串，按类型判断会漏掉，结果原图直传被模型 400。
+      const isDoc = /\.(docx|txt|md|html?|pdf)$/i.test(fname);
+      if (!isDoc) {
+        try {
+          msg.innerHTML = '<span class="spin"></span> 正在压缩照片…';
+          const small = await shrinkImage(file, 1600, 0.85, 900 * 1024);
+          if (small && small.blob && small.blob.size < file.size) {
+            file = small.blob; fname = small.name;
+          }
+        } catch (e) {
+          // 压不了就原样上传，绝不在这里拦人：
+          // APK 相机原图已在原生侧压到 1600px，浏览器这层解不开（HEIC/内存不足）
+          // 也不影响上传；服务端读不了会自己说原因。只把体积露出来便于判断。
+          if (!/^image\//i.test(file.type || '') && !/\.(jpe?g|png|webp|bmp|heic|heif)$/i.test(fname)) {
+            /* 文档类本来就跳过压缩，这里不会走到 */
+          }
+          msg.innerHTML = '<span class="spin"></span> 正在解析简历（'
+            + Math.round(file.size / 1024) + ' KB，未压缩）…';
+        }
+      }
+      msg.innerHTML = '<span class="spin"></span> 正在解析简历（'
+        + Math.round(file.size / 1024) + ' KB）…';
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', file, fname);
       let r;
       try {
         r = await (await fetch(`/api/fair/resume?use_llm=${useLLM.checked ? 'true' : 'false'}`,
@@ -424,7 +452,12 @@ async function startCard() {
         msg.innerHTML = note('bad', '上传失败，请重试或直接聊。');
         return;
       }
-      if (!r.ok) { msg.innerHTML = note('bad', esc(r.error || '解析失败')); return; }
+      if (!r.ok) {
+        // 光显示「没读到文字」会让人干瞪眼，把服务端给的原因一并露出来。
+        const why = (r.warnings || []).filter(Boolean).slice(0, 2).map(esc).join('<br>');
+        msg.innerHTML = note('bad', esc(r.error || '解析失败') + (why ? '<br>' + why : ''));
+        return;
+      }
       state.resumeLLM = useLLM.checked;
       state.resume = {
         uploaded: true, filename: r.filename, chars: r.chars, sha256: r.sha256,
@@ -435,6 +468,84 @@ async function startCard() {
       prefillFromResume(r.fields || {});
       done('uploaded');
     };
+  });
+}
+
+/** 上传前把手机原图缩到可识别尺寸：最长边 maxEdge、JPEG quality。 */
+function shrinkImage(file, maxEdge, quality, targetBytes) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      try {
+        const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        if (!w || !h) { reject(new Error('图片尺寸读取失败')); return; }
+        const scale = Math.min(1, maxEdge / Math.max(w, h));
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
+        const cv = document.createElement('canvas');
+        cv.width = cw; cv.height = ch;
+        const cx = cv.getContext('2d');
+        cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch);
+        cx.drawImage(img, 0, 0, cw, ch);
+        const base = (file.name || 'resume').replace(/\.[^.]+$/, '');
+        // 一次压不到目标体积就逐级降质（0.85 → 0.75 → 0.65 → 0.55）。
+        const tries = [quality, 0.75, 0.65, 0.55];
+        let i = 0;
+        const attempt = () => {
+          const done = b => {
+            if (!b) { reject(new Error('压缩失败（编码返回空）')); return; }
+            if (!targetBytes || b.size <= targetBytes || i >= tries.length - 1) {
+              resolve({ blob: b, name: base + '.jpg', w: cw, h: ch });
+            } else { i++; attempt(); }
+          };
+          if (cv.toBlob) {
+            cv.toBlob(done, 'image/jpeg', tries[i]);
+          } else {
+            // 老 WebView 没有 canvas.toBlob，用 toDataURL 手工转回 Blob。
+            try {
+              const durl = cv.toDataURL('image/jpeg', tries[i]);
+              const bin = atob(durl.split(',')[1]);
+              const buf = new Uint8Array(bin.length);
+              for (let k = 0; k < bin.length; k++) buf[k] = bin.charCodeAt(k);
+              done(new Blob([buf], { type: 'image/jpeg' }));
+            } catch (e2) { reject(new Error('压缩失败（不支持 canvas 编码）')); }
+          }
+        };
+        attempt();
+      } catch (e) { reject(e); }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      // 有些 WebView（尤其低内存或 HEIC）用 <img> 解不动，但 createImageBitmap
+      // 走另一条解码路径能成，这里补试一次再放弃。
+      if (typeof createImageBitmap !== 'function') {
+        reject(new Error('图片解码失败，可能是 HEIC 等不支持的格式'));
+        return;
+      }
+      createImageBitmap(file).then(bmp => {
+        try {
+          const w = bmp.width, h = bmp.height;
+          if (!w || !h) { reject(new Error('图片尺寸读取失败')); return; }
+          const scale = Math.min(1, maxEdge / Math.max(w, h));
+          const cw = Math.max(1, Math.round(w * scale));
+          const ch = Math.max(1, Math.round(h * scale));
+          const cv = document.createElement('canvas');
+          cv.width = cw; cv.height = ch;
+          const cx = cv.getContext('2d');
+          cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch);
+          cx.drawImage(bmp, 0, 0, cw, ch);
+          if (bmp.close) bmp.close();
+          const base = (file.name || 'resume').replace(/\.[^.]+$/, '');
+          cv.toBlob(b => {
+            if (!b) { reject(new Error('压缩失败（编码返回空）')); return; }
+            resolve({ blob: b, name: base + '.jpg', w: cw, h: ch });
+          }, 'image/jpeg', quality);
+        } catch (e) { reject(e); }
+      }).catch(() => reject(new Error('图片解码失败，可能是 HEIC 等不支持的格式')));
+    };
+    img.src = url;
   });
 }
 
@@ -1350,6 +1461,10 @@ async function init() {
   $('status-t').textContent = Q.fair.llm_configured ? '模型可用（可增强抽取）' : '仅本地规则抽取';
   $('status').querySelector('.dot').className = 'dot ' + (Q.fair.llm_configured ? 'ok' : 'warn');
   $('ver').textContent = 'fair_doc ' + Q.fair.doc_version + ' · schema ' + Q.schema_version;
+  // 构建戳：一眼区分「线上是不是最新页面」。客户端缓存/旧包排查全靠它。
+  // 2026-12-11 21:56：拍照压缩+服务端兜底版。
+  var bt = document.getElementById('build-tag');
+  if (bt) bt.textContent = '页面 1212-0146';
 
   $('send').onclick = sendTyped;
   $('msg').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendTyped(); } });
