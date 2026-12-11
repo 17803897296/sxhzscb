@@ -273,6 +273,12 @@ def extract_text(filename: str, data: bytes):
             warnings.append("docx 解析失败：%s" % str(exc)[:60])
             return "", warnings
     if low.endswith(IMG_EXT):
+        if not data:
+            # 0 字节说明客户端没把文件读出来（Android FileProvider 的 query 返回 null
+            # 或 openFile 误带 TRUNCATE 时就是这样）。别丢给模型，它会报
+            # `image_url.url cannot be empty`，不如直接说清楚。
+            warnings.append("上传的图片是空的（0 字节）：文件没被读出来，不是识别问题，请重新拍照或改传文件")
+            return "", warnings, "image-empty-file"
         text, warns, method = ocr_image(data)
         warnings.extend(warns)
         return text, warnings, method
