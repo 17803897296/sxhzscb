@@ -1,0 +1,362 @@
+[
+ {
+  "name": "琥崧科技集团股份有限公司",
+  "state": "hit",
+  "booth": "012",
+  "score_zj": 85.6,
+  "cut": 17.0,
+  "score_noregion": 68.6,
+  "rank_noregion": 1
+ },
+ {
+  "name": "运达能源科技集团股份有限公司",
+  "state": "inferred",
+  "booth": "103",
+  "score_zj": 80.6,
+  "cut": 15.3,
+  "score_noregion": 65.3,
+  "rank_noregion": 2
+ },
+ {
+  "name": "古茗科技集团有限公司",
+  "state": "inferred",
+  "booth": "117",
+  "score_zj": 80.6,
+  "cut": 15.3,
+  "score_noregion": 65.3,
+  "rank_noregion": 3
+ },
+ {
+  "name": "普洛药业股份有限公司",
+  "state": "hit",
+  "booth": "035",
+  "score_zj": 75.1,
+  "cut": 17.0,
+  "score_noregion": 58.1,
+  "rank_noregion": 4
+ },
+ {
+  "name": "浙江奥翔药业股份有限公司",
+  "state": "hit",
+  "booth": "038",
+  "score_zj": 73.4,
+  "cut": 15.3,
+  "score_noregion": 58.1,
+  "rank_noregion": 5
+ },
+ {
+  "name": "浙江爱旭太阳能科技有限公司",
+  "state": "hit",
+  "booth": "024",
+  "score_zj": 56.1,
+  "cut": 15.3,
+  "score_noregion": 40.8,
+  "rank_noregion": 6
+ },
+ {
+  "name": "山东东明石化集团有限公司",
+  "state": "hit",
+  "booth": "092",
+  "score_zj": 47.6,
+  "cut": 6.8,
+  "score_noregion": 40.8,
+  "rank_noregion": 7
+ },
+ {
+  "name": "宁波金田铜业（集团）股份有限公司",
+  "state": "hit",
+  "booth": "025",
+  "score_zj": 56.1,
+  "cut": 15.3,
+  "score_noregion": 40.8,
+  "rank_noregion": 8
+ },
+ {
+  "name": "天山铝业集团股份有限公司",
+  "state": "inferred",
+  "booth": "125",
+  "score_zj": 57.8,
+  "cut": 17.0,
+  "score_noregion": 40.8,
+  "rank_noregion": 9
+ },
+ {
+  "name": "苏州聚复科技股份有限公司",
+  "state": "hit",
+  "booth": "065",
+  "score_zj": 52.0,
+  "cut": 17.0,
+  "score_noregion": 35.0,
+  "rank_noregion": 10
+ },
+ {
+  "name": "浙江山爻科技有限公司",
+  "state": "inferred",
+  "booth": "049",
+  "score_zj": 50.3,
+  "cut": 15.3,
+  "score_noregion": 35.0,
+  "rank_noregion": 11
+ },
+ {
+  "name": "浙江华海药业股份有限公司",
+  "state": "hit",
+  "booth": "037",
+  "score_zj": 48.9,
+  "cut": 15.3,
+  "score_noregion": 33.6,
+  "rank_noregion": 12
+ },
+ {
+  "name": "无锡派克新材料科技股份有限公司",
+  "state": "hit",
+  "booth": "027",
+  "score_zj": 45.5,
+  "cut": 11.9,
+  "score_noregion": 33.6,
+  "rank_noregion": 13
+ },
+ {
+  "name": "南通海星电子股份有限公司",
+  "state": "hit",
+  "booth": "031",
+  "score_zj": 48.9,
+  "cut": 15.3,
+  "score_noregion": 33.6,
+  "rank_noregion": 14
+ },
+ {
+  "name": "四川科伦药业股份有限公司",
+  "state": "inferred",
+  "booth": "036",
+  "score_zj": 48.9,
+  "cut": 15.3,
+  "score_noregion": 33.6,
+  "rank_noregion": 15
+ },
+ {
+  "name": "国动网络通信集团股份有限公司",
+  "state": "inferred",
+  "booth": "008",
+  "score_zj": 50.6,
+  "cut": 17.0,
+  "score_noregion": 33.6,
+  "rank_noregion": 16
+ },
+ {
+  "name": "上海三问家居服饰有限公司",
+  "state": "inferred",
+  "booth": "123",
+  "score_zj": 50.6,
+  "cut": 17.0,
+  "score_noregion": 33.6,
+  "rank_noregion": 17
+ },
+ {
+  "name": "凯瑞斯德生化（苏州）有限公司",
+  "state": "hit",
+  "booth": "048",
+  "score_zj": 39.8,
+  "cut": 15.3,
+  "score_noregion": 24.5,
+  "rank_noregion": 18
+ },
+ {
+  "name": "武汉上成生物科技有限公司",
+  "state": "hit",
+  "booth": "133",
+  "score_zj": 39.8,
+  "cut": 15.3,
+  "score_noregion": 24.5,
+  "rank_noregion": 19
+ },
+ {
+  "name": "厦门森一量子材料股份有限公司",
+  "state": "hit",
+  "booth": "032",
+  "score_zj": 39.8,
+  "cut": 15.3,
+  "score_noregion": 24.5,
+  "rank_noregion": 20
+ },
+ {
+  "name": "湖南虎家食品科技有限公司",
+  "state": "inferred",
+  "booth": "093",
+  "score_zj": 36.4,
+  "cut": 11.9,
+  "score_noregion": 24.5,
+  "rank_noregion": 21
+ },
+ {
+  "name": "北京中科腾越科技发展有限公司",
+  "state": "inferred",
+  "booth": "015",
+  "score_zj": 41.5,
+  "cut": 17.0,
+  "score_noregion": 24.5,
+  "rank_noregion": 22
+ },
+ {
+  "name": "江苏鲁汶仪器股份有限公司",
+  "state": "inferred",
+  "booth": "021",
+  "score_zj": 41.5,
+  "cut": 17.0,
+  "score_noregion": 24.5,
+  "rank_noregion": 23
+ },
+ {
+  "name": "上海中镭新材料科技有限公司",
+  "state": "hit",
+  "booth": "030",
+  "score_zj": 17.0,
+  "cut": 17.0,
+  "score_noregion": 0.0,
+  "rank_noregion": 24
+ },
+ {
+  "name": "江苏菲沃泰纳米科技股份有限公司",
+  "state": "hit",
+  "booth": "126",
+  "score_zj": 17.0,
+  "cut": 17.0,
+  "score_noregion": 0.0,
+  "rank_noregion": 25
+ },
+ {
+  "name": "多恩生物科技有限公司",
+  "state": "hit",
+  "booth": "034",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 26
+ },
+ {
+  "name": "江苏功成生物科技有限公司",
+  "state": "hit",
+  "booth": "096",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 27
+ },
+ {
+  "name": "武汉久安药业有限公司",
+  "state": "hit",
+  "booth": "131",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 28
+ },
+ {
+  "name": "中科开浦生物科技（湖北）有限公司",
+  "state": "hit",
+  "booth": "132",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 29
+ },
+ {
+  "name": "常高新集团有限公司",
+  "state": "hit",
+  "booth": "060",
+  "score_zj": 11.9,
+  "cut": 11.9,
+  "score_noregion": 0.0,
+  "rank_noregion": 30
+ },
+ {
+  "name": "江苏昆仑互联新能源集团有限公司",
+  "state": "inferred",
+  "booth": "023",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 31
+ },
+ {
+  "name": "南京曙光新材料有限公司",
+  "state": "inferred",
+  "booth": "033",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 32
+ },
+ {
+  "name": "南京泛成生物科技有限公司",
+  "state": "inferred",
+  "booth": "095",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 33
+ },
+ {
+  "name": "江苏骏眉时代茶业有限公司",
+  "state": "inferred",
+  "booth": "119",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 34
+ },
+ {
+  "name": "优靓重工（武汉）有限公司",
+  "state": "inferred",
+  "booth": "137",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 35
+ },
+ {
+  "name": "武汉亿辰嘉环保科技有限公司",
+  "state": "inferred",
+  "booth": "138",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 36
+ },
+ {
+  "name": "上海航天科工电器研究院有限公司",
+  "state": "inferred",
+  "booth": "002",
+  "score_zj": 17.0,
+  "cut": 17.0,
+  "score_noregion": 0.0,
+  "rank_noregion": 37
+ },
+ {
+  "name": "沛顿科技（深圳）有限公司",
+  "state": "inferred",
+  "booth": "019",
+  "score_zj": 17.0,
+  "cut": 17.0,
+  "score_noregion": 0.0,
+  "rank_noregion": 38
+ },
+ {
+  "name": "中国电子科技集团公司第五十五研究所",
+  "state": "inferred",
+  "booth": "016",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 39
+ },
+ {
+  "name": "南京自然之源生物科技有限公司",
+  "state": "inferred",
+  "booth": "050",
+  "score_zj": 15.3,
+  "cut": 15.3,
+  "score_noregion": 0.0,
+  "rank_noregion": 40
+ }
+]
