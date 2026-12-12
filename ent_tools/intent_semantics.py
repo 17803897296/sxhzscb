@@ -23,6 +23,7 @@ import os
 import re
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import lru_cache
 
 import job_family            # 岗位职能族表：只管「是否明确跨职能」，不负责放行
 
@@ -672,7 +673,7 @@ def biz_related(intent, biz_text):
 def biz_family(text):
     """从公司名 / 行业 / 主营范围里看出它到底做哪一行（职能族）。"""
     t = text or ""
-    fam = _func_family(t)
+    fam = set(_func_family(t))      # 拷贝：_func_family 现在返回共享缓存，不能原地加
     for f, kws in BIZ_EXTRA.items():
         if any(k in t for k in kws):
             fam.add(f)
@@ -1035,8 +1036,9 @@ SOFT_TITLE_WORDS = ("数据开发", "AI", "大模型", "智能体", "低代码",
                     "全栈", "Java", "Python", "C++", "算法", "软件")
 
 
+@lru_cache(maxsize=65536)
 def _grams(s):
-    return {s[i:i + 2] for i in range(max(0, len(s) - 1))}
+    return frozenset(s[i:i + 2] for i in range(max(0, len(s) - 1)))
 
 
 # 同义写法归一：只放「同义、且不会把别的职能拉进来」的替换。
@@ -1061,6 +1063,7 @@ SYNONYMS = (
 )
 
 
+@lru_cache(maxsize=65536)
 def _syn(s):
     s = str(s or "")
     for a, b in SYNONYMS:
@@ -1068,9 +1071,15 @@ def _syn(s):
     return s
 
 
+# 2026-12-12 提速：这三个函数是纯函数（输入串 → 结果，只读模块常量），
+# 但在出榜链里被调了几万次（145 家 × 全部岗位名 × 每条意向，_func_family 单次
+# 内层要扫全表，实测 7.7M 次迭代）。同输入必同输出，缓存不改变任何判定，
+# 只是同一份岗位名不再每次从头扫。返回 frozenset：不可变，缓存共享不会被
+# 调用方改坏（biz_family 里原本就在改返回值，见下方 set(...) 拷贝）。
+@lru_cache(maxsize=65536)
 def _func_family(text):
     t = text or ""
-    return {f for f, kws in FUNC_FAMILY.items() if any(k in t for k in kws)}
+    return frozenset(f for f, kws in FUNC_FAMILY.items() if any(k in t for k in kws))
 
 
 def _share_core(intent, title):

@@ -251,7 +251,13 @@ def company_line(c, i):
         if t not in seen:
             seen.add(t)
             uniq.append(t)
-    jt = "，".join(uniq[:12]) if uniq else "无岗位记录"
+    # 送判岗位名不截断（2026-12-12）：原 uniq[:12] 把多来源企业的校招岗切掉——
+    # 汉邦 33 条（智联社招 23 条在前），校招的"高级研究员/研发/技术支持工程师"全被
+    # 切在 12 名之外，模型只见社招岗如实判 miss，excluded_campus 误判（研发工程师
+    # 岗位原文明写"化学类、招 20 人"）。量化：55/145 家岗位超 12 条，27 家第 13 条
+    # 之后藏着对口嫌疑岗（含在榜的华海/金田/爱旭——matched 与现场问句也可能不全）。
+    # 岗位名都是短词，全量送判 token 增量可接受；判定规则不动，只修喂料完整性。
+    jt = "，".join(uniq) if uniq else "无岗位记录"
     return "%d | %s | %s | %s | %s | %s" % (
         i, c.get("name", ""), c.get("industry", "未知"),
         c.get("nature", "未知"), c.get("city", "未知"), jt)

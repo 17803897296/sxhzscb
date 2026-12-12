@@ -319,13 +319,18 @@ function previewFromServer(P){
         D.intent_semantics=D.intent_semantics||{};
         Object.keys(j.intent_semantics).forEach(function(k){ D.intent_semantics[k]=j.intent_semantics[k]; });
       }
-      PREVIEW={sig:sig, byName:byName, inflight:false};
+      /* tried 必须带回去：预览只覆盖部分企业，没覆盖的行会一直标 pending；
+         丢了 tried，下一轮 render 的守卫（tried!==sig）恒成立，就会重新发起
+         预览 → PREVIEW 被重置成空 → 遮罩判断看到 byName 空又把排行遮住，
+         表现为「判定完了排行永远不出来、一直转预览」（2026-12-12 用户实测）。 */
+      PREVIEW={sig:sig, byName:byName, inflight:false, tried:sig};
       window.__previewState='done rows='+(j.rows||[]).length;   /* 诊断探针 */
       semNote('换画像预览完成：已按服务端重算结果展示（生效画像未变）。');
       lastSig=''; render();
     })
     .catch(function(err){
-      PREVIEW={sig:sig, byName:{}, inflight:false};
+      /* 失败同样要带 tried：否则失败一次就无限自动重发，失败遮罩永远刷不掉 */
+      PREVIEW={sig:sig, byName:{}, inflight:false, tried:sig};
       window.__previewState='failed: '+(err&&err.message||err);   /* 诊断探针 */
       semNote('换画像预览失败（'+(err&&err.message||err)+'）：仍显示生效画像的结果。'
               +'薄页面打分走服务端，需要 fair_server 在线。');
@@ -939,10 +944,14 @@ function recompute(P){
       r.rank_reason+='；细分 '+(r.sector.why||r.sector.band);
   });
   /* 薄变体：有行等待换画像预览，且这个画像还没问过 → 触发一次。
-     加 tried 守卫：preview 只覆盖部分企业，pending 永远消不干净，只看 pending
-     会无限重发（2026-12-12 app 一直转「换画像预览」）。没覆盖到的行保持原判定。 */
-  if(P && PREVIEW && !PREVIEW.inflight
-     && PREVIEW.tried!==_psig(P)
+     三种情况要发：① PREVIEW 为 null（新开页面第一次换画像——上午的守卫
+     把 null 也拦了，预览永远没人发，遮罩干转，2026-12-12 用户实测）；
+     ② 上一次预览是别的画像（tried!==sig）；③ 没在算（inflight 才拦）。
+     tried 由 previewFromServer 的成功/失败分支带回，失败不再自动重发，
+     遮罩上有「重新算一次」按钮。preview 只覆盖部分企业，pending 行恒存在，
+     所以绝不能只看 pending 来判断要不要发。 */
+  if(P && (!PREVIEW
+           || (!PREVIEW.inflight && PREVIEW.tried!==_psig(P)))
      && rows.some(function(r){return r.preview_pending;})) previewFromServer(P);
   return rows;
 }

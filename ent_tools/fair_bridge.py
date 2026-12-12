@@ -1792,13 +1792,20 @@ def _save_lp(d):
     os.replace(tmp, LLM_BY_PROFILE)
 
 
-def rejudge_profile(profile_doc, names=None, workers=4):
+def rejudge_profile(profile_doc, names=None, workers=10, batch=8):
     """按**指定画像**重判一批企业，结果按口径指纹落 llm_match_by_profile.json。
 
     为什么要有它：llm_match 是全局表、只存一份结论，换专业后旧结论会被沿用
     （柏楚的算法岗在化学画像下被判 miss，计算机画像下因此进不了榜）。
     这里不动全局表，把「这份画像下的判定」单独存一份，按 fp 取用；
     同一份画像第二次直接用缓存，不再调模型。
+
+    并发档位（2026-12-12 实测，145 家全量）：batch=8/workers=6 是 9.9s，
+    batch=8/workers=10 是 6.4s，workers=12 是 6.2s（收益趋平）。
+    batch 从 8 加到 16 只快 0.6s，但会让 10 家企业的 state 与其他批次不同
+    （同 prompt 自身抖动基线是 4 家）——prompt 里企业组成变了结论自然会漂，
+    所以**batch 保持 8 不动**，只提并发：口径与现状一致，省 3.5s。
+    换画像后学生等的就是这一段，改之前先重测，别凭感觉加参数。
     """
     import llm_match
     pfp = cache_guard.profile_fp(profile_doc)
@@ -1810,8 +1817,8 @@ def rejudge_profile(profile_doc, names=None, workers=4):
         return 0
     prof = profile_from(profile_doc)
     cfg = llm_match.load_config()
-    batch = [dict(companies[n]) for n in todo]
-    out = llm_match.run(prof, batch, cfg, workers=workers)
+    batch_list = [dict(companies[n]) for n in todo]
+    out = llm_match.run(prof, batch_list, cfg, batch=batch, workers=workers)
     rows = {r["name"]: r for r in (out.get("rows") or [])}
     store = _load_lp()
     cur = store.get(pfp) or {}

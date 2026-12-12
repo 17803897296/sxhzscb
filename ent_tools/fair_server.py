@@ -178,7 +178,7 @@ def _rejudge_async(doc, uid):
     def _run():
         try:
             import fair_bridge
-            n = fair_bridge.rejudge_profile(doc, workers=6)
+            n = fair_bridge.rejudge_profile(doc, workers=10)
             _invalidate_user_payload(uid)
             print("[rejudge] 用户 %s 的画像已重判 %d 家，payload 作废待重建" % (uid, n))
         except Exception as exc:                       # noqa: BLE001
