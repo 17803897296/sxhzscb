@@ -55,15 +55,15 @@
 
 - 演示账号：`demo_chem`（学生，昵称化学演示同学，南京大学 化学，`user_id=u_64ed2d670840`）；密码只写在未跟踪的 `scratch/demo_cross_event_runbook.md` 与 `scratch/seed_demo_cross_event.py` 里，**不要提交进 git**。
 - 画像：克隆现有化学画像 `FAIR-AA83ZZHH`（意向岗位工艺工程师/实验室技术员/研发工程师/合成研究员/分析测试岗/化验/质检岗，权重城市 17 / 行业地位 48 / 成长 35），分别保存到两个场次。
-- 目标企业 X：**普洛药业股份有限公司**。
-- 场次一 `EV-43EAA960` 2026冬季校园双选会（虚构），2026-12-06，名单 8 家：运达能源科技集团 #1（80.6）、普洛药业 #2（75.1）、浙江奥翔药业 #3（73.4）、浙江爱旭太阳能 #4（56.1）等。
-- 场次二 `EV-06E38FF7` 2026冬季补录双选会（虚构），2026-12-20，名单 7 家（不含运达能源）：普洛药业 #1（75.1）、浙江爱旭太阳能 #2（56.1）等；普洛药业仍挂 12-06 已审核现场记录（仅展示层，不改分数）。
-- 场次侧：`EV-43EAA960`、`EV-06E38FF7` 原本已注册但没有名单，`fair_bridge.apply_roster` 会按 pending 返回空榜单；现用 `roster_store.set_names(eid, names)` 写入了明确名单（8 家 / 7 家），两场均可出排行榜。`scratch/seed_demo_cross_event.py` 幂等，可重置演示账号、画像、名单、标记与预热缓存。
+- 目标企业 X：**南京诺尔曼生物技术股份有限公司**。
+- 场次一 `FAIR-20261010` 南京理工大学2027届毕业生秋季大型双选会，2026-10-10 09:00–12:00，南京理工大学体育中心；名单来自江苏24365 / 91job 公开参会企业（zphid `1000000000080911`），301 家；榜单 5 家：诺尔曼 #1（39.8）、福建海创光电 #2（75.1）、中天科技 #3（52.7）、南京昀光 #4（50.3）、南通海星 #5（48.9）。诺尔曼展位 `体育中心-240`。
+- 场次二 `FAIR-20261016` 南京航空航天大学2026年秋季大型双选会（10月16日），2026-10-16 10:00–15:00，南京航空航天大学将军路校区；名单来自江苏24365 / 91job 公开参会企业（zphid `1000000000081137`），342 条 / 去重 341 家；榜单 8 家：诺尔曼 #1（39.8）、江苏菲沃泰纳米科技 #2（17.0）、烟台睿创微纳 #3（82.3）、福建海创光电 #4（75.1）、中天科技 #5（52.7）、南京昀光 #6（50.3）、南通海星 #7（48.9）、南京泛成生物 #8（15.3）。91job 本场名单里诺尔曼展位为空（接口返回 `-`），页面按原数据展示。
+- 场次侧：真实 NJU 场次 `FAIR-64U75QJ9` 保留；原虚构演示场次 `EV-43EAA960`、`EV-06E38FF7` 已从活库 events / fair_roster / user_profiles / fair_site_records 清理（`fair_catalog_mock.json` 里两条虚构目录仍保留给 `test_history_no_rank` 等既有测试使用），并在目录中追加了 `FAIR-20261010` / `FAIR-20261016` 两条真实场次（含起止时间、场馆、批次 2026秋季）。`roster_store.set_names(eid, names, meta=meta)` 写入了真实名单与展位/招聘人数 meta；`scratch/seed_demo_cross_event.py` 幂等，可重置演示账号、画像、名单、标记与预热缓存。
 - 前端：`ent_tools/js/report.js` 的 `hideMarkBtnHtml` 按钮文案由「把已去去掉 / 把已投递去掉」改为用户口径「排除已去 / 排除已投递」；过滤仍只在 render 展示层，不改分数/名次。已重跑 `python -X utf8 -m ent_tools build` 更新 `demo/fair.html`、`demo/match.html`。
-- 测试：`ent_tools/tests/test_user_marks.py` 同步断言文案；`python -X utf8 -m pytest -q ent_tools/tests/test_user_marks.py` → **5 passed**。
-- 浏览器实测（8103，内置浏览器）：场次一推荐 8 家、普洛药业 #2 → 点该企业「已去」「已投递」→ 切到场次二推荐 7 家、普洛药业 #1 且带 ✓ → 点「排除已去」变推荐 6 家、普洛药业消失、浙江爱旭太阳能 #1 → 关恢复 7 家、点「排除已投递」同样隐藏。测试后已清空演示账号标记与该浏览器 localStorage（`fair_hide_marks_v1` / `fair_user_marks_v1`）。
-- 种子刷新：`careersafari.db.seed` 现为活库快照（users 2 / user_profiles 3 / fair_roster 1426 / marks 0 / sessions 0，已 `DELETE FROM auth_sessions` + `VACUUM`）；活库里的会话未动，仍保留 3 条本地会话。
-- 本地演示卡：`scratch/demo_cross_event_runbook.md`（未跟踪），含账号、两个直达 URL、录屏点击顺序与复位方法。
+- 测试：`ent_tools/tests/test_user_marks.py` 同步断言文案；本轮定向回归 `python -X utf8 -m pytest -q ent_tools/tests/test_user_marks.py ent_tools/tests/test_history_no_rank.py ent_tools/tests/test_site_flow.py` → **26 passed**。
+- 浏览器实测（8103，内置浏览器）：场次一推荐 5 家、诺尔曼 #1 → 点该企业「已去」「已投递」→ 切到场次二推荐 8 家、诺尔曼 #1 且带 ✓ 已去 / ✓ 已投递 → 点「排除已去」变推荐 7 家、诺尔曼消失、江苏菲沃泰纳米科技 #1（17.0）。测试后已清空演示账号标记与该浏览器 localStorage（`fair_hide_marks_v1` / `fair_user_marks_v1`）。
+- 种子刷新：`careersafari.db.seed` 现为活库快照（users 2 / user_profiles 3 / events 3 / fair_roster 2053 / marks 0 / site_records 0 / sessions 0，已 `DELETE FROM auth_sessions` + `VACUUM`）；活库里的会话未动，仍保留 6 条本地会话。
+- 本地演示卡：`scratch/demo_cross_event_runbook.md`（未跟踪），含账号、两个直达 URL、录屏点击顺序与复位方法；真实名单缓存 `scratch/demo_real_fairs_24365.json`（未跟踪，仅企业名/展位/招聘人数，不含联系电话）。
 
 ### 2. 线上远程服务与发布包（必须知道）
 
@@ -74,7 +74,7 @@
 - 发布目录已同步好：`C:\Users\Lenovo\WorkBuddy\2026-11-10-14-22-26\_publish_careersafari_v36_new`
   - 零社前一轮从 `git archive` 重新铺过（排除 `.git` / `scratch` / 备份 / APK）；
   - 本轮又把 4 个改动文件同步进去了：`ent_tools/fair_server.py`、`demo/review.html`、`demo/portal.html`、`ent_tools/tests/test_review_access_and_upload.py`，sha256 与仓库一致，`py_compile` 通过；
-  - 演示更新又同步了 `ent_tools/js/report.js`、`demo/fair.html`、`demo/match.html`、`ent_tools/tests/test_user_marks.py`、刷新后的 `careersafari.db.seed` 与不含 `auth_sessions` 的 `careersafari.db`，并复制了演示账号两份预热缓存 `ent_tools/data/payload/u_64ed2d670840__EV-*.json`；
+  - 演示更新又同步了 `ent_tools/js/report.js`、`demo/fair.html`、`demo/match.html`、`ent_tools/tests/test_user_marks.py`、刷新后的 `careersafari.db.seed` 与不含 `auth_sessions` 的 `careersafari.db`、`fair_catalog_mock.json`，并复制了演示账号两份真实场次预热缓存 `ent_tools/data/payload/u_64ed2d670840__FAIR-20261010.json` 与 `u_64ed2d670840__FAIR-20261016.json`（旧的 `EV-*` 演示缓存已移出发布目录）；
   - `ent_tools/.env` 是原字节保留的，**不要读、不要打印、不要覆盖**；
   - 发布用 DB 副本已清空 `auth_sessions`，并保留了线上活跃画像 `FAIR-RCU3T9ZL` 作为第 47 行 `fair_profiles`；本地活库里有 3 个场次、46 个 `fair_profiles`、维护者角色账号；
   - 上一版发布目录备份在 `C:\Users\Lenovo\WorkBuddy\2026-11-10-14-22-26\_publish_careersafari_v36_new_bak_20261215`。
@@ -95,21 +95,21 @@
 - **企业端** `/enterprises.html`：维护者名单导入、岗位上传、场次提醒消息、用户数据库（角色授予/修改）、南京双选会公告检索（手动触发，后台跑，结果缓存 `ent_tools/data/fair_notices_cache.json`）。
 - **报告/采集端** `/fair.html`：构建产物，来自 `ent_tools/js/report.js` 等；**不要手改** `demo/fair.html`、`demo/match.html`，只跑 `python -X utf8 -m ent_tools build`（演示更新改按钮文案后已重跑 build 生成两份页面）。
 - **审核页** `demo/review.html`：场次/状态筛选、相似场次、审核卡片（缩略图/原文/OCR 折叠/候选字段/事实框）、通过/拒绝、覆盖度表；只认 reviewer/maintainer/admin。
-- **现场记录** `ent_tools/site_records.py`：`fair_site_records` 单表；本场 raw，赛后按字段审核进 `approved_facts_json`；历史只挂展示层，不进打分。演示数据里 `EV-43EAA960` 有一条已审核的普洛药业记录（`SR-20261214004505-f63f58`，海报 `demo/prev_fair.jpg`）。
+- **现场记录** `ent_tools/site_records.py`：`fair_site_records` 单表；本场 raw，赛后按字段审核进 `approved_facts_json`；历史只挂展示层，不进打分。原虚构 `EV-43EAA960` 的普洛药业演示记录已随虚构场次清理（现活库 0 条；海报 `demo/prev_fair.jpg` 静态资源仍在）。
 - **OCR** `ent_tools/site_ocr.py`：优先 `VISION_*` 云端（未配置/未验证），失败回退本地 RapidOCR（装在 `D:\ana`，换机要重装）；只给候选字段，不自动通过。
 - **学生联动**：`fair_messages`（维护者按场次发提醒，登录学生按场次增量拉取）、`fair_user_marks`（已去/已投递，跨场保留，只影响展示过滤）、`field_feedback`（现场薪酬，审核通过才展示）。
 - **账号/角色** `ent_tools/auth_srv.py`：`ROLES=("student","reviewer","maintainer","admin")`；`is_reviewer` 含 reviewer/maintainer/admin；`is_maintainer` 含 maintainer/admin。
-- **活库/种子**：活库 `ent_tools/data/careersafari.db`（gitignore）；种子 `ent_tools/data/careersafari.db.seed`（已跟踪，现含维护者 + 演示账号 `demo_chem`、3 份用户画像、两场演示名单与 3 个场次；已删 `auth_sessions` 并 VACUUM）。刷新种子：对活库做 sqlite backup → `DELETE FROM auth_sessions` → `VACUUM`（记得关闭连接后再 `os.replace`，否则 Windows 会报文件占用）；不要把带会话/真实画像的整包快照发给别人。
+- **活库/种子**：活库 `ent_tools/data/careersafari.db`（gitignore）；种子 `ent_tools/data/careersafari.db.seed`（已跟踪，现含维护者 + 演示账号 `demo_chem`、3 份用户画像、3 个真实场次（两场 24365 演示场次 + 真实 NJU 场）、2 场真实演示名单 + NJU 及其历史副本名单；已删 `auth_sessions` 并 VACUUM）。刷新种子：对活库做 sqlite backup → `DELETE FROM auth_sessions` → `VACUUM`（记得关闭连接后再 `os.replace`，否则 Windows 会报文件占用）；不要把带会话/真实画像的整包快照发给别人。
 
 ### 4. 建议下一步（按优先级）
 
 1. **让用户/在 WorkBuddy 里发布远程服务**，并跑第 2 节的验收 curl；这是当前唯一让线上吃到新功能/新权限的事。
-   - 录屏演示直接按 `scratch/demo_cross_event_runbook.md` 用 `demo_chem` 登录，两场 `EV-43EAA960` → `EV-06E38FF7`，X 为普洛药业。
+   - 录屏演示直接按 `scratch/demo_cross_event_runbook.md` 用 `demo_chem` 登录，两场 `FAIR-20261010`（南理工 10-10）→ `FAIR-20261016`（南航 10-16），X 为南京诺尔曼生物技术股份有限公司。
 2. **登录后实测三视角**：维护者（企业端/用户库/公告/审核台）、审核员（审核台可用、企业端 302 回首页、测试记录接口 403）、学生（`/review`、`/tests` 均回首页；页内测试记录链接体验决定是否隐藏）。
 3. **决定是否把测试记录的「查看」链接从学生报告页隐藏**（当前 `/api/fair/test-save` 公开、查看接口维护者化，链接仍存在）。若做，最小改动是报告渲染时读取角色并条件输出 `endSessionBar`/`testSaveBox` 里的链接/历史区。
 4. **待办池**（来自 `_handoff/P0_HANDOFF_20261214.md` 与 `docs/换机交接索引_20261212.md`）：
    - 学生端独立「上一场现场记录」证据面板（目前只在企业详情挂来源标签；覆盖度面板只在审核页）；
-   - 真实场次目录（当前 `fair_search.py` 用 `fair_catalog_mock.json` 的模拟目录）；
+   - 真实场次目录：当前仍用 `fair_search.py` + `fair_catalog_mock.json` 的模拟目录；本轮只追加了 2 条 24365 真实演示场次（`FAIR-20261010` / `FAIR-20261016`）并保留既有 NJU 真实条目，91job 扫到的其余南京 169 场尚未正式入库/补岗位；
    - 上传后续加固：每展位照片上限、1600px 展示副本、OCR 串行队列、每日配额、照片清理/按日归档；
    - 真手机拍照上传实测（目前只桌面测过）、云端 `VISION_*` 路径验证；
    - 真 Web Push 通道选型与实装（现只有页内消息）；
