@@ -274,13 +274,32 @@ def _parse_multipart(content_type: str, raw: bytes):
     return fields, files
 
 
+def _sniff_image_ext(data: bytes) -> str:
+    """按文件头识别图片类型，未知类型返回空串；不信任用户给的扩展名。"""
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
+        return ".gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    if data.startswith(b"BM"):
+        return ".bmp"
+    return ""
+
+
 def _save_site_photo(filename: str, data: bytes) -> str:
     """现场照片落盘，返回相对 ent_tools 的路径；照片本身不上传云端。"""
+    ext = _sniff_image_ext(data)
+    if not ext:
+        raise ValueError("只支持 JPG / PNG / WebP / GIF / BMP 照片。")
     os.makedirs(SITE_PHOTOS, exist_ok=True)
-    safe = re.sub(r"[^\w.\-\u4e00-\u9fff]", "_", os.path.basename(filename)) or "photo.jpg"
+    stem = os.path.splitext(os.path.basename(filename or ""))[0]
+    stem = re.sub(r"[^\w\-\u4e00-\u9fff]", "_", stem).strip("_")[:40] or "photo"
     ts = time.strftime("%Y%m%d-%H%M%S")
     digest = hashlib.md5(data).hexdigest()[:8]
-    path = os.path.join(SITE_PHOTOS, "%s_%s_%s" % (ts, digest, safe))
+    path = os.path.join(SITE_PHOTOS, "%s_%s_%s%s" % (ts, digest, stem, ext))
     with open(path, "wb") as f:
         f.write(data)
     return os.path.relpath(path, HERE)
@@ -726,6 +745,30 @@ class Handler(BaseHTTPRequestHandler):
                 self._bytes_file(os.path.join(ROOT, "demo", "enterprises.html"),
                                  "text/html; charset=utf-8")
                 return
+            # 独立的测试记录管理页：只给维护者（含管理员），内部实验记录页。
+            if p in ("/tests", "/tests.html"):
+                if not auth_srv.is_maintainer(self._auth_user()):
+                    self.send_response(302)
+                    self.send_header("Location", "/")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self._bytes_file(os.path.join(ROOT, "demo", "tests.html"),
+                                 "text/html; charset=utf-8")
+                return
+            # 赛后审核页：现场 raw 记录 -> 字段审核（仅项目组审核员）；
+            # 未登录仍给页面（页内提示登录），已登录但无权限回到工作台。
+            if p in ("/review", "/review.html"):
+                _u = self._auth_user()
+                if _u and not auth_srv.is_reviewer(_u):
+                    self.send_response(302)
+                    self.send_header("Location", "/")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self._bytes_file(os.path.join(ROOT, "demo", "review.html"),
+                                 "text/html; charset=utf-8")
+                return
             # demo 目录下的其它静态页（展位排行快照 / 样例 / 演练页）：
             # 只放行 demo/ 下的单层 .html 文件，不接受带目录的路径，防穿越。
             if p.endswith(".html") and p.count("/") == 1:
@@ -768,16 +811,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._bytes_file(os.path.join(ROOT, "demo", "login.html"),
                                  "text/html; charset=utf-8")
                 return
-            # 独立的测试记录管理页：查看 / 删除 / 批量清理测试脏数据
-            if p in ("/tests", "/tests.html"):
-                self._bytes_file(os.path.join(ROOT, "demo", "tests.html"),
-                                 "text/html; charset=utf-8")
-                return
-            # 赛后审核页：现场 raw 记录 -> 字段审核（登录后可用）
-            if p in ("/review", "/review.html"):
-                self._bytes_file(os.path.join(ROOT, "demo", "review.html"),
-                                 "text/html; charset=utf-8")
-                return
             if p == "/api/auth/me":
                 u = self._auth_user()
                 if not u:
@@ -785,6 +818,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json({"ok": True, "login": True, "user": u,
                             "maintainer": auth_srv.is_maintainer(u),
+                            "reviewer": auth_srv.is_reviewer(u),
                             "events": auth_srv.list_events(),
                             "event_id": auth_srv.default_event_id(),
                             "profile": auth_srv.get_profile(u["user_id"]),
@@ -963,7 +997,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._bytes_file(full, ctype)
                 return
             if p == "/api/fair/similar-events":
-                if not auth_srv.is_reviewer(self._auth_user()):
+                _u = self._auth_user()
+                if not _u:
+                    self._json({"ok": False, "error": "请先登录。"}, 401)
+                    return
+                if not auth_srv.is_reviewer(_u):
                     self._json({"ok": False, "error": "只有项目组能查看场次检索。"}, 403)
                     return
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -971,7 +1009,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(fair_search.similar_events(eid))
                 return
             if p == "/api/fair/coverage":
-                if not auth_srv.is_reviewer(self._auth_user()):
+                _u = self._auth_user()
+                if not _u:
+                    self._json({"ok": False, "error": "请先登录。"}, 401)
+                    return
+                if not auth_srv.is_reviewer(_u):
                     self._json({"ok": False, "error": "只有项目组能查看覆盖度。"}, 403)
                     return
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1049,13 +1091,17 @@ class Handler(BaseHTTPRequestHandler):
                     # 注入失败（线索库锁住 / payload 损坏）时退回原始文件，不让接口挂掉
                     self._bytes_file(PAYLOAD, "application/json; charset=utf-8")
                 return
-            # v12 测试记录：列表 / 单条详情（供页面查看与清理）
+            # v12 测试记录：列表 / 单条详情（维护者内部实验记录；含学生画像快照）
             if p == "/api/fair/test-list":
+                if not self._maint_user():
+                    return
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 limit = int((q.get("limit") or ["50"])[0])
                 self._json({"ok": True, "items": test_sessions.listing(limit=limit)})
                 return
             if p == "/api/fair/test-detail":
+                if not self._maint_user():
+                    return
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 rid = int((q.get("id") or ["0"])[0])
                 self._json({"ok": True, "item": test_sessions.detail(rid)})
@@ -1176,7 +1222,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             raw = self._raw()
             ctype = self.headers.get("Content-Type", "") or ""
-            photo_path, raw_text = "", ""
+            photo_path, raw_text, photo_data, photo_filename = "", "", b"", ""
             if ctype.startswith("multipart/"):
                 fields, files = _parse_multipart(ctype, raw)
                 fair_id = (fields.get("event_id") or fields.get("fair_id") or "").strip()
@@ -1188,8 +1234,12 @@ class Handler(BaseHTTPRequestHandler):
                         self._json({"ok": False, "error": "照片超过 8 MB，请压缩后再传。"}, 400)
                         return
                     if data:
-                        photo_path = _save_site_photo(fname, data)
-                kind = "photo" if photo_path else "note"
+                        if not _sniff_image_ext(data):
+                            self._json({"ok": False,
+                                        "error": "只支持 JPG / PNG / WebP / GIF / BMP 照片。"}, 400)
+                            return
+                        photo_filename, photo_data = fname, data
+                kind = "photo" if photo_data else "note"
             else:
                 body = self._json_body(raw)
                 fair_id = str(body.get("event_id") or body.get("fair_id") or "").strip()
@@ -1203,6 +1253,12 @@ class Handler(BaseHTTPRequestHandler):
             if not company:
                 self._json({"ok": False, "error": "缺少企业名。"}, 400)
                 return
+            if len(company) > 120:
+                self._json({"ok": False, "error": "企业名太长。"}, 400)
+                return
+            if len(raw_text) > 4000:
+                self._json({"ok": False, "error": "现场原文太长，请控制在 4000 字以内。"}, 400)
+                return
             if company not in roster_store.get_names(fair_id):
                 self._json({"ok": False, "error": "这家企业不在本场名单里。"}, 403)
                 return
@@ -1210,9 +1266,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False,
                             "error": "请先在本场生成画像，再提交现场记录。"}, 403)
                 return
-            if not photo_path and not raw_text:
+            if not photo_data and not raw_text:
                 self._json({"ok": False, "error": "至少上传一张照片或写一句现场原文。"}, 400)
                 return
+            if photo_data:
+                try:
+                    photo_path = _save_site_photo(photo_filename, photo_data)
+                except ValueError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 400)
+                    return
             try:
                 rid = site_records.save_record(
                     fair_id, company, kind=kind, photo_path=photo_path, raw_text=raw_text)
@@ -1220,9 +1282,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": str(exc)}, 400)
                 return
             ocr_status = "none"
-            if photo_path and data:
+            if photo_path and photo_data:
                 site_records.set_ocr(rid, "pending")
-                threading.Thread(target=_site_ocr_worker, args=(rid, data),
+                threading.Thread(target=_site_ocr_worker, args=(rid, photo_data),
                                  daemon=True).start()
                 ocr_status = "pending"
             self._json({"ok": True, "record_id": rid, "kind": kind,
@@ -1509,6 +1571,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             # 按 id 删除单条测试记录；不做批量清空，避免误删真人数据
             if p == "/api/fair/test-delete":
+                if not self._maint_user():
+                    return
                 self._json(test_sessions.delete(body.get("id")))
                 return
             self.send_error(404)

@@ -1397,6 +1397,17 @@ body.sidebar-collapsed .account-panel{
 
         <button
           class="tool tool-muted"
+          id="btn-review"
+          hidden
+          title="现场记录审核">
+
+          <i>🧾</i>
+          <span>审核台</span>
+
+        </button>
+
+        <button
+          class="tool tool-muted"
           id="btn-tests"
           hidden
           title="测试记录">
@@ -2244,6 +2255,14 @@ body.sidebar-collapsed .account-panel{
 
     });
 
+  document.getElementById('btn-review')
+
+    .addEventListener('click', function(){
+
+      location.href = '/review';
+
+    });
+
   document.getElementById('btn-tests')
 
     .addEventListener('click', function(){
@@ -2370,11 +2389,16 @@ body.sidebar-collapsed .account-panel{
 
       var isMaint = user.role === 'maintainer' || user.role === 'admin';
 
+      var canReview = isMaint || user.role === 'reviewer';
+
       document.getElementById('btn-test')
         .hidden = !canUseTestTools;
 
       document.getElementById('btn-tests')
         .hidden = !canUseTestTools;
+
+      document.getElementById('btn-review')
+        .hidden = !canReview;
 
       msgControl.hidden = user.role === 'maintainer';
       if (msgControl.hidden){
@@ -2388,7 +2412,7 @@ body.sidebar-collapsed .account-panel{
       document.getElementById('account-sub')
         .textContent = canUseTestTools
           ? '管理员'
-          : (isMaint ? '维护者' : '个人账号');
+          : (isMaint ? '维护者' : (canReview ? '审核员' : '个人账号'));
 
       document.getElementById('account-avatar')
         .textContent =

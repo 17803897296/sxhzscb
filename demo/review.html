@@ -132,6 +132,7 @@ th{color:#6b7280;font-weight:600;font-size:11.5px}
       }
       if(r.status!==200||!r.j||!r.j.login){ $('gate').style.display='block'; return; }
       me=r.j; events=(me.events||[]).slice();
+      if(!me.reviewer){ $('gate').textContent='当前账号没有审核权限。'; $('gate').style.display='block'; return; }
       if(!events.length){ $('gate').textContent='这个账号还没有可审核的场次。'; $('gate').style.display='block'; return; }
       $('app').hidden=false;
       var sel=$('event');
@@ -183,7 +184,8 @@ th{color:#6b7280;font-weight:600;font-size:11.5px}
             (st?('&status='+encodeURIComponent(st)):'');
     getJSON(url).then(function(r){
       var box=$('list'); box.textContent='';
-      if(r.status===401){ $('gate').style.display='block'; $('app').hidden=true; return; }
+      if(r.status===401){ $('gate').textContent='请先'; var ga=el('a',null,'登录'); ga.href='/login'; $('gate').appendChild(ga); $('gate').appendChild(document.createTextNode('后再审核。')); $('gate').style.display='block'; $('app').hidden=true; return; }
+      if(r.status===403){ $('gate').textContent='当前账号没有审核权限。'; $('gate').style.display='block'; $('app').hidden=true; return; }
       if(!r.j||!r.j.ok){ box.textContent='读取失败'; return; }
       var items=r.j.items||[];
       $('count').textContent=items.length+' 条';
