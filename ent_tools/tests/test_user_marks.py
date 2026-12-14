@@ -3,7 +3,7 @@
 
 锁三件事：
 1. 标记按 (user_id, company, mark) 存，不绑定场次，下一场仍读得到；
-2. 排行表两个选项「把已投递去掉 / 把已去去掉」只过滤展示，不改分数/名次；
+2. 排行表两个选项「排除已投递 / 排除已去」只过滤展示，不改分数/名次；
 3. 接口未登录只读返回空、写入 401；登录用户只能读写自己的标记。
 """
 import json
@@ -158,7 +158,7 @@ class MarksApi(unittest.TestCase):
 class MarksFrontendWiring(unittest.TestCase):
     def test_report_has_mark_buttons_and_two_independent_filters(self):
         src = open(os.path.join(ROOT, "js", "report.js"), encoding="utf-8").read()
-        for needle in ("/api/fair/marks", "把已投递去掉", "把已去去掉",
+        for needle in ("/api/fair/marks", "排除已投递", "排除已去",
                        "data-hide-mark", "data-mark", "hideMarks.applied",
                        "hideMarks.visited", "markOn(r.name,'applied')",
                        "markOn(r.name,'visited')"):

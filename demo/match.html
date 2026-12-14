@@ -52437,7 +52437,7 @@ function markBtnHtml(name, mark){
 }
 function hideMarkBtnHtml(mark){
   const on=!!hideMarks[mark], label=markLabel(mark);
-  const text=mark==='applied'?'把已投递去掉':'把已去去掉';
+  const text=mark==='applied'?'排除已投递':'排除已去';
   return '<button type="button" class="btn '+(on?'btn-p':'btn-g')+'" data-hide-mark="'+mark+'"'
     + ' aria-pressed="'+(on?'true':'false')+'"'
     + ' title="'+(on?'取消后恢复显示':('勾选后，排行表不显示你标记为「'+label+'」的企业'))+'">'
