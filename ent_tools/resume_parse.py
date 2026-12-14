@@ -182,11 +182,12 @@ def shrink_for_vision(data: bytes):
         return data, "err:%s" % str(exc)[:40]
 
 
-def ocr_image(data: bytes) -> tuple:
+def ocr_image(data: bytes, prompt: str = "") -> tuple:
     """图片 -> 文字。走智谱 GLM-4V 系列视觉模型（标准库实现，无需第三方 SDK）。
 
     返回 (text, warnings, method)。失败时 text 为空并给出可操作提示，
-    绝不返回占位文本让学生以为解析成功了。
+    绝不返回占位文本让学生以为解析成功了。prompt 供其它场景（现场海报）
+    复用同一套视觉配置与压缩逻辑，不传则用简历转写提示。
     """
     warnings = []
     key, base, model = _vision_cfg()
@@ -212,7 +213,7 @@ def ocr_image(data: bytes) -> tuple:
         "model": model,
         "messages": [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": b64}},
-            {"type": "text", "text": OCR_PROMPT},
+            {"type": "text", "text": prompt or OCR_PROMPT},
         ]}],
         "temperature": 0,
     }

@@ -11,6 +11,20 @@ const FAIR_ONLINE = /^https?:$/.test(location.protocol);
 const TRI_KEYS = ["city","home","company_type","industry","scale","industry_status","growth"];
 const TRI_DEFAULT = { city: 18, home: 14, company_type: 16, industry: 14, scale: 14, industry_status: 12, growth: 12 };
 
+/* 当前场次：URL 的 ?event_id= 优先并记住；没有就用上次选的。
+   空串表示交给服务端默认场次。采集端提交画像与报告端取 payload 共用这一处。 */
+function fairEventId() {
+  try {
+    const m = /[?&]event_id=([^&]+)/.exec(location.search || "");
+    const v = m ? decodeURIComponent(m[1]) : "";
+    if (v) {
+      try { localStorage.setItem("fair_event_id", v); } catch (e) {}
+      return v;
+    }
+    return localStorage.getItem("fair_event_id") || "";
+  } catch (e) { return ""; }
+}
+
 const DEMO_RESUME = {
   ok: true, filename: "示例简历.docx", chars: 1860, sha256: "demo",
   method: "rules", model: "",
@@ -155,6 +169,10 @@ function _buildDocument(body) {
       papers: a.papers || [],
       region: a.region || "", timeline: a.timeline || "",
       major_fit: a.major_fit || "不限专业，都看看",
+      /* 报告页顶部的「现场关注项」切换按场次存 localStorage；采集端提交画像时
+         要带上，否则服务端 payload 重建后这份偏好丢失，问句顺序退回默认。 */
+      field_priorities: Array.isArray(a.field_priorities)
+        ? a.field_priorities.filter(k => k === "salary" || k === "schedule") : [],
       values, skills: r.skills || [],
       city_rank: a.city_rank || {},
       company_type_rank: a.company_type_rank || {},
@@ -209,16 +227,13 @@ window.fetch = function (url, opts) {
     const keepLocal = () => {
       try { localStorage.setItem("fair_profile", JSON.stringify(doc)); } catch (e) {}
     };
-    keepLocal();
-    setTimeout(() => {
-      /* v12 分端（2026-11-17）：在线模式下名单导入在企业端、匹配排行在匹配端
-         （/match.html），学生端只管画像——聊完给跳转卡片。
-         2026-11-29 离线运行停用后，下面的 !FAIR_ONLINE 分支只剩「服务不可达」时
-         的降级用途：它挂出的匹配块点下去会失败，页面顶部拦截条已提示改用同源地址。 */
-      if (!FAIR_ONLINE) {
-        if (window.__mountMatch) window.__mountMatch(doc);
-        return;
-      }
+    const draft = (why) => {
+      keepLocal();
+      return _resp({ ok: false, saved: false, offline: true, document: doc,
+        error: why });
+    };
+    const showMatchbox = () => setTimeout(() => {
+      /* v12 分端：名单导入在企业端、匹配排行在匹配端（/match.html）。 */
       const mb = document.createElement("div");
       mb.id = "matchbox";
       mb.innerHTML = '<div class="mb-card"><h3>画像已生成</h3>'
@@ -228,22 +243,34 @@ window.fetch = function (url, opts) {
       const chat = document.getElementById("chat");
       (chat || document.body).appendChild(mb);
     }, 420);
-    const offline = () => _resp({ ok: true, saved: false,
-      storage: "浏览器 localStorage + 导出 JSON", document: doc });
-    if (!FAIR_ONLINE) return offline();
-    /* v6 真写库：同源服务把 doc 交给 fair_server -> fair_ingest -> fair_profiles，
-       成功后把 storage 改回 sqlite 并回写 localStorage，报告层随后拉最新 payload。 */
+    if (!FAIR_ONLINE) return draft('未连接服务：画像只保存在本机，未入库');
+    /* 只认服务端 saved:true。401/403 明确报登录/权限错误，网络中断才留本地草稿，
+       绝不把「没入库」包装成保存成功。 */
     return _realFetch.call(window, "/api/fair/profile", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ document: doc })
-    }).then(r => r.json()).then(j => {
-      if (!j || !j.saved) return offline();
-      doc.privacy.storage = "sqlite:fair_profiles";
-      doc.saved_to_db = { fair_id: j.fair_id, payload_rebuilt: !!j.payload_rebuilt };
-      keepLocal();
-      if (window.__triRefresh) window.__triRefresh();
-      return _resp(Object.assign({ document: doc }, j));
-    }).catch(() => offline());
+      body: JSON.stringify({
+        document: doc,
+        event_id: (typeof fairEventId === "function" ? fairEventId() : "")
+      })
+    }).then(r => r.json().catch(() => ({})).then(j => ({ r: r, j: j })))
+      .then(pair => {
+        const r = pair.r, j = pair.j || {};
+        if (r.status === 401 || r.status === 403) {
+          return _resp({ ok: false, saved: false, need_login: r.status === 401,
+            error: j.error || '未登录或没有权限保存画像', document: doc });
+        }
+        if (!r.ok || !j.saved) {
+          return _resp({ ok: false, saved: false, document: doc,
+            error: j.error || j.detail || ('保存失败（HTTP ' + r.status + '）') });
+        }
+        doc.privacy.storage = "sqlite:fair_profiles";
+        doc.saved_to_db = { fair_id: j.fair_id, payload_rebuilt: !!j.payload_rebuilt };
+        keepLocal();
+        if (window.__triRefresh) window.__triRefresh();
+        showMatchbox();
+        return _resp(Object.assign({ document: doc }, j));
+      })
+      .catch(() => draft('网络中断：画像只保存在本机，未入库；恢复后请重新提交'));
   }
   return _realFetch.apply(this, arguments);
 };

@@ -19,7 +19,6 @@ import argparse
 import json
 import os
 import shutil
-import sqlite3
 import sys
 import time
 
@@ -27,9 +26,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import job_profile  # noqa: E402
 import job_level    # noqa: E402
+import repository   # noqa: E402
 
-DB = os.environ.get("FAIR_DB") or os.path.join(HERE, "data", "careersafari.db")
-ENRICH = os.path.join(HERE, "data", "fair2026_enrich.db")
+DB = repository.LIVE_DB
+ENRICH = repository.ENRICH_DB
 BEFORE = os.path.join(HERE, "data", "infer_fill_before.db")
 AFTER = os.path.join(HERE, "data", "infer_fill_after.db")
 NO_JOB_SOURCES = ("未知", "未知1", "未知2", "", "websearch", "社招信息")
@@ -80,14 +80,12 @@ def _non_enterprise():
     """
     if not os.path.exists(ENRICH) or os.path.getsize(ENRICH) == 0:
         return set()
-    con = sqlite3.connect(ENRICH)
     try:
-        return {r[0] for r in con.execute(
-            "SELECT name FROM companies WHERE non_enterprise=1")}
+        with repository.connect(ENRICH) as con:
+            return {r[0] for r in con.execute(
+                "SELECT name FROM companies WHERE non_enterprise=1")}
     except Exception:
         return set()
-    finally:
-        con.close()
 
 
 def targets(con):
@@ -182,12 +180,11 @@ def main(argv=None):
     if not enabled():
         print("FAIR_INFER_FILL=0，跳过画像推断岗补库")
         return 0
-    con = sqlite3.connect(DB)
-    con.row_factory = sqlite3.Row
-    todo = targets(con)
+    # 只读目标时开短连接；画像要跑模型，不能把库锁在手里。
+    with repository.connect(DB) as con:
+        todo = targets(con)
     print("补库目标 %d 家（非校招来源全补；已排除非企业主体与补过的）" % len(todo))
     if not todo:
-        con.close()
         return 0
 
     profs = job_profile.build_many([_one_row(n, o) for n, o in todo])
@@ -206,18 +203,16 @@ def main(argv=None):
         print("  %-24s +%d/%d" % (name[:22], added, cand))
     if args.dry:
         print("（--dry：未写库）")
-        con.close()
         return 0
 
     shutil.copyfile(DB, BEFORE)
     now = time.strftime("%Y-%m-%d %H:%M:%S")
-    for name, o, merged, added, _cand in plan:
-        o["jobs"] = merged
-        o["job_infer_filled_at"] = now
-        con.execute("UPDATE company_jobs SET item_json=?,updated_at=? WHERE name=?",
-                    (json.dumps(o, ensure_ascii=False), now, name))
-    con.commit()
-    con.close()
+    with repository.connect(DB) as con:
+        for name, o, merged, added, _cand in plan:
+            o["jobs"] = merged
+            o["job_infer_filled_at"] = now
+            con.execute("UPDATE company_jobs SET item_json=?,updated_at=? WHERE name=?",
+                        (json.dumps(o, ensure_ascii=False), now, name))
     shutil.copyfile(DB, AFTER)
     job_profile.dump({n: profs.get(n) for n, _o, _m, _a, _c in plan if profs.get(n)})
     print("已补 %d 条推断岗，快照：%s / %s" % (total, os.path.basename(BEFORE), os.path.basename(AFTER)))

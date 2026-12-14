@@ -29,12 +29,15 @@ if (window.self !== window.top) document.documentElement.classList.add('embedded
 <div class="wrap chat-wrap">
 
   <header class="chat-head">
-    <h1>一屏一问，生成你的双选会画像</h1>
-    <p class="muted small">点下面的选项，或者直接打字。只问 4 个问题，一分钟左右，最后给你一份可以下载的 JSON。</p>
+    <h1 class="work-title"><span class="work-title-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8m-8 3h5"/></svg></span>画像采集</h1>
+    <p class="work-intro">上传简历或直接回答问题，整理你的意向岗位与求职偏好。</p>
     <div class="chat-tools">
-      <button type="button" id="btn-back" class="btn btn-g btn-s" disabled>↩ 上一步</button>
+      <div class="collection-progress">
+        <span class="muted small" id="progress" aria-live="polite">准备开始</span>
+        <progress id="collection-meter" aria-label="画像采集进度" hidden></progress>
+      </div>
+      <button type="button" id="btn-back" class="btn btn-g btn-s" disabled>上一步</button>
       <button type="button" id="btn-restart" class="btn btn-g btn-s">重新开始</button>
-      <span class="muted small" id="progress"></span>
     </div>
   </header>
 
@@ -54,6 +57,7 @@ if (window.self !== window.top) document.documentElement.classList.add('embedded
     <span>CareerSafari · 双选会采集端 · 只采集与导出画像，不做岗位推荐</span>
     <span class="mono" id="ver"></span>
   </div>
+
 </div>
 
 <script src="/static/fair.js"></script>

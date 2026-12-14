@@ -21,10 +21,13 @@ import repository
 
 DDL = """
 CREATE TABLE IF NOT EXISTS fair_roster (
-    fair_id    TEXT NOT NULL,
-    name       TEXT NOT NULL,
-    note       TEXT,
-    created_at TEXT,
+    fair_id     TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    note        TEXT,
+    created_at  TEXT,
+    booth       TEXT,
+    headcount   INTEGER,
+    application TEXT,
     PRIMARY KEY (fair_id, name)
 )
 """
@@ -32,10 +35,18 @@ CREATE TABLE IF NOT EXISTS fair_roster (
 
 def _ensure(con):
     con.execute(DDL)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(fair_roster)")}
+    for name, ddl in (("booth", "TEXT"), ("headcount", "INTEGER"),
+                      ("application", "TEXT")):
+        if name not in cols:
+            con.execute("ALTER TABLE fair_roster ADD COLUMN %s %s" % (name, ddl))
 
 
-def set_names(fair_id, names, notes=None):
-    """整表替换某个画像的名单；返回写入条数。
+def set_names(fair_id, names, notes=None, meta=None):
+    """整表替换某场名单；返回写入条数。
+
+    meta 按企业名给本场口径：booth / headcount / application。正式场次缺哪项
+    就留空，不从别的场次或全局表兜底。演示种子与正式导入都走这一个函数。
 
     整表替换而不是增量：名单是「这一场的参会企业」，重新导一次就该是新的完整
     名单，增量会把上一场残留的名字留下来（与 `sync_profile_seed` 的清空同理）。
@@ -44,20 +55,30 @@ def set_names(fair_id, names, notes=None):
     if not fair_id:
         return 0
     notes = notes or {}
+    meta = meta or {}
     clean, seen = [], set()
     for n in names or []:
         s = str(n or "").strip()
         if not s or s in seen:
             continue
         seen.add(s)
-        clean.append((fair_id, s, str(notes.get(s) or ""), time.strftime("%Y-%m-%d %H:%M:%S")))
+        m = meta.get(s) or {}
+        head = m.get("headcount")
+        try:
+            head = int(head) if head not in (None, "") else None
+        except (TypeError, ValueError):
+            head = None
+        clean.append((fair_id, s, str(notes.get(s) or ""),
+                      time.strftime("%Y-%m-%d %H:%M:%S"),
+                      str(m.get("booth") or ""), head,
+                      str(m.get("application") or "")))
     with repository.connect() as con:
         _ensure(con)
         con.execute("DELETE FROM fair_roster WHERE fair_id=?", (fair_id,))
         if clean:
             con.executemany(
-                "INSERT OR REPLACE INTO fair_roster(fair_id,name,note,created_at) "
-                "VALUES (?,?,?,?)", clean)
+                "INSERT OR REPLACE INTO fair_roster(fair_id,name,note,created_at,"
+                "booth,headcount,application) VALUES (?,?,?,?,?,?,?)", clean)
     return len(clean)
 
 
@@ -75,6 +96,41 @@ def get_names(fair_id):
     except Exception:
         # 种子里没有这张表（冷克隆 / CI）：当「没导入名单」，不报错、不过滤。
         return []
+
+
+def has_event(fair_id):
+    """fair_id 是否是已登记的正式场次（events 表里有这一行）。"""
+    fair_id = str(fair_id or "").strip()
+    if not fair_id:
+        return False
+    try:
+        with repository.connect() as con:
+            return con.execute(
+                "SELECT 1 FROM events WHERE event_id=? LIMIT 1", (fair_id,)
+            ).fetchone() is not None
+    except Exception:
+        # 冷克隆 / CI 没有 events 表：按旧口径（未登记）处理。
+        return False
+
+
+def get_meta(fair_id):
+    """本场名单携带的展位/人数/投递方式：{name: {booth,headcount,application}}。"""
+    fair_id = str(fair_id or "").strip()
+    if not fair_id:
+        return {}
+    try:
+        with repository.connect() as con:
+            _ensure(con)
+            out = {}
+            for name, booth, head, app in con.execute(
+                    "SELECT name,booth,headcount,application FROM fair_roster"
+                    " WHERE fair_id=?", (fair_id,)):
+                if booth or head is not None or app:
+                    out[name] = {"booth": booth or "", "headcount": head,
+                                 "application": app or ""}
+            return out
+    except Exception:
+        return {}
 
 
 def get_notes(fair_id):

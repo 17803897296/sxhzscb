@@ -38,9 +38,11 @@ import time
 import repository            # noqa: E402  sqlite 连接的唯一出口
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "data")
+# 缓存目录与库都跟 repository 走，FAIR_DATA_DIR / FAIR_DB 换演示环境时
+# 文件缓存、cache_meta 一起换，不会用演示库配真库缓存。
+DATA = repository.DATA
 STALE = os.path.join(DATA, "_stale_cache")
-DB = os.path.join(DATA, "careersafari.db")
+DB = repository.LIVE_DB
 
 # kind:
 #   derived  —— 由本地代码算出来的结果，代码变即作废（默认）

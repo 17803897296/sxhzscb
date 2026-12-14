@@ -27,9 +27,11 @@ import sqlite3
 import sys
 import time
 
+import repository
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "data")
-DB = os.path.join(DATA, "careersafari.db")
+DATA = repository.DATA
+DB = repository.LIVE_DB
 
 PROFILE_DDL = """
 CREATE TABLE IF NOT EXISTS fair_profiles (
@@ -137,8 +139,8 @@ def save_profile(doc, db=DB, rebuild=True):
     return result
 
 
-def save_feedback(name, result, note="", fair_id="", db=DB, rebuild=True):
-    """现场核实结果回流：yes -> 升级为明确命中；no -> 排到队列尾并写明已顺延。"""
+def save_feedback(name, result, note="", fair_id="", db=DB, rebuild=False):
+    """现场记录只落库，不重建、不改本场排名；赛后审核再决定是否入库证据。"""
     if result not in ("yes", "no"):
         raise ValueError("result 只能是 yes / no")
     con = connect(db)

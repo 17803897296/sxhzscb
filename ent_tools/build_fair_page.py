@@ -244,9 +244,6 @@ html = re.sub(r'<script src="/static/fair\.js"[^>]*></script>', "", html)
 PORTAL_LINK = '<a class="toplink" href="/" title="回到四端工作台（采集 / 企业 / 匹配）">← 四端工作台</a>'
 html = html.replace('<a class="toplink" href="/">完整版 →</a>', PORTAL_LINK)
 html = html.replace(
-    '<p class="muted small">点下面的选项，或者直接打字。只问 4 个问题，一分钟左右，最后给你一份可以下载的 JSON。</p>',
-    '<p class="muted small">答完给一份可下载的画像 JSON。</p>')
-html = html.replace(
     '<span>CareerSafari · 双选会采集端 · 只采集与导出画像，不做岗位推荐</span>',
     '<span>CareerSafari · 双选会采集端</span>')
 

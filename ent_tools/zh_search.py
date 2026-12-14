@@ -42,31 +42,36 @@ def bing(q, n=6):
     return out
 
 
+def _trip_locked():
+    """记一次失败；连续 3 次进冷却。调用方必须已持有 _LOCK。"""
+    _FAIL[0] += 1
+    if _FAIL[0] >= 3:
+        _COOL[0] = time.time() + 30
+        _FAIL[0] = 0
+
+
 def search360(q, n=6):
     """360 搜索结果页：h3 里的 data-mdurl 就是目标站真实地址。"""
-    # 被封后不永久放弃：冷却 30 秒再来，长任务里能自然恢复。
-    if time.time() < _COOL[0]:
-        return []
+    # 冷却与排队都在锁内判断：多个采集线程同时看到「已冷却」才不会被一起放行。
     with _LOCK:
+        if time.time() < _COOL[0]:
+            return []
         gap = time.time() - _LAST[0]
         if gap < MIN_GAP:
             time.sleep(MIN_GAP - gap)
         try:
             page = portal.fetch("https://www.so.com/s?q=" + urllib.parse.quote(q), timeout=12)
         except Exception:
-            _FAIL[0] += 1
-            if _FAIL[0] >= 3:
-                _COOL[0] = time.time() + 30
-                _FAIL[0] = 0
+            _LAST[0] = time.time()
+            _trip_locked()
             return []
+        # 失败也要推进时间戳，否则下一家线程会立刻重试被封的地址。
         _LAST[0] = time.time()
-    if not page or "访问异常" in page or "验证" in page[:3000]:
-        _FAIL[0] += 1
-        if _FAIL[0] >= 3:
-            _COOL[0] = time.time() + 30
-            _FAIL[0] = 0
-        return []
-    _FAIL[0] = 0
+        bad = not page or "访问异常" in page or "验证" in page[:3000]
+        if bad:
+            _trip_locked()
+            return []
+        _FAIL[0] = 0
     out = []
     for m in re.finditer(r"<h3[^>]*>(.*?)</h3>", page, re.S):
         blk = m.group(1)
@@ -89,20 +94,31 @@ def relevant(item, keys):
 
 
 def search(q, n=6, keys=None, want=3):
-    """先 Bing；相关结果不足 want 条时用 360 补。keys 为空则不做相关度过滤。"""
+    """先 Bing；相关结果不足 want 条时用 360 补，强结果永远排在弱结果前面。
+
+    旧实现把 360 强结果直接 append 在 Bing 弱结果之后、再 `[:n]` 截断，
+    Bing 弱结果一多就把 360 真正命中的招聘页挤掉了（评审里的 P0：抓错）。
+    """
     got = bing(q, n=n)
     if keys:
-        got = [r for r in got if relevant(r, keys)] + [r for r in got if not relevant(r, keys)]
-        strong = sum(1 for r in got if relevant(r, keys))
+        strong = [r for r in got if relevant(r, keys)]
+        weak = [r for r in got if not relevant(r, keys)]
     else:
-        strong = len(got)
-    if strong < want:
+        strong, weak = got, []
+    if len(strong) < want:
         extra = search360(q, n=n)
         if keys:
-            extra = [r for r in extra if relevant(r, keys)]
-        seen = {r["url"] for r in got}
-        for r in extra:
-            if r["url"] not in seen:
-                got.append(r)
-                seen.add(r["url"])
-    return got[:n]
+            strong += [r for r in extra if relevant(r, keys)]
+            weak += [r for r in extra if not relevant(r, keys)]
+        else:
+            strong += extra
+    out, seen = [], set()
+    for r in strong + weak:
+        url = r.get("url") or ""
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        out.append(r)
+        if len(out) >= n:
+            break
+    return out

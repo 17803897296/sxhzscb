@@ -28,6 +28,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from dataclasses import dataclass, field, fields
 import payload_contract
+import repository            # sqlite 连接的唯一出口（库路径随 FAIR_DB 切换）
+import display_version       # 展示版本指纹（审核/目录变化只刷新展示）
 from decimal import Decimal, ROUND_HALF_UP
 
 
@@ -96,9 +98,9 @@ def _extra_intents():
         except Exception:
             continue
     return out
-DATA = os.path.join(HERE, "data")
-DB = os.path.join(DATA, "careersafari.db")
-OUT = os.path.join(DATA, "fair_payload.json")
+DATA = repository.DATA
+DB = repository.LIVE_DB
+OUT = os.environ.get("FAIR_PAYLOAD_PATH") or os.path.join(DATA, "fair_payload.json")
 # 校招来源二次核实规则已彻底删除（2026-11-18 停用，2026-11-23 移除全部残留）。
 # 被删除的规则原文："按 source_url 真实域名判校招渠道；校招岗≥3 才认校招，
 # 1-2 岗降级 websearch；岗位只取带 URL 的真实证据，无证据的推断补全岗不收录"。
@@ -111,7 +113,6 @@ OUT = os.path.join(DATA, "fair_payload.json")
 # 常量均已删除，这条规则不再以任何形式参与构建或判定。
 
 sys.path.insert(0, os.path.join(HERE, "demo_v2"))
-import repository            # noqa: E402  sqlite 连接的唯一出口
 import roster_store         # noqa: E402  参会企业名单（企业端导入后落库，榜单按名单收口）
 import core as V2            # noqa: E402  复用五项权重 / 维度取值口径
 import rules as R            # noqa: E402
@@ -336,7 +337,10 @@ DEFAULT_PROFILE = {
     "home_city": "南京", "region": "南京",
 }
 
-# 现场提问库：按缺口类型给一句能问出结果的话
+# 现场提问库：按缺口类型给一句能问出结果的话。
+# 这是**兜底模板**：JD 里有可引用的数字/原文片段时，dynamic_gaps 会生成
+# 更具体的数据驱动问句；证据缺失时一律回退到这里——宁可知之甚少，也不
+# 把「未知 / None / 0 年经验」念给学生（2026-12-12）。
 ASK = {
     "岗位": "请问贵司今年是不是招 {job} 岗位？",
     "薪资": "请问 {company} 这个岗位的薪资范围大概是多少？",
@@ -390,13 +394,34 @@ def booths():
         open(os.path.join(DATA, "booths.json"), encoding="utf-8"))}
 
 
+def roster_booths(bm, fair_id):
+    """本场名单口径覆盖展位/计划人数/申请方式。
+
+    名单里没写就留空，不从全局 booths.json 或上一场继承；因此同一家企业在
+    不同场次可以分别是 A01 / B01，互不串号。
+    """
+    fid = str(fair_id or "").strip()
+    meta = roster_store.get_meta(fid)
+    if not meta:
+        return bm
+    out = {k: dict(v) for k, v in bm.items()}
+    for name in set(roster_store.get_names(fid)):
+        m = meta.get(name) or {}
+        base = dict(out.get(name) or {})
+        base["booth"] = m.get("booth") or ""
+        base["headcount"] = m.get("headcount")
+        base["application"] = m.get("application") or ""
+        out[name] = base
+    return out
+
+
 def read_feedback():
-    """v7：现场核实结果（fair_ingest.fair_feedback 表）回流到匹配端。"""
-    try:
-        import fair_ingest
-        return fair_ingest.read_feedback()
-    except Exception:
-        return {}
+    """2026-12-14：本场反馈不再参与本场排名/状态，赛后审核后再进证据。
+
+    表和历史数据保留；这里返回空字典，让下游的 state/rank/notes 自然不再
+    读取现场“招/不招”。以后要恢复实时回流，改这一处即可。
+    """
+    return {}
 
 
 def exp_job_titles(experiences):
@@ -502,6 +527,11 @@ def profile_from(profile):
         # 专业/经历缺就是缺，不再用默认值顶上（2026-11-17）。下游按空值降级：
         # 专业空 → 行业码判不了对口、报告写「专业未填」；经历空 → 只按专业算。
         "major": str(ident.get("major") or "").strip(),
+        # 应届判断用：target_stage 是采集端填的「校招 / 社招」，grade 形如「2027届」。
+        # 两个都没有时不臆断应届身份，问句里退成中性表述（2026-12-12）。
+        "degree": str(ident.get("degree") or "").strip(),
+        "grade": str(ident.get("grade") or "").strip(),
+        "target_stage": str(fair.get("target_stage") or "").strip(),
         "experiences": _exps,
         # 经历岗（实习/竞赛 → 校招岗名）：复检对这类岗一律放行，不按专业判。
         "exp_jobs": exp_job_titles(_exps),
@@ -522,6 +552,8 @@ def profile_from(profile):
         # rank.py `home != UNKNOWN` 才加分。
         "home_city": str(fair.get("home_city") or "").strip(),
         "region": ans.get("region") or DEFAULT_PROFILE["region"],
+        # region 的回退值（南京）不是学生说的；只有显式填过才算「意向城市」。
+        "region_explicit": bool(str(ans.get("region") or "").strip()),
         "values": ans.get("values") or {},
         # 现场想重点确认的项（薪酬 / 作息）。只用于展示与提问排序，
         # 绝不进 calcOne 的权重——与「线索只展示不打分」同一条纪律。
@@ -575,27 +607,171 @@ def _has_salary(job):
         "", "未知", "面议", "薪资面议", "未披露", "None", "-", "—")
 
 
-def dynamic_gaps(c, llm_row, booth):
-    """按这家企业真实缺什么生成 gaps，取代模型那 6 种模板。"""
+def _ok(v):
+    """可展示的原文值：空、未知、占位词一律视为没有。"""
+    s = str(v if v is not None else "").strip()
+    return "" if s in ("", "未知", "无", "None", "none", "-", "—", "nan") else s
+
+
+def _pick_jobs(jobs, titles, limit=2):
+    """按命中岗位名取 Job 原文；一个都对不上就按 JD 顺序兜底。"""
+    ts = {str(t).strip() for t in (titles or []) if _ok(t)}
+    out = [j for j in jobs if str(j.get("title") or "").strip() in ts]
+    return (out or list(jobs))[:limit]
+
+
+def _clean_term(x):
+    x = str(x or "").strip()
+    for suf in ("等相关", "等", "相关"):
+        if x.endswith(suf):
+            x = x[:-len(suf)].strip()
+    return x
+
+
+def _jd_majors(req):
+    """从 JD 专业栏提专业词；「专业不限 / 见原文」返回空表。"""
+    t = str(req or "")
+    if not t or "专业不限" in t or "不限专业" in t or "见原文" in t:
+        return []
+    out = []
+    for m in re.finditer(
+            r"([\u4e00-\u9fffA-Za-z（）()＋+/]{2,24}"
+            r"(?:、[\u4e00-\u9fffA-Za-z（）()＋+/]{2,24}){0,8})"
+            r"(?:等相关|等|相关)?专业", t):
+        for x in re.split(r"[、，,]", m.group(1)):
+            x = _clean_term(x)
+            if x:
+                out.append(x)
+    # 过滤「要求 / 学历 / 本科 / 语言类」这类被顺带捕进来的非具体专业词
+    bad = ("要求", "学历", "本科", "硕士", "博士", "大专", "优先", "相关", "以上")
+    out = [x for x in out if x and not x.endswith("类")
+           and not any(b in x for b in bad)]
+    return list(dict.fromkeys(out))[:4]
+
+
+_DEG = {"大专": 1, "本科": 2, "硕士": 3, "博士": 4}
+_DEG_NAME = {v: k for k, v in _DEG.items()}
+
+
+def _deg_level(v):
+    s = str(v or "")
+    for k, n in _DEG.items():
+        if k in s:
+            return n
+    return 0
+
+
+def _jd_degree(req):
+    """JD 里的最低学历门槛；「优先」只是加分项，不算门槛。"""
+    t = str(req or "")
+    m = re.search(r"(大专|本科|硕士|博士)(?:研究生)?(?:及以上|以上)", t)
+    if not m:
+        return ""
+    if "优先" in t[m.end():m.end() + 4]:
+        return ""
+    return m.group(1)
+
+
+def _sal_quote(s, degree=""):
+    """薪资字段按学历分档写着「本科…；硕士…」时，只念学生自己那一档。"""
+    raw = str(s or "").strip()
+    parts = [p.strip() for p in re.split(r"[；;]", raw) if p.strip()]
+    if len(parts) <= 1:
+        return raw
+    d = str(degree or "")
+    if d:
+        for p in parts:
+            if d in p:
+                return p
+        # 学生学历不在任何一档里：宁可不念数字，也不拿别的学历档冒充。
+        return ""
+    return parts[0]
+
+
+def _hc_missing(v):
+    """招聘人数缺失：未知/空/None，以及数字 0（0 人等于没写）。"""
+    s = str(v if v is not None else "").strip()
+    if s in ("未知", "", "None"):
+        return True
+    try:
+        return float(s.replace(",", "").rstrip("人").strip()) <= 0
+    except ValueError:
+        return False
+
+
+def _confirmed_shuangxiu(req):
+    """只把肯定式「双休」算已确认；「非双休 / 不双休 / 无双休」不算。"""
+    s = str(req or "")
+    return "双休" in s and not re.search(r"(?:非|不|无)\s*双休", s)
+
+
+def _pick(seed, options):
+    """按企业名稳定挑一种说法：同一家企业每次构建都得到同一句。"""
+    if not options:
+        return ""
+    s = str(seed or "")
+    return options[sum(ord(ch) for ch in s) % len(options)]
+
+
+def dynamic_gaps(c, llm_row, booth, profile=None):
+    """按这家企业真实缺什么生成 gaps，取代模型那 6 种模板。
+
+    问句优先引用 JD 原文里的具体证据：薪资数字、经验年限、学历门槛、专业栏、
+    双休条数、展位人数、意向城市。任何一项取不到（字段为「未知」/占位词/
+    没采到）就退回 ASK 模板，绝不把空缺念成「0 年经验」「薪资未知」；
+    用户没填专业/学历时不臆断，问句里也不出现「你是应届」以外的身份假设。
+    每条问句还要过常识门：公告已经写明的事（单城、唯一专业、写着税前）
+    不再问；画像和企业只有一边有值时，不硬凑联动问句。
+    """
+    profile = profile or {}
     g = []
     jobs = _clean_jobs(c.get("jobs"))
+    _titles = [str(t).strip() for t in (llm_row.get("matched_jobs") or []) if _ok(t)]
+    _rel = _pick_jobs(jobs, _titles)
+    _job = ("、".join(_titles[:2])
+            or "、".join(x for x in (_ok(j.get("title")) for j in _rel) if x))
+    _major = str(profile.get("major") or "").strip()
+    _name_key = c.get("name") or ""
 
-    def put(kind, why, conf):
-        ctx = {"job": "、".join(llm_row["matched_jobs"][:2]) or "对口",
+    def put(kind, why, conf, q=None):
+        ctx = {"job": _job or "对口",
                "company": c.get("name", "贵司"),
                "city": c.get("city", "未知"), "industry": c.get("industry", "未知")}
         g.append({"kind": kind, "why": why, "confidence": conf,
-                  "question": ASK[kind].format(**ctx)})
+                  "question": q if q else ASK[kind].format(**ctx)})
 
     if not jobs:
-        put("岗位", "网上未查到岗位记录", 0.3)
+        # 推断企业的问句由下面 inferred 分支生成（带行业/岗位名），这里不重复占位
+        if llm_row.get("state") != "inferred":
+            put("岗位", "网上未查到岗位记录", 0.3)
         put("证据", "没有今年的招聘公告可核对", 0.3)
     if c.get("nature") in ("未知", "", None):
         put("性质", "nature 字段未采到", 0.2)
+    _wcs = [str(x).strip() for x in (c.get("work_cities") or []) if _ok(x)]
     if c.get("city") in ("未知", "", None):
-        put("城市", "city 字段未采到", 0.2)
+        q = None
+        if len(_wcs) == 1:
+            q = ("公告写工作地「%s」；问是不是就在这常驻、"
+                 "会不会外派或驻场？" % _wcs[0])
+        elif _wcs:
+            q = _pick(_name_key, [
+                "公告写工作地「%s」；问「%s」具体在哪个城市？"
+                % ("、".join(_wcs[:3]), _job or "这个岗"),
+                "公告列了 %d 个城市（%s）；问「%s」这岗定在哪个？"
+                % (len(_wcs), "、".join(_wcs[:3]), _job or "这个岗"),
+            ])
+        put("城市", "city 字段未采到", 0.2, q=q)
     elif not V2.normalize_city(c.get("city"))[0]:
-        put("城市", "city 抽取异常（%s）" % str(c.get("city"))[:18], 0.2)
+        q = None
+        if len(_wcs) == 1:
+            q = "公告写工作地「%s」；问是不是就在这常驻、会不会外派或驻场？" % _wcs[0]
+        elif _wcs:
+            q = _pick(_name_key, [
+                "公告列了「%s」几个工作地；问主要在哪、会被分到哪个？"
+                % "、".join(_wcs[:4]),
+                "公告的工作地是「%s」；问实际常驻哪个城市？" % "、".join(_wcs[:3]),
+            ])
+        put("城市", "city 抽取异常（%s）" % str(c.get("city"))[:18], 0.2, q=q)
     if c.get("industry") in ("未知", "", None):
         put("行业", "industry 字段未采到", 0.2)
     if jobs:
@@ -606,18 +782,198 @@ def dynamic_gaps(c, llm_row, booth):
         if ((salary_titles and not relevant_jobs) or
                 (relevant_jobs and any(not _has_salary(j) for j in relevant_jobs)) or
                 (not relevant_jobs and all(not _has_salary(j) for j in jobs))):
-            put("薪资", "关注岗位的招聘薪酬仍需核实", 0.2)
-        if all(str(j.get("headcount", "未知")) in ("未知", "", "None") for j in jobs):
-            put("人数", "岗位记录里招聘人数全为未知", 0.3)
-        if all("职责：未知" in str(j.get("requirements", "")) for j in jobs):
-            put("职责", "岗位描述缺职责原文", 0.4)
+            _paid = next((j for j in (relevant_jobs or jobs) if _has_salary(j)), None)
+            q = None
+            if _paid and _job:
+                _t, _s = _ok(_paid.get("title")), _sal_quote(_paid.get("salary"), profile.get("degree"))
+                q = _pick(_name_key, [
+                    "公告里「%s」写「%s」；问「%s」是不是同一档？" % (_t, _s, _job),
+                    "「%s」公告给到「%s」；问同批其他对口岗是不是也这个水平？"
+                    % (_t, _s),
+                ])
+            put("薪资", "关注岗位的招聘薪酬仍需核实", 0.2, q=q)
+        # 画像 × 公告：你把薪酬列为现场重点，公告也已经给出了数字 → 别再问
+        # 「多少」（公告已答），改问这个数的口径。原文自己写了「税前/到手/
+        # 含绩效」就不问了，免得问一句公告已写明的话（常识门，2026-12-12）。
+        if (llm_row.get("state") != "inferred"
+                and "salary" in (profile.get("field_priorities") or ())
+                and _titles and not any(x["kind"] == "薪资" for x in g)):
+            # 只引用「命中岗」自己的薪资；miss 企业拿来别的岗数字，学生去问
+            # 「这个数含不含绩效」是不成立的（常识门）。
+            _paid_js = [j for j in relevant_jobs if _has_salary(j)]
+            if _paid_js:
+                _t, _s = _ok(_paid_js[0].get("title")), _sal_quote(
+                    _paid_js[0].get("salary"), profile.get("degree"))
+                if _t and _s and not re.search(r"税前|税后|到手|含绩效|不含绩效", _s):
+                    q = _pick(_name_key, [
+                        "公告里「%s」写「%s」；问是税前还是到手、绩效/加班费怎么算？"
+                        % (_t, _s),
+                        "「%s」给到「%s」；问这个数含不含绩效、试用期打几折？"
+                        % (_t, _s),
+                    ])
+                    put("薪资", "公告已披露薪资，你在意的是口径", 0.15, q=q)
+                elif _t and not _s:
+                    q = ("公告按学历分档写了薪资；问%s学历按哪一档、范围怎么定？"
+                         % (str(profile.get("degree") or "").strip() or "你的"))
+                    put("薪资", "公告薪资按学历分档，你的学历未列明", 0.15, q=q)
+        if all(_hc_missing(j.get("headcount", "未知")) for j in jobs):
+            _hc = _ok((booth or {}).get("headcount"))
+            try:
+                # 「0 人」等于没写，别念给学生
+                if float(str(_hc).replace(",", "").rstrip("人")) <= 0:
+                    _hc = ""
+            except ValueError:
+                pass  # 非数字（如「若干」）按原文引用
+            _hc_show = re.sub(r"\s*人\s*$", "", str(_hc or "")).strip()
+            q = None
+            if _hc_show and _job:
+                q = _pick(_name_key, [
+                    "展位信息写招 %s 人；问「%s」这个岗分几个名额？" % (_hc_show, _job),
+                    "展位写总招 %s 人；问「%s」占其中几个？" % (_hc_show, _job),
+                ])
+            put("人数", "岗位记录里招聘人数全为未知", 0.3, q=q)
+        _duty_pool = _rel or jobs
+        if _duty_pool and all("职责：未知" in str(j.get("requirements", ""))
+                              for j in _duty_pool):
+            q = None
+            if len(_titles) >= 2:
+                q = ("公告只列了「%s」和「%s」两个岗名、没写职责；"
+                     "问这两个岗具体做什么、怎么分工？" % (_titles[0], _titles[1]))
+            put("职责", "岗位描述缺职责原文", 0.4, q=q)
         if all("招聘阶段：未知" in str(j.get("requirements", "")) for j in jobs):
             put("阶段", "未标注校招 / 社招", 0.4)
     # 作息：数本家岗位原文里「双休」的出现次数，别再写死 0/277（换名单后就不成立了）
-    _rest = sum(1 for j in jobs if "双休" in str(j.get("requirements", "")))
-    put("作息", "公开 JD 中「双休」出现 %d/%d" % (_rest, len(jobs)), 0.2)
-    if llm_row["state"] == "inferred":
-        put("岗位", "岗位为模型推断，需现场确认", 0.3)
+    _rest = sum(1 for j in jobs if _confirmed_shuangxiu(j.get("requirements")))
+    q = None
+    if jobs:
+        if not _rest:
+            q = _pick(_name_key, [
+                "公告里 %d 个岗都没写双休；问是不是全岗双休、周末要不要加班？"
+                % len(jobs),
+                "公告里 %d 个岗都没写双休；问是双休还是大小周、加班费怎么算？"
+                % len(jobs),
+            ])
+        elif _rest >= len(jobs):
+            q = _pick(_name_key, [
+                "公告里 %d 个岗都写了双休；问旺季周末要不要加班、加班费怎么算？"
+                % _rest,
+                "公告写双休；问转正后是否一直双休、周末加班多不多？",
+            ])
+        else:
+            q = _pick(_name_key, [
+                "公告里 %d/%d 个岗写了双休；问没写的岗是不是也双休？"
+                % (_rest, len(jobs)),
+                "公告里 %d/%d 个岗写了双休；问是不是全岗双休、周末要不要加班？"
+                % (_rest, len(jobs)),
+            ])
+    put("作息", "公开 JD 中「双休」出现 %d/%d" % (_rest, len(jobs)), 0.2, q=q)
+    if llm_row.get("state") == "inferred":
+        _ind = _ok(c.get("industry"))
+        q = None
+        if _ind:
+            q = _pick(_name_key, [
+                "网上没查到公告；按「%s」行业推断可能招「%s」，问今年实际招哪些岗、招几个？"
+                % (_ind, _job or "对口岗位"),
+                "公告只到行业层（%s），没看到具体岗位；问「%s」今年招不招、几个名额？"
+                % (_ind, _job or "对口岗位"),
+            ])
+        put("岗位", "岗位为模型推断，需现场确认", 0.3, q=q)
+    # —— JD 证据驱动的缺口：只在 hit 且素材齐全时出现 ——
+    if llm_row.get("state") == "hit" and _rel:
+        # 经验年限卡边由 advice_q 的 C2 负责（同一场景不留两套入口），这里不重复。
+        _edu = _deg_level(profile.get("degree") or profile.get("grade"))
+        if _edu:
+            for j in _rel:
+                _need = _jd_degree(j.get("requirements"))
+                if _need and _DEG.get(_need, 0) > _edu:
+                    _name = _ok(j.get("title")) or "这份公告"
+                    _me = _DEG_NAME.get(_edu, "")
+                    q = _pick(_name_key, [
+                        "公告里「%s」写「%s及以上」；你是%s，问这个岗是否接受%s、有没有%s岗？"
+                        % (_name, _need, _me, _me, _me),
+                        "「%s」公告要求「%s及以上」；问%s背景是否也考虑、能否放宽？"
+                        % (_name, _need, _me),
+                    ])
+                    put("学历", "公告学历门槛高于你的学历", 0.4, q=q)
+                    break
+        # 写了年限的社招由 advice_q 的 C2 问；这里只补「标了社招、没写年限」的缺口。
+        _social = [j for j in _rel
+                   if "招聘阶段：社招" in str(j.get("requirements") or "")
+                   and not advice_q.EXP_YEARS.search(str(j.get("requirements") or ""))]
+        _campus = [j for j in _rel
+                   if "招聘阶段：校招" in str(j.get("requirements") or "")]
+        if _social and not _campus:
+            _name = _ok(_social[0].get("title")) or "这份公告"
+            q = _pick(_name_key, [
+                "公告里「%s」标的是社招；问应届生是否也能投、有没有校招名额？" % _name,
+                "「%s」公告写社招；问应届能不能投、今年校招有没有同方向岗位？" % _name,
+            ])
+            put("阶段", "公告标注社招", 0.4, q=q)
+        for j in _rel:
+            _ms = _jd_majors(j.get("requirements"))
+            if not _ms or not _major:
+                continue
+            _name = _ok(j.get("title")) or "这份公告"
+            _shown = "、".join(_ms[:3])
+            if _major in "、".join(_ms):
+                # 专业栏只写了你这一类、且没别的专业：公告已经答了，不用再问。
+                # 列了多种专业才值得问「单列还是并到研发大类」（常识门）。
+                if len(_ms) < 2:
+                    continue
+                q = _pick(_name_key, [
+                    "公告里「%s」专业栏写「%s」；问这条线今年是否单列、招几个？"
+                    % (_name, _shown),
+                    "「%s」专业栏含你的方向（%s）；问是单列招聘还是并到研发大类？"
+                    % (_name, _shown),
+                ])
+                put("专业", "公告专业栏已含你的方向，确认招聘线颗粒", 0.25, q=q)
+            else:
+                if any(g in _major for g in advice_q.GENERIC_MAJORS):
+                    continue  # 万金油专业 × JD 专业由 advice_q 的 A2 负责
+                q = _pick(_name_key, [
+                    "公告里「%s」专业栏写「%s」，你是%s；问这个岗是否也收%s？"
+                    % (_name, _shown, _major, _major),
+                    "「%s」公告专业写「%s」；问%s方向是否也考虑、有无相近岗？"
+                    % (_name, _shown, _major),
+                ])
+                put("专业", "公告专业栏未含你的专业", 0.45, q=q)
+            break
+    # —— 画像 × 多城公告：学生有明确的家乡/意向城市时，问能不能定到那个城市 ——
+    # 打分时多城取最优，但学生去现场最怕「公告写了好几个城市、最后分到别处」。
+    # 只在画像真的表达了城市偏好时问；没填就不硬凑（2026-12-12 用户add）。
+    _vals = profile.get("values") if isinstance(profile.get("values"), dict) else {}
+    try:
+        _cw = float(_vals.get("city") or 0)
+    except (TypeError, ValueError):
+        _cw = 0.0
+    _home = _ok(profile.get("home_city"))
+    _region = _ok(profile.get("region")) if profile.get("region_explicit") else ""
+    _want = _home or (_region if _cw else "")
+    _tag = "离家近" if _home else "你的意向城市"
+    if _want and len(_wcs) >= 2:
+        _claim = any(_want.rstrip("市") == x.rstrip("市") for x in _wcs)
+        _shown = "、".join(_wcs[:4])
+        if _claim:
+            q = _pick(_name_key, [
+                "公告列了「%s」几个工作地；问能不能直接定到「%s」（%s）？"
+                % (_shown, _want, _tag),
+                "「%s」多地都在招；问「%s」这边的名额单列吗、能不能确定分到%s？"
+                % (_shown, _want, _want),
+            ])
+        else:
+            q = _pick(_name_key, [
+                "公告工作地是「%s」；问有没有「%s」的岗或调配机会？"
+                % (_shown, _want),
+                "公告写「%s」；问想去%s（%s）的话，有没有轮岗/外派安排？"
+                % (_shown, _want, _tag),
+            ])
+        _prev = next((x for x in g if x["kind"] == "城市"), None)
+        if _prev:
+            # 城市字段本身有缺口时，用这条更具体的问句替换兜底模板
+            _prev["question"] = q
+            _prev["why"] += "；公告有多个工作城市"
+        else:
+            put("城市", "工作地多城，画像有明确城市偏好", 0.35, q=q)
     # 去重（同 kind 保留置信度更低的，因为更该问）
     seen = {}
     for x in g:
@@ -1294,8 +1650,10 @@ def _inferred_text(state, fit, fit_info, basis, fj, evsuf, jobs, js, src_label,
             % (lead, basis or "主营与意向只是沾边", evsuf, fj))
 
 
-def _questions(gaps, W, state, fit, infer_text, ask_question):
-    """现场提问列表：权重 × (1 - 证据可信度)，推断岗位固定排第一。"""
+def _questions(gaps, W, state, fit, infer_text, ask_question, field_priorities=()):
+    """现场提问列表：权重 × (1 - 证据可信度)，推断岗位固定排第一。
+    field_priorities 是采集端问过的「现场想重点确认（薪酬/作息）」——学生点名
+    要问的两项直接抬到前排，否则权重为 0 的维度会让这两条沉底（2026-12-12）。"""
     qs = []
     if state == "inferred":
         # 判 no 时不能还跟一句「现场问是否招 X」——前面刚说「建议跳过」，
@@ -1304,11 +1662,17 @@ def _questions(gaps, W, state, fit, infer_text, ask_question):
                       if fit == "no" else ("（现场问一句：" + ask_question + "）"))
         qs.append({"q": infer_text + ask_suffix,
                    "priority": 999, "infer": True, "kind": ""})
+    _boost = {"薪资" if "salary" in field_priorities else "",
+              "作息" if "schedule" in field_priorities else ""}
     for g in gaps:
         wmap = {"岗位": W["industry"], "行业": W["industry"], "职责": W["scale"],
                 "阶段": W["scale"], "薪资": W["scale"], "人数": W["scale"],
-                "城市": W["city"], "性质": W["company_type"], "作息": W["city"], "证据": W["scale"]}
-        qs.append({"q": g["question"], "priority": round(wmap.get(g["kind"], 10) *
+                "城市": W["city"], "性质": W["company_type"], "作息": W["city"],
+                "证据": W["scale"], "学历": W["scale"], "专业": W["scale"]}
+        w = wmap.get(g["kind"], 10)
+        if g["kind"] in _boost:
+            w = max(w, 30)
+        qs.append({"q": g["question"], "priority": round(w *
                    (1 - g["confidence"]), 1), "infer": False,
                    "kind": g["kind"], "why": g["why"]})
     qs.sort(key=lambda x: -x["priority"])
@@ -1770,7 +2134,7 @@ def _evidence(name, c, m, intent_sem, hit_verdicts, by_title, dir_book, intended
         "exp_kept": [t for t, _it in _exp_r["kept"]],
         "guard": guard, "m_eff": m_eff, "trust": trust, "check_notes": check_notes,
         "hv_denied": hv_denied,
-        "gaps": dynamic_gaps(c, m_gap, bm.get(name)), "sc": score_parts(c, W, profile),
+        "gaps": dynamic_gaps(c, m_gap, bm.get(name), profile), "sc": score_parts(c, W, profile),
     }
 
 
@@ -1953,7 +2317,9 @@ def load_inputs(profile_override=None):
     # 结果按 (意向岗位 + 企业清单指纹) 缓存，模型不可用时退回中性话术。
     unknown_map = unknown_infer.build_map(list(companies.values()), _intended)
     W = weights_from(raw_profile)
-    bm = booths()
+    # 本场口径必须在生成问句之前覆盖：booth / headcount / application 只认
+    # 名单自带的这一场，名单里没写就留空，不从全局 booths.json 或上一场继承。
+    bm = roster_booths(booths(), (profile or {}).get("fair_id"))
     fb = read_feedback()
 
     c_list = list(companies.values())
@@ -2250,7 +2616,8 @@ def _infer_pack(ctx, name, c, ev, prep):
     infer_text = re.sub(r"建议现场确认是否招[^。]+。$", "", infer_text)
     infer_text = re.sub(r"建议现场问一句是否招[^。]+。$", "", infer_text)
     # 现场提问：权重 × (1 - 证据可信度)，取前 2；推断岗位固定排第一
-    qs = _questions(ev["gaps"], ctx.W, m_eff["state"], prep.fit, infer_text, ask_question)
+    qs = _questions(ev["gaps"], ctx.W, m_eff["state"], prep.fit, infer_text,
+                    ask_question, (ctx.profile or {}).get("field_priorities") or ())
     # 有限对口的推断对：每轮循环都会重新过滤一遍 infer_pairs，soft 也跟着
     # 重复收，这里去重并按「已算正式推断对」剔除，免得同一对出现两次。
     soft_pairs = [p for p in dict.fromkeys(soft_pairs) if p not in set(infer_pairs)]
@@ -3013,6 +3380,11 @@ def apply_roster(fair_id, rows, dropped, bizfit_nofit, campus_nofit,
     names = roster_store.get_names(fair_id)
     block = {"count": 0, "in_rank": 0, "missing": []}
     if not names:
+        # 正式场次但名单还没发布：不能回退到全库，否则学生会以为这场的
+        # 参会企业就是整库。未登记 fair_id（冷克隆 / 旧画像）仍按旧口径。
+        if roster_store.has_event(fair_id):
+            block["pending"] = True
+            return [], [], [], [], [], block
         return rows, bizfit_nofit, campus_nofit, campus_names, miss_names, block
     keep = set(names)
     notes = roster_store.get_notes(fair_id)
@@ -3139,6 +3511,16 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
         p = booth_pos.get(r["name"])
         r["nearby"] = ([by_booth[p - 1]["name"]] if p and p > 0 else []) + \
                       ([by_booth[p + 1]["name"]] if p is not None and p + 1 < len(by_booth) else [])
+
+    # 跨场历史证据：排序、名次、state 全部定稿之后才挂。只加 history 键，
+    # 不碰 score/rank/decision；下一场复用上一场赛后审核过的字段原文。
+    try:
+        import site_records
+        _hn = site_records.attach_history(rows, profile.get("fair_id"))
+        if _hn:
+            print("[现场历史] %d 家挂上上一场已审核记录（不计分）" % _hn)
+    except Exception as exc:
+        print("[现场历史] 跳过：%s" % exc)
 
     # 复检诊断落盘 + 打一行汇总：哪几类「没有方向词」，各多少对。
     # 这是开发期的核心指标 —— 主营缺失/词表未覆盖多，就该补采集/补词表，
@@ -3282,6 +3664,9 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
         # 生成这份 payload 的代码指纹。服务端拿它和当前代码比对，代码变了就重建，
         # 不再只靠 active_fair_id ——「同 ID 改内容 / 改了推荐或复检代码」都会漏判。
         "code_fp": cache_guard.build_fp(),
+        # 展示版本：审核/目录变化时只重挂 history，不重跑匹配。
+        "display_fp": display_version.for_event(
+            str((st.get("profile") or {}).get("fair_id") or "")),
     }
     # 契约校验（评审 2026-11-18 Step 1）：违约即炸，不让坏 payload 出门。
     # 预览链路同样过校验——前后端读的是同一份接口承诺。

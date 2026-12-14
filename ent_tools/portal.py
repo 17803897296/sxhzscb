@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cdp                       # 常驻浏览器 + 多标签页渲染（失败自动退回一次性 --dump-dom）
 import enrich_by_llm as enrich   # 复用模型调用与模板拼装
 import job_store
+import repository
 from webtext import UA           # noqa: F401  UA 保留在本模块命名空间
 from webtext import fetch as _fetch
 from webtext import strip_html   # noqa: F401  对外仍叫 portal.strip_html（_js_ab.py 在用）
@@ -58,7 +59,11 @@ JOB_ACCEPT = ("职责", "岗位名称", "专业", "学历", "招聘人数", "工
               "任职要求", "岗位要求", "岗位描述", "招聘岗位")
 
 CACHE = {}   # 名称 -> 结果，同一进程内不重复抓
-CACHE_FILE = ROOT / "ent_tools" / "data" / "lookup_cache.json"
+# 演示隔离：缓存与页面快照跟随 repository.DATA，不写死到仓库里的 data/。
+CACHE_FILE = Path(repository.DATA) / "lookup_cache.json"
+# 主营查询缓存：同一查询串在进程内只发一次，避免名单里重名/简称撞车时反复打 Bing。
+_SCOPE_HITS = {}
+_SCOPE_LOCK = threading.Lock()
 
 
 def load_cache():
@@ -593,7 +598,7 @@ JOB_HINT = ("招聘", "校招", "校园招聘", "岗位", "职位", "人才", "�
             "recruit", "zhaopin", "campus", "job", "career", "hr")
 
 
-PAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "_pages")
+PAGE_DIR = os.path.join(repository.DATA, "_pages")
 
 
 def _page_cache_path(name):
@@ -994,12 +999,22 @@ def scope_from_about(name):
     """
     variants = brand_names(name)
     strong = [re.sub(r"\s+", "", v) for v in (name, short_name(name)) if len(v) >= 4]
-    cands, seen = [], set()
+    cands, seen, asked = [], set(), set()
     for qn in [short_name(name)] + variants[:2]:
         qn = (qn or "").strip()
-        if not qn:
+        if not qn or qn in asked:
             continue
-        for r in enrich.bing('"%s"' % qn, 6):
+        asked.add(qn)
+        q = '"%s"' % qn
+        with _SCOPE_LOCK:
+            hits = _SCOPE_HITS.get(q)
+        if hits is None:
+            # 走本模块的 bing：串行 + 最小间隔，和岗位检索共用同一个限速器。
+            # enrich.bing 不走限速，6 个采集线程各发 3 条会把 Bing 打成降级页。
+            hits = bing(q, 6)
+            with _SCOPE_LOCK:
+                _SCOPE_HITS[q] = hits
+        for r in hits:
             url = r.get("url") or ""
             if not url or url in seen or any(k in url for k in SKIP):
                 continue

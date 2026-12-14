@@ -154,11 +154,13 @@ def build(profile, company, hit_titles):
     # —— C2 经验年限卡边：校招岗写了社招年限 ——
     m = EXP_YEARS.search(blob)
     if m:
-        need = ("%s–%s 年" % (m.group(1), m.group(2))) if m.group(1) else ("%s 年以上" % m.group(3))
-        add("JD 写了 %s经验，我是应届。这个岗走校招通道吗？" % need,
-            "advice", 24,
-            "JD 原文写了经验年限，应届能不能投、走哪条通道，必须问清。",
-            "经验卡边")
+        _lo = int(m.group(1) or m.group(3))
+        if _lo > 0:
+            need = ("%s–%s 年" % (m.group(1), m.group(2))) if m.group(1) else ("%s 年以上" % m.group(3))
+            add("JD 写了 %s经验，我是应届。这个岗走校招通道吗？" % need,
+                "advice", 24,
+                "JD 原文写了经验年限，应届能不能投、走哪条通道，必须问清。",
+                "经验卡边")
 
     # —— C3 岗位名泛化：只到方向级 ——
     if first_title and any(g in first_title for g in ("工程师", "技术员", "专员")) \

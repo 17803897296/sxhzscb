@@ -25,10 +25,13 @@ import sqlite3
 from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "data")
+# 2026-12-14：演示隔离。FAIR_DATA_DIR 换数据根，FAIR_DB 换库文件；所有模块
+# 都从这里取库路径，禁止再各自拼 careersafari.db。默认值与历史完全一致。
+DATA = os.path.abspath(os.environ.get("FAIR_DATA_DIR") or os.path.join(HERE, "data"))
 
 # ── 库路径：只有这几个库，别再在每个脚本里拼 ──────────────────────────
-LIVE_DB = os.path.join(DATA, "careersafari.db")          # 活库（岗位、画像、命中）
+LIVE_DB = os.path.abspath(os.environ.get("FAIR_DB")
+                          or os.path.join(DATA, "careersafari.db"))  # 活库（岗位、画像、命中）
 ENRICH_DB = os.path.join(DATA, "fair2026_enrich.db")     # 145 家增补档案（含行业码）
 V42_DB = os.path.join(DATA, "fair2026_v42.db")           # v4.2 档案
 CODEBOOK_DB = os.path.join(DATA, "codebook.db")          # 岗位层级/职能码表

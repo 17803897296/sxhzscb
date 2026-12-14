@@ -33,9 +33,11 @@ import sqlite3
 import time
 import uuid
 
+import repository
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "data")
-DB = os.environ.get("FAIR_DB") or os.path.join(DATA, "careersafari.db")
+DATA = repository.DATA
+DB = repository.LIVE_DB
 
 PBKDF2_ITERS = 120_000
 TOKEN_TTL = 30 * 24 * 3600
@@ -178,6 +180,34 @@ def _row_user(r):
             "major": r["major"], "role": r["role"]}
 
 
+REVIEWER_ROLES = ("reviewer", "maintainer", "admin")
+MAINTAINER_ROLES = ("maintainer", "admin")
+ROLES = ("student",) + REVIEWER_ROLES
+
+
+def is_reviewer(user):
+    return bool(user) and user.get("role") in REVIEWER_ROLES
+
+
+def is_maintainer(user):
+    return bool(user) and user.get("role") in MAINTAINER_ROLES
+
+
+def set_role(account, role, db=None):
+    """设置账号角色（student / reviewer / maintainer / admin）；返回改动行数。"""
+    acc = norm_account(account)
+    if not acc or role not in ROLES:
+        return 0
+    con = connect(db)
+    try:
+        n = con.execute("UPDATE users SET role=?, updated_at=? WHERE account=?",
+                        (role, _now(), acc)).rowcount
+        con.commit()
+        return n or 0
+    finally:
+        con.close()
+
+
 def user_by_id(uid, con=None):
     own = con is None
     con = con or connect()
@@ -315,6 +345,45 @@ def list_profiles(user_id, db=None):
         con.close()
 
 
+def list_users(db=None):
+    """维护者用户数据库视图：账号、角色、场次画像与会话概况（不含口令/令牌）。"""
+    con = connect(db)
+    try:
+        events = {r["event_id"]: dict(r) for r in con.execute(
+            "SELECT event_id,name,school,held_on FROM events")}
+        sess = {r["user_id"]: {"active_sessions": r["n"], "last_login": r["last"]}
+                for r in con.execute(
+                    "SELECT user_id, COUNT(*) n, MAX(created_at) last"
+                    " FROM auth_sessions WHERE expires_at>? GROUP BY user_id",
+                    (_now(),))}
+        profiles = {}
+        for r in con.execute(
+                "SELECT user_id,event_id,persona,completeness,updated_at"
+                " FROM user_profiles ORDER BY updated_at DESC"):
+            ev = events.get(r["event_id"]) or {}
+            profiles.setdefault(r["user_id"], []).append({
+                "event_id": r["event_id"],
+                "event_name": ev.get("name", ""),
+                "school": ev.get("school", ""),
+                "held_on": ev.get("held_on", ""),
+                "persona": r["persona"],
+                "completeness": r["completeness"],
+                "updated_at": r["updated_at"],
+            })
+        out = []
+        for r in con.execute(
+                "SELECT user_id,account,nickname,school,major,role,"
+                "created_at,updated_at FROM users ORDER BY created_at DESC"):
+            item = dict(r)
+            item["profiles"] = profiles.get(r["user_id"], [])
+            item.update(sess.get(r["user_id"], {
+                "active_sessions": 0, "last_login": ""}))
+            out.append(item)
+        return out
+    finally:
+        con.close()
+
+
 # ---------------------------------------------------------------- events
 def default_event_id(db=None):
     con = connect(db)
@@ -336,6 +405,19 @@ def list_events(db=None):
         return [dict(r) for r in con.execute(
             "SELECT event_id,name,school,held_on,status FROM events"
             " ORDER BY created_at DESC")]
+    finally:
+        con.close()
+
+
+def event_exists(event_id, db=None):
+    event_id = str(event_id or "").strip()
+    if not event_id:
+        return False
+    con = connect(db)
+    try:
+        return con.execute(
+            "SELECT 1 FROM events WHERE event_id=? LIMIT 1",
+            (event_id,)).fetchone() is not None
     finally:
         con.close()
 

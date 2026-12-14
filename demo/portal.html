@@ -1,569 +1,3058 @@
+
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>双选会助手 · 四端工作台</title>
+<title>双选会助手 · 求职工作台</title>
+
 <style>
 :root{
-  --ink:#16181d; --ink2:#3f4653; --muted:#727a89; --faint:#9aa1ad;
-  --line:#e6e8ec; --line2:#eef0f4; --bg:#f4f5f7; --card:#fff;
-  --blue:#2f5bd3; --blue-d:#284fbe; --blue-soft:#eef2fd; --blue-line:#c9d6f8;
-  --green:#0f7b57; --green-soft:#eaf7f1;
-  --amber:#9a6212; --amber-soft:#fff8ec;
-  --r:14px;
-  --hd:62px;
+  --ink:#17233b;
+  --ink2:#3b4b65;
+  --muted:#64748b;
+  --faint:#64748b;
+  --line:rgba(53,64,111,.12);
+  --line2:rgba(0,0,0,.05);
+  --bg:#f6f7fc;
+  --card:#fff;
+  --blue:#4966d8;
+  --blue-d:#3854bf;
+  --blue-soft:#edf0ff;
+  --blue-line:rgba(73,102,216,.22);
+  --amber:#795a2d;
+  --amber-soft:#faf5ec;
+  --glass:rgba(255,255,255,.92);
+  --shadow:0 4px 24px rgba(0,0,0,.04);
+  --ease:.25s cubic-bezier(.25,.1,.25,1);
 }
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;margin:0}
+
+*{
+  box-sizing:border-box;
+  -webkit-tap-highlight-color:transparent;
+}
+
+html,body{
+  height:100%;
+  margin:0;
+}
+
 body{
-  background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;
-  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  background:var(--bg);
+  color:var(--ink);
+  font-size:14px;
+  line-height:1.6;
+  font-family:-apple-system,BlinkMacSystemFont,
+    "SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
   -webkit-font-smoothing:antialiased;
-  display:flex;flex-direction:column;
+  overflow:hidden;
 }
 
-/* ══════════════ 顶栏 ══════════════ */
-header{
-  flex:none;height:var(--hd);display:flex;align-items:center;gap:14px;
-  padding:0 20px;background:rgba(255,255,255,.86);backdrop-filter:saturate(180%) blur(12px);
-  border-bottom:1px solid var(--line);position:relative;z-index:30;
+button,a{
+  transition:all var(--ease);
 }
-.brand{display:flex;align-items:center;gap:10px;flex:none}
-.logo{
-  width:30px;height:30px;border-radius:9px;flex:none;
-  background:linear-gradient(135deg,#3f6fe0,#2f5bd3 60%,#2446a8);
-  box-shadow:0 2px 8px rgba(47,91,211,.32);position:relative;overflow:hidden;
-}
-.logo::after{
-  content:"";position:absolute;inset:0;
-  background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.55),transparent 55%);
-}
-.brand h1{font-size:15px;margin:0;letter-spacing:.2px;font-weight:700;white-space:nowrap}
-.brand .sub{font-size:11px;color:var(--faint);margin:0;white-space:nowrap}
 
-.sig{
-  display:flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;
-  background:#f1f3f6;border:1px solid var(--line);font-size:11.5px;color:var(--muted);
-  max-width:360px;overflow:hidden;white-space:nowrap;min-width:0;flex:0 1 auto;
-  transition:.2s;
+button:focus-visible,
+a:focus-visible{
+  outline:2px solid var(--blue);
+  outline-offset:2px;
 }
-.sig b{color:var(--ink2);font-weight:600}
-.sig #sig-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sig.empty{background:var(--amber-soft);border-color:#f3e2b8;color:var(--amber)}
-.sig .dot{width:6px;height:6px;border-radius:50%;background:var(--green);flex:none}
-.sig.empty .dot{background:#d99a2b}
-.sig.stale{background:#fff4e5;border-color:#f0d9a8;color:#8a6d1f}
-.sig.stale .dot{background:#d97706;animation:pulse 1.6s infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 
-.hsp{flex:1}
-
-.tool{
-  display:inline-flex;align-items:center;gap:7px;border:1px dashed #d6dbe4;
-  background:#fbfcfd;color:var(--muted);border-radius:9px;padding:6px 12px;
-  font:inherit;font-size:12.5px;cursor:pointer;transition:.15s;white-space:nowrap;
+[hidden]{
+  display:none !important;
 }
-.tool:hover{border-color:var(--blue-line);color:var(--blue);background:#fff}
-.tool.on{border-style:solid;border-color:var(--blue);background:var(--blue-soft);color:var(--blue);font-weight:600}
-.tool i{font-style:normal;font-size:13px}
-/* 工程自用入口弱化：评委仍能看到，学生第一眼不会误以为是给自己用的功能 */
-.tool-muted{opacity:.45}
-.tool-muted:hover{opacity:1}
 
-/* ══════════════ 步骤条 ══════════════ */
+/* ======================================
+   整体工作台
+   不再设置顶部导航栏
+   ====================================== */
+
+.workspace{
+  width:100%;
+  height:100vh;
+  height:100dvh;
+  display:grid;
+  grid-template-columns:264px minmax(0,1fr);
+  min-width:0;
+  min-height:0;
+  transition:grid-template-columns .25s ease;
+}
+
+/* ======================================
+   左侧导航栏
+   ====================================== */
+
 .steps{
-  flex:none;display:flex;align-items:stretch;
-  padding:14px 20px 12px;background:var(--bg);
-  border-bottom:1px solid var(--line);position:relative;z-index:20;
+  --ticket-rail:#fff;
+
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  min-height:0;
+  padding:0;
+  background:#fff;
+  border-right:1px solid var(--line);
+  overflow:hidden;
 }
+
+/* 左侧顶部区域 */
+
+.sidebar-top{
+  flex:none;
+  padding:20px 14px 12px;
+}
+
+/* 场次选择 */
+
+.event-pick{
+  flex:none;
+  margin:0 14px 2px;
+  padding:10px 12px;
+  border:1px solid #e4e8f2;
+  border-radius:14px;
+  background:rgba(255,255,255,.72);
+}
+
+.event-pick label{
+  display:block;
+  margin-bottom:6px;
+  font-size:11px;
+  font-weight:600;
+  color:#7a869e;
+  letter-spacing:.04em;
+}
+
+.event-pick select{
+  width:100%;
+  min-width:0;
+  height:34px;
+  padding:0 8px;
+  border:1px solid #dfe4ef;
+  border-radius:9px;
+  background:#fff;
+  color:#17233b;
+  font:600 13px/1.2 inherit;
+  cursor:pointer;
+}
+
+.sidebar-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  min-height:40px;
+}
+
+/* Logo及名称 */
+
+.brand{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+}
+
+.logo{
+  width:36px;
+  height:36px;
+  border-radius:11px;
+  flex:none;
+  background:linear-gradient(145deg,#7e9aff,#4260d5);
+  display:grid;
+  place-items:center;
+  box-shadow:0 4px 12px rgba(80,112,221,.18);
+}
+
+.logo::after{
+  content:"";
+  width:18px;
+  height:18px;
+  background:#fff;
+  clip-path:polygon(
+    50% 0,
+    64% 34%,
+    100% 50%,
+    64% 65%,
+    50% 100%,
+    35% 65%,
+    0 50%,
+    35% 34%
+  );
+}
+
+.brand-copy{
+  min-width:0;
+}
+
+.brand h1{
+  font-size:17px;
+  margin:0;
+  letter-spacing:-.03em;
+  font-weight:700;
+  color:#17233b;
+  line-height:1.3;
+  white-space:nowrap;
+}
+
+.brand .sub{
+  font-size:11px;
+  color:#8190a4;
+  margin:3px 0 0;
+  white-space:nowrap;
+}
+
+/* 收起展开按钮 */
+
+.sidebar-toggle{
+  width:32px;
+  height:32px;
+  flex:none;
+  display:grid;
+  place-items:center;
+  border:0;
+  border-radius:8px;
+  padding:0;
+  background:transparent;
+  color:#64748b;
+  cursor:pointer;
+}
+
+.sidebar-toggle svg{
+  width:21px;
+  height:21px;
+}
+
+.sidebar-toggle:hover{
+  background:#edf0f7;
+  color:var(--blue);
+}
+
+/* ======================================
+   中间功能导航区
+   ====================================== */
+
+.steps-list{
+  flex:1;
+  min-height:0;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  padding:14px 14px 24px;
+  overflow:auto;
+}
+
 .step{
-  flex:1;min-width:0;display:flex;align-items:center;gap:11px;
-  padding:10px 14px;border-radius:12px;background:var(--card);
-  border:1px solid var(--line);cursor:pointer;transition:.18s;
-  position:relative;text-align:left;font:inherit;color:inherit;
-  box-shadow:0 1px 2px rgba(16,24,40,.03);
-}
-.step:hover{border-color:#d6dbe4;transform:translateY(-1px);box-shadow:0 3px 12px rgba(16,24,40,.07)}
-.step + .step{margin-left:28px}
-.step + .step::before{
-  content:"";position:absolute;left:-23px;top:50%;width:18px;height:1.5px;
-  background:var(--line);transition:.2s;
-}
-.step + .step::after{
-  content:"";position:absolute;left:-7px;top:50%;margin-top:-4px;
-  border-left:6px solid var(--line);border-top:4px solid transparent;border-bottom:4px solid transparent;
-  transition:.2s;
-}
-.step.done + .step::before{background:var(--green)}
-.step.done + .step::after{border-left-color:var(--green)}
+  --step-from:#fbf2ff;
+  --step-to:#ebe2ff;
+  --step-secondary:#664b82;
 
-.sn{
-  flex:none;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;
-  background:#f1f3f6;color:var(--faint);font-size:13px;font-weight:700;
-  font-variant-numeric:tabular-nums;transition:.2s;
-}
-.step.done .sn{background:var(--green-soft);color:var(--green)}
-.step.cur .sn{background:var(--blue);color:#fff;box-shadow:0 2px 8px rgba(47,91,211,.3)}
-.step.locked .sn{background:#f4f5f7;color:#c2c8d2}
+  flex:none;
+  width:100%;
+  min-width:0;
+  min-height:116px;
+  position:relative;
+  display:grid;
 
-.stxt{min-width:0;flex:1;display:flex;flex-direction:column}
-.sname{font-size:13.5px;font-weight:600;letter-spacing:.1px;display:flex;align-items:center;gap:7px;white-space:nowrap}
-.sdesc{font-size:11.5px;color:var(--faint);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.step.locked .sname{color:#a0a7b3}
-.step.locked .sdesc{color:#c2c8d2}
+  grid-template-columns:minmax(0,1fr) 26px;
+
+  grid-template-areas:
+    "heading motif"
+    "description description";
+
+  align-items:center;
+  align-content:start;
+  gap:9px 7px;
+  padding:20px 16px 26px;
+
+  border-radius:18px;
+  background:linear-gradient(
+    130deg,
+    var(--step-from),
+    var(--step-to)
+  );
+
+  border:1px solid var(--step-to);
+  cursor:pointer;
+  text-align:left;
+  font:inherit;
+  color:#17233b;
+}
+
+.step[data-tab="enterprises"]{
+  --step-from:#f1f6ff;
+  --step-to:#deebff;
+  --step-secondary:#405979;
+}
+
+.step::before,
+.step::after{
+  content:"";
+  position:absolute;
+  top:50%;
+  transform:translateY(-50%);
+  width:12px;
+  height:12px;
+  border-radius:50%;
+  background:var(--ticket-rail);
+  pointer-events:none;
+}
+
+.step::before{
+  left:-7px;
+}
+
+.step::after{
+  right:-7px;
+}
+
+.step:hover{
+  box-shadow:var(--shadow);
+  transform:translateY(-2px);
+}
+
+.step:active{
+  transform:translateY(0);
+}
+
+.step-motif{
+  grid-area:motif;
+  justify-self:end;
+  width:26px;
+  height:26px;
+  overflow:visible;
+}
+
+.step-chevron{
+  position:absolute;
+  right:17px;
+  bottom:14px;
+  width:7px;
+  height:7px;
+  border:solid var(--step-secondary);
+  border-width:0 1.5px 1.5px 0;
+  transform:rotate(-45deg);
+}
+
+.step-heading{
+  grid-area:heading;
+  min-width:0;
+  display:flex;
+  align-items:center;
+  gap:5px;
+}
+
+.sname{
+  font-size:17px;
+  font-weight:700;
+  line-height:1.25;
+  letter-spacing:-.02em;
+  white-space:nowrap;
+}
+
+.sdesc{
+  grid-area:description;
+  font-size:12px;
+  line-height:1.65;
+  color:var(--step-secondary);
+}
 
 .badge{
-  flex:none;font-size:10.5px;padding:2px 7px;border-radius:5px;font-weight:600;
-  background:#f1f3f6;color:var(--faint);white-space:nowrap;
+  flex:none;
+  font-size:10px;
+  padding:1px 5px;
+  border-radius:9999px;
+  font-weight:600;
+  background:rgba(255,255,255,.58);
+  color:var(--step-secondary);
+  white-space:nowrap;
 }
-.step.done .badge{background:var(--green-soft);color:var(--green)}
-.step.cur .badge{background:var(--blue-soft);color:var(--blue)}
-.step.locked .badge{background:#f6f7f9;color:#c2c8d2}
 
-.step.cur{border-color:var(--blue);box-shadow:0 4px 16px rgba(47,91,211,.14);background:#fff}
-.step.shake{animation:shake .34s}
+.step.cur .sname,
+.step.cur .badge{
+  color:#1e40af;
+}
+
+.step.cur{
+  border-color:#6c8ee8;
+  box-shadow:
+    inset 0 0 0 1px #6c8ee8,
+    var(--shadow);
+}
+
+.step.shake{
+  animation:shake .34s;
+}
+
 @keyframes shake{
   0%,100%{transform:translateX(0)}
-  20%{transform:translateX(-5px)}40%{transform:translateX(5px)}
-  60%{transform:translateX(-3px)}80%{transform:translateX(3px)}
+  20%{transform:translateX(-5px)}
+  40%{transform:translateX(5px)}
+  60%{transform:translateX(-3px)}
+  80%{transform:translateX(3px)}
 }
 
-/* ══════════════ 提示条 ══════════════ */
+/* ======================================
+   左下角账户及管理工具
+   ====================================== */
+
+.sidebar-footer{
+  flex:none;
+  margin-top:auto;
+  padding:12px;
+  border-top:1px solid var(--line);
+  background:#fff;
+}
+
+.sidebar-actions{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  margin-bottom:6px;
+}
+
+.tool{
+  display:inline-flex;
+  align-items:center;
+  gap:9px;
+  border:0;
+  background:transparent;
+  color:var(--ink2);
+  border-radius:9px;
+  padding:9px 10px;
+  font:inherit;
+  font-size:12.5px;
+  cursor:pointer;
+  white-space:nowrap;
+  text-align:left;
+}
+
+.tool:hover{
+  background:var(--blue-soft);
+  color:var(--blue);
+}
+
+.tool.on{
+  background:var(--blue-soft);
+  color:var(--blue);
+  font-weight:600;
+}
+
+.tool i{
+  font-style:normal;
+  font-size:15px;
+}
+
+.tool-muted{
+  color:var(--muted);
+}
+
+/* 提醒消息 */
+
+.msg-control{
+  position:relative;
+}
+
+.msg-count{
+  margin-left:auto;
+  min-width:18px;
+  height:18px;
+  padding:0 5px;
+  border-radius:999px;
+  background:#e34b5f;
+  color:#fff;
+  font-size:10.5px;
+  font-weight:700;
+  line-height:18px;
+  text-align:center;
+}
+
+.msg-panel{
+  position:absolute;
+  left:0;
+  bottom:calc(100% + 8px);
+  z-index:40;
+  width:260px;
+  max-height:360px;
+  overflow:auto;
+  padding:8px;
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:14px;
+  box-shadow:0 8px 30px rgba(30,40,80,.12);
+}
+
+.msg-panel-head{
+  padding:8px 6px;
+  border-bottom:1px solid var(--line);
+  color:var(--ink);
+  font-size:13px;
+  font-weight:650;
+}
+
+.msg-list{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding:8px 2px 2px;
+}
+
+.msg-item{
+  padding:10px;
+  border:1px solid #e8ecf5;
+  border-radius:11px;
+  background:#f9faff;
+}
+
+.msg-title{
+  color:var(--ink);
+  font-size:12.5px;
+  font-weight:650;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+
+.msg-body{
+  margin-top:4px;
+  color:var(--ink2);
+  font-size:12px;
+  line-height:1.6;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+
+.msg-time{
+  margin-top:6px;
+  color:var(--muted);
+  font-size:10.5px;
+}
+
+.msg-empty{
+  padding:14px 6px;
+  color:var(--muted);
+  font-size:12px;
+  text-align:center;
+}
+
+/* 用户按钮 */
+
+.account-control{
+  position:relative;
+  flex:none;
+}
+
+#btn-account{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  width:100%;
+  min-height:52px;
+  padding:8px;
+  border:0;
+  border-radius:12px;
+  background:transparent;
+  color:var(--ink);
+  text-align:left;
+  cursor:pointer;
+}
+
+#btn-account:hover,
+#btn-account[aria-expanded="true"]{
+  background:#f0f2f8;
+}
+
+.account-icon{
+  width:36px;
+  height:36px;
+  flex:none;
+  display:grid;
+  place-items:center;
+  border-radius:50%;
+  background:#e9edfc;
+  color:#4966d8;
+}
+
+.account-icon svg{
+  width:19px;
+  height:19px;
+}
+
+.account-avatar{
+  display:none;
+  font-size:12px;
+  font-weight:700;
+  line-height:1;
+}
+
+#btn-account.on .account-icon svg{
+  display:none;
+}
+
+#btn-account.on .account-avatar{
+  display:block;
+}
+
+.account-copy{
+  flex:1;
+  min-width:0;
+}
+
+#btn-account-t{
+  display:block;
+  font-size:13px;
+  font-weight:650;
+  color:var(--ink);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+.account-sub{
+  display:block;
+  margin-top:2px;
+  font-size:11px;
+  color:var(--muted);
+}
+
+.account-more{
+  flex:none;
+  font-size:18px;
+  color:#8791a3;
+}
+
+/* 账号菜单向上弹出 */
+
+.account-panel{
+  position:absolute;
+  bottom:calc(100% + 10px);
+  left:0;
+  right:0;
+  z-index:40;
+  min-width:200px;
+
+  padding:8px;
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:14px;
+  box-shadow:0 8px 30px rgba(30,40,80,.12);
+}
+
+.account-username{
+  margin:0 4px 5px;
+  padding:9px 6px;
+  border-bottom:1px solid var(--line);
+  color:var(--ink);
+  font-size:13px;
+  font-weight:650;
+  overflow-wrap:anywhere;
+}
+
+.account-action{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  width:100%;
+  min-height:38px;
+  padding:8px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--ink2);
+  font:inherit;
+  text-align:left;
+  cursor:pointer;
+}
+
+.account-action svg{
+  width:17px;
+  height:17px;
+  flex:none;
+}
+
+.account-action:hover,
+.account-action:focus-visible{
+  background:var(--blue-soft);
+}
+
+.account-action:disabled{
+  opacity:.6;
+  cursor:default;
+}
+
+.account-status{
+  margin:6px 4px 0;
+  font-size:12px;
+  color:#b42318;
+}
+
+.account-status:empty{
+  display:none;
+}
+
+/* ======================================
+   右侧内容
+   ====================================== */
+
+.workspace-content{
+  min-width:0;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  position:relative;
+}
+
+main{
+  flex:1;
+  min-width:0;
+  min-height:0;
+  position:relative;
+  display:flex;
+  background:var(--bg);
+}
+
+iframe{
+  flex:1;
+  width:100%;
+  height:100%;
+  border:0;
+  background:var(--bg);
+  display:block;
+  min-width:0;
+}
+
+/* ======================================
+   提示条
+   ====================================== */
+
 .notice{
-  flex:none;display:none;align-items:flex-start;gap:10px;padding:9px 20px;
-  font-size:12.5px;border-bottom:1px solid var(--line);line-height:1.6;
+  flex:none;
+  display:none;
+  align-items:flex-start;
+  gap:10px;
+  padding:9px 20px;
+  font-size:12.5px;
+  border-bottom:1px solid var(--line);
+  line-height:1.6;
 }
-.notice.on{display:flex}
-.notice #notice-t{flex:1;min-width:0}
-.notice.warn{background:var(--amber-soft);color:var(--amber);border-color:#f3e2b8}
-.notice.info{background:var(--blue-soft);color:#26418f;border-color:var(--blue-line)}
-.notice b{font-weight:600}
-.notice .x{margin-left:0;border:0;background:none;color:inherit;opacity:.5;
-  cursor:pointer;font-size:16px;padding:0 4px;line-height:1.4;flex:none}
-.notice .x:hover{opacity:1}
 
-/* ══════════════ 内容 ══════════════ */
-main{flex:1;min-height:0;position:relative;display:flex;background:var(--bg);min-width:0}
-iframe{flex:1;width:100%;border:0;background:#fff;display:block;min-width:0}
+.notice.on{
+  display:flex;
+}
+
+.notice #notice-t{
+  flex:1;
+  min-width:0;
+}
+
+.notice.warn{
+  background:var(--amber-soft);
+  color:var(--amber);
+}
+
+.notice.info{
+  background:#faf8ff;
+  color:var(--ink2);
+}
+
+.notice b{
+  font-weight:600;
+}
+
+.notice .x{
+  border:0;
+  background:none;
+  color:inherit;
+  opacity:.5;
+  cursor:pointer;
+  font-size:16px;
+  padding:0 4px;
+  line-height:1.4;
+  flex:none;
+}
+
+.notice .x:hover{
+  opacity:1;
+}
+
+/* ======================================
+   加载动画
+   ====================================== */
+
 .loading{
-  position:absolute;inset:0;display:grid;place-items:center;background:var(--bg);
-  color:var(--faint);font-size:13px;z-index:5;transition:opacity .3s;
+  position:absolute;
+  inset:0;
+  display:grid;
+  place-items:center;
+  background:var(--bg);
+  color:var(--faint);
+  font-size:13px;
+  z-index:5;
+  transition:opacity .3s;
 }
-.loading.off{opacity:0;pointer-events:none}
+
+.loading.off{
+  opacity:0;
+  pointer-events:none;
+}
+
 .spin{
-  width:26px;height:26px;border:2.5px solid var(--line);border-top-color:var(--blue);
-  border-radius:50%;animation:sp .8s linear infinite;margin:0 auto 12px;
+  width:26px;
+  height:26px;
+  border:2.5px solid var(--line);
+  border-top-color:var(--blue);
+  border-radius:50%;
+  animation:sp .8s linear infinite;
+  margin:0 auto 12px;
 }
-@keyframes sp{to{transform:rotate(360deg)}}
+
+@keyframes sp{
+  to{transform:rotate(360deg)}
+}
+
+/* ======================================
+   原有解锁提示
+   ====================================== */
 
 .lock{
-  position:absolute;inset:0;z-index:10;display:none;place-items:center;
-  background:rgba(244,245,247,.94);backdrop-filter:blur(3px);padding:24px;
+  position:absolute;
+  inset:0;
+  z-index:10;
+  display:none;
+  place-items:center;
+  background:rgba(245,245,247,.68);
+  padding:24px;
 }
-.lock.on{display:grid}
+
+.lock.on{
+  display:grid;
+}
+
 .lockbox{
-  background:#fff;border:1px solid var(--line);border-radius:18px;padding:30px 34px;
-  max-width:430px;text-align:center;box-shadow:0 12px 40px rgba(16,24,40,.1);
+  background:var(--glass);
+  backdrop-filter:blur(20px) saturate(180%);
+  border:1px solid var(--line);
+  border-radius:20px;
+  padding:30px 32px;
+  max-width:430px;
+  text-align:center;
+  box-shadow:var(--shadow);
   animation:pop .22s ease;
 }
-@keyframes pop{from{opacity:0;transform:scale(.96) translateY(6px)}to{opacity:1;transform:none}}
-.lockbox .ic{font-size:28px;margin-bottom:10px;opacity:.85}
-.lockbox h3{margin:0 0 8px;font-size:16px;line-height:1.4}
-.lockbox p{margin:0 0 20px;font-size:13px;color:var(--muted);line-height:1.75;text-align:left}
-.lockbox button{
-  font:inherit;font-size:13.5px;font-weight:600;border:0;border-radius:10px;
-  background:var(--blue);color:#fff;padding:11px 24px;cursor:pointer;
+
+@keyframes pop{
+  from{
+    opacity:0;
+    transform:scale(.96) translateY(6px);
+  }
+  to{
+    opacity:1;
+    transform:none;
+  }
 }
-.lockbox button:hover{background:var(--blue-d)}
+
+.lockbox .ic{
+  font-size:28px;
+  margin-bottom:10px;
+  opacity:.85;
+}
+
+.lockbox h3{
+  margin:0 0 8px;
+  font-size:18px;
+  line-height:1.4;
+  letter-spacing:-.02em;
+}
+
+.lockbox p{
+  margin:0 0 20px;
+  font-size:13px;
+  color:var(--muted);
+  line-height:1.75;
+  text-align:left;
+}
+
+.lockbox button{
+  font:inherit;
+  font-size:13.5px;
+  font-weight:600;
+  border:0;
+  border-radius:9999px;
+  background:var(--blue);
+  color:#fff;
+  padding:11px 24px;
+  cursor:pointer;
+}
+
+.lockbox button:hover{
+  background:var(--blue-d);
+}
+
+/* ======================================
+   GPT 风格：侧边栏收起状态
+   ====================================== */
+
+body.sidebar-collapsed .workspace{
+  grid-template-columns:64px minmax(0,1fr);
+}
+
+body.sidebar-collapsed .sidebar-top{
+  padding:16px 8px 10px;
+}
+
+body.sidebar-collapsed .sidebar-head{
+  flex-direction:column;
+  align-items:center;
+  gap:14px;
+}
+
+body.sidebar-collapsed .brand{
+  justify-content:center;
+}
+
+body.sidebar-collapsed .brand-copy{
+  display:none;
+}
+
+body.sidebar-collapsed .steps-list{
+  padding:12px 8px;
+  gap:10px;
+}
+
+body.sidebar-collapsed .step{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  width:46px;
+  height:46px;
+  min-height:46px;
+  padding:10px;
+  border-radius:12px;
+}
+
+body.sidebar-collapsed .step-heading,
+body.sidebar-collapsed .sdesc,
+body.sidebar-collapsed .step-chevron,
+body.sidebar-collapsed .step::before,
+body.sidebar-collapsed .step::after{
+  display:none;
+}
+
+body.sidebar-collapsed .step-motif{
+  width:25px;
+  height:25px;
+  margin:0;
+  flex:none;
+}
+
+body.sidebar-collapsed .step:hover{
+  transform:none;
+}
+
+body.sidebar-collapsed .sidebar-footer{
+  padding:10px 8px;
+}
+
+body.sidebar-collapsed .sidebar-actions .tool{
+  width:46px;
+  min-height:40px;
+  justify-content:center;
+  padding:8px;
+}
+
+body.sidebar-collapsed .sidebar-actions .tool span{
+  display:none;
+}
+
+body.sidebar-collapsed #btn-account{
+  justify-content:center;
+  padding:4px;
+  width:46px;
+  min-height:46px;
+}
+
+body.sidebar-collapsed .account-copy,
+body.sidebar-collapsed .account-more{
+  display:none;
+}
+
+/* 收起时账户菜单向右展开 */
+
+body.sidebar-collapsed .event-pick{
+  display:none;
+}
+
+body.sidebar-collapsed .msg-panel{
+  position:fixed;
+  left:62px;
+  right:auto;
+  bottom:12px;
+  width:240px;
+}
+
+body.sidebar-collapsed .account-panel{
+  position:fixed;
+  left:62px;
+  right:auto;
+  bottom:12px;
+  width:220px;
+}
+
+/* ======================================
+   屏幕适配
+   ====================================== */
 
 @media(max-width:860px){
-  :root{--hd:56px}
-  header{padding:0 14px;gap:10px}
-  .brand .sub{display:none}
-  .sig{max-width:132px;font-size:11px;padding:3px 9px}
-  .tool{padding:5px 9px;font-size:11.5px}
-  .tool span{display:none}
-  .steps{padding:10px 12px;gap:8px;overflow-x:auto;scrollbar-width:none;min-width:0}
-  .steps::-webkit-scrollbar{display:none}
-  .step{flex:1 0 auto;min-width:102px;padding:8px 10px;gap:8px}
-  .step + .step{margin-left:0}
-  .step + .step::before,.step + .step::after{display:none}
-  .sn{width:24px;height:24px;font-size:12px;border-radius:7px}
-  .sdesc{display:none}
-  .sname{font-size:12.5px}
-  .badge{display:none}
-  .lockbox{padding:24px 22px}
+
+  .workspace{
+    grid-template-columns:240px minmax(0,1fr);
+  }
+
+  .sidebar-top{
+    padding:14px 12px 10px;
+  }
+
+  .brand h1{
+    font-size:16px;
+  }
+
+  .brand .sub{
+    font-size:10px;
+  }
+
+  .logo{
+    width:32px;
+    height:32px;
+    border-radius:10px;
+  }
+
+  .steps-list{
+    padding:12px 10px;
+  }
+
+  .step{
+    padding:15px 12px 24px;
+    min-height:100px;
+  }
+
+  .sname{
+    font-size:15px;
+  }
+
+  .step-motif{
+    width:23px;
+    height:23px;
+  }
+
+  .lockbox{
+    padding:24px 22px;
+  }
 }
+
+@media(max-width:620px){
+
+  .workspace{
+    grid-template-columns:200px minmax(0,1fr);
+  }
+
+  .sidebar-top{
+    padding:12px 8px;
+  }
+
+  .brand{
+    gap:6px;
+  }
+
+  .brand h1{
+    font-size:14px;
+  }
+
+  .brand .sub{
+    display:none;
+  }
+
+  .logo{
+    width:29px;
+    height:29px;
+  }
+
+  .step{
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:
+      "motif"
+      "heading"
+      "description";
+    gap:7px;
+    padding:12px 10px 20px;
+  }
+
+  .step-motif{
+    justify-self:start;
+  }
+
+  .sdesc{
+    font-size:11px;
+  }
+
+  .notice{
+    padding-inline:12px;
+  }
+
+  .lock{
+    padding:12px;
+    overflow:auto;
+  }
+}
+
+@media(prefers-reduced-motion:reduce){
+
+  *,*::before,*::after{
+    transition:none!important;
+    animation:none!important;
+  }
+
+  .step:hover{
+    transform:none;
+  }
+}
+
 </style>
 </head>
+
 <body>
 
-<header>
-  <div class="brand">
-    <div class="logo"></div>
-    <div>
-      <h1>双选会助手</h1>
-      <p class="sub">采集 → 企业 → 匹配</p>
+<div class="workspace">
+
+  <!-- ==================================
+       左侧导航栏
+       ================================== -->
+
+  <nav class="steps" id="steps" aria-label="工作台流程">
+
+    <!-- 左上角 Logo -->
+
+    <div class="sidebar-top">
+
+      <div class="sidebar-head">
+
+        <div class="brand">
+          <div class="logo"></div>
+
+          <div class="brand-copy">
+            <h1>双选会助手</h1>
+            <p class="sub">你的求职工作台</p>
+          </div>
+        </div>
+
+        <button
+          class="sidebar-toggle"
+          id="sidebar-toggle"
+          type="button"
+          aria-label="收起侧边栏"
+          aria-controls="steps"
+          aria-expanded="true"
+          title="收起侧边栏">
+
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true">
+
+            <rect x="3" y="4"
+                  width="18" height="16" rx="3"/>
+
+            <path d="M9 4v16"/>
+
+            <path d="m15 9-3 3 3 3"
+                  id="sidebar-arrow"/>
+
+          </svg>
+
+        </button>
+
+      </div>
+
     </div>
+
+    <!-- 场次选择 -->
+
+    <div class="event-pick" id="event-pick-wrap" hidden>
+
+      <label for="event-pick">场次</label>
+
+      <select id="event-pick" aria-label="选择双选会场次"></select>
+
+    </div>
+
+    <!-- 中间三张功能卡片 -->
+
+    <div class="steps-list">
+
+      <!-- 画像采集 -->
+
+      <button class="step" data-tab="collect"
+              aria-label="画像采集">
+
+        <span class="step-heading">
+          <span class="sname">画像采集</span>
+          <span class="badge" data-b="collect">未开始</span>
+        </span>
+
+        <span class="sdesc">
+          上传简历或通过对话生成求职画像
+        </span>
+
+        <svg class="step-motif"
+             viewBox="0 0 48 48"
+             aria-hidden="true"
+             focusable="false">
+
+          <defs>
+            <radialGradient id="ticket-chat-fill"
+              cx="62%" cy="30%" r="69%">
+              <stop offset="0" stop-color="#fcf9ff"/>
+              <stop offset=".58" stop-color="#eee6f6"/>
+              <stop offset="1" stop-color="#b5a5cf"/>
+            </radialGradient>
+          </defs>
+
+          <path
+            d="M7 25C7 14 17 7 29 7c10 0 17 5 17 12 0 10-10 18-22 19l-8 6-2-8c-5-2-7-6-7-11Z"
+            fill="url(#ticket-chat-fill)"
+            stroke="#b4a5cb"
+            stroke-opacity=".24"
+            stroke-width="1.2"/>
+
+          <path
+            d="M14 18c5-6 14-9 22-6"
+            fill="none"
+            stroke="#fff"
+            stroke-opacity=".65"
+            stroke-width="1.8"
+            stroke-linecap="round"/>
+
+        </svg>
+
+        <span class="step-chevron"
+              aria-hidden="true"></span>
+
+      </button>
+
+      <!-- 双选会企业 -->
+
+      <button class="step" data-tab="enterprises"
+              aria-label="双选会企业">
+
+        <span class="step-heading">
+          <span class="sname">双选会企业</span>
+          <span class="badge"
+                data-b="enterprises">待解锁</span>
+        </span>
+
+        <span class="sdesc">
+          导入参会企业名单，补充企业资料与招聘岗位
+        </span>
+
+        <svg class="step-motif"
+             viewBox="0 0 48 48"
+             aria-hidden="true"
+             focusable="false">
+
+          <defs>
+            <linearGradient id="ticket-key-fill"
+              x1="0" y1="0" x2="1" y2="1">
+              <stop stop-color="#ffdb64"/>
+              <stop offset="1" stop-color="#eba042"/>
+            </linearGradient>
+          </defs>
+
+          <path
+            d="m29 19 6 4-11 14 2 2-3 4-3-2-4 5-5-4 15-22Z"
+            fill="url(#ticket-key-fill)"
+            stroke="#e5a245"
+            stroke-width="1"
+            stroke-linejoin="round"/>
+
+          <path
+            d="M33 2a12 12 0 1 0 0 24 12 12 0 0 0 0-24Zm0 6a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"
+            fill="url(#ticket-key-fill)"
+            fill-rule="evenodd"
+            stroke="#e5a245"
+            stroke-width="1.1"/>
+
+          <path
+            d="M25 13a9 9 0 0 1 8-8m-17 33 10-13"
+            fill="none"
+            stroke="#fff0a4"
+            stroke-width="1.6"
+            stroke-linecap="round"/>
+
+        </svg>
+
+        <span class="step-chevron"
+              aria-hidden="true"></span>
+
+      </button>
+
+      <!-- 岗位匹配 -->
+
+      <button class="step" data-tab="match"
+              aria-label="岗位匹配">
+
+        <span class="step-heading">
+          <span class="sname">岗位匹配</span>
+          <span class="badge" data-b="match">待解锁</span>
+        </span>
+
+        <span class="sdesc">
+          根据个人画像，寻找适合的双选会企业与岗位
+        </span>
+
+        <svg class="step-motif"
+             viewBox="0 0 48 48"
+             aria-hidden="true"
+             focusable="false">
+
+          <defs>
+            <linearGradient id="ticket-target-fill"
+              x1="0" y1="0" x2="1" y2="1">
+              <stop stop-color="#ed7296"/>
+              <stop offset="1" stop-color="#d82d68"/>
+            </linearGradient>
+          </defs>
+
+          <circle cx="21" cy="28" r="17.5"
+                  fill="url(#ticket-target-fill)"
+                  stroke="#ba3263"
+                  stroke-width="1.2"/>
+
+          <circle cx="21" cy="28" r="12.7"
+                  fill="#f9ccdf"/>
+
+          <circle cx="21" cy="28" r="8.7"
+                  fill="#d93f73"/>
+
+          <circle cx="21" cy="28" r="4.2"
+                  fill="#f6b8d1"/>
+
+          <path d="m21 28 15-17"
+                stroke="#2887d0"
+                stroke-width="4"
+                stroke-linecap="round"/>
+
+          <path d="m30 17 1-8 5-7 2 7 7 1-5 6-8 2Z"
+                fill="#53b2f1"
+                stroke="#2082c8"
+                stroke-width="1"
+                stroke-linejoin="round"/>
+
+          <path d="m31 16 7-8"
+                stroke="#c4ebff"
+                stroke-width="1.2"
+                stroke-linecap="round"/>
+
+        </svg>
+
+        <span class="step-chevron"
+              aria-hidden="true"></span>
+
+      </button>
+
+    </div>
+
+    <!-- 左下角：管理工具和用户账号 -->
+
+    <div class="sidebar-footer">
+
+      <div class="sidebar-actions">
+
+        <div class="msg-control" id="msg-control" hidden>
+
+          <button
+            class="tool tool-muted"
+            id="btn-msg"
+            type="button"
+            aria-expanded="false"
+            title="提醒消息">
+
+            <i>🔔</i>
+            <span>消息</span>
+            <b class="msg-count" id="msg-count" hidden>0</b>
+
+          </button>
+
+          <div class="msg-panel" id="msg-panel" hidden>
+
+            <div class="msg-panel-head">提醒消息</div>
+
+            <div class="msg-list" id="msg-list"></div>
+
+          </div>
+
+        </div>
+
+        <button
+          class="tool tool-muted"
+          id="btn-tests"
+          hidden
+          title="测试记录">
+
+          <i>📋</i>
+          <span>测试记录</span>
+
+        </button>
+
+        <button
+          class="tool tool-muted"
+          id="btn-test"
+          hidden
+          title="测试端">
+
+          <i>⚙</i>
+          <span>测试端</span>
+
+        </button>
+
+      </div>
+
+      <div class="account-control" id="account-control">
+
+        <button
+          class="tool"
+          id="btn-account"
+          type="button"
+          aria-label="登录"
+          aria-expanded="false"
+          title="登录">
+
+          <span class="account-icon">
+
+            <svg viewBox="0 0 24 24"
+                 fill="none"
+                 stroke="currentColor"
+                 stroke-width="1.8"
+                 stroke-linecap="round"
+                 aria-hidden="true">
+
+              <circle cx="12" cy="8" r="3.5"/>
+
+              <path d="M5 20v-1a7 7 0 0 1 14 0v1"/>
+
+            </svg>
+
+            <span class="account-avatar"
+                  id="account-avatar"
+                  aria-hidden="true"></span>
+
+          </span>
+
+          <span class="account-copy">
+
+            <span id="btn-account-t">登录</span>
+
+            <span class="account-sub"
+                  id="account-sub">个人账号</span>
+
+          </span>
+
+          <span class="account-more"
+                aria-hidden="true">···</span>
+
+        </button>
+
+        <div class="account-panel"
+             id="account-panel"
+             hidden>
+
+          <div class="account-username"
+               id="account-username"></div>
+
+          <button class="account-action"
+                  id="account-logout"
+                  type="button">
+
+            <svg viewBox="0 0 24 24"
+                 fill="none"
+                 stroke="currentColor"
+                 stroke-width="1.8"
+                 stroke-linecap="round"
+                 stroke-linejoin="round"
+                 aria-hidden="true">
+
+              <path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M9 12h11m-4-4 4 4-4 4"/>
+
+            </svg>
+
+            <span id="account-logout-label">退出登录</span>
+
+          </button>
+
+          <p class="account-status"
+             id="account-status"
+             role="status"></p>
+
+        </div>
+
+      </div>
+
+    </div>
+
+  </nav>
+
+  <!-- ==================================
+       右侧独立内容区
+       ================================== -->
+
+  <div class="workspace-content">
+
+    <div class="notice" id="notice">
+
+      <span id="notice-t"></span>
+
+      <button class="x"
+              id="notice-x"
+              aria-label="关闭">×</button>
+
+    </div>
+
+    <main>
+
+      <div class="loading" id="loading">
+
+        <div>
+          <div class="spin"></div>
+          正在打开…
+        </div>
+
+      </div>
+
+      <iframe id="frame" title="双选会助手"></iframe>
+
+      <div class="lock" id="lock">
+
+        <div class="lockbox">
+
+          <div class="ic" id="lock-ic">🔒</div>
+
+          <h3 id="lock-h">这一步还没解锁</h3>
+
+          <p id="lock-p"></p>
+
+          <button id="lock-go">去完成上一步</button>
+
+        </div>
+
+      </div>
+
+    </main>
+
   </div>
 
-  <div class="sig empty" id="sig"><span class="dot"></span><span id="sig-t">还没有画像</span></div>
-
-  <div class="hsp"></div>
-
-  <button class="tool" id="btn-account" title="登录后画像跟着账号走，换双选会不用重填"><i>👤</i><span id="btn-account-t">登录</span></button>
-  <button class="tool tool-muted" id="btn-tests" title="测试记录：查看 / 删除 / 批量清理每次跑的输入输出"><i>📋</i><span>测试记录</span></button>
-  <button class="tool tool-muted" id="btn-test" title="工程自用，独立于主流程"><i>⚙</i><span>测试端</span></button>
-</header>
-
-<div class="steps" id="steps">
-  <button class="step" data-tab="collect">
-    <span class="sn">1</span>
-    <span class="stxt">
-      <span class="sname">采集端 <span class="badge" data-b="collect">未开始</span></span>
-      <span class="sdesc">简历 + 偏好，随时可改</span>
-    </span>
-  </button>
-  <button class="step" data-tab="enterprises">
-    <span class="sn">2</span>
-    <span class="stxt">
-      <span class="sname">企业端 <span class="badge" data-b="enterprises">待解锁</span></span>
-      <span class="sdesc">导入参会企业名单，补齐档案与岗位</span>
-    </span>
-  </button>
-  <button class="step" data-tab="match">
-    <span class="sn">3</span>
-    <span class="stxt">
-      <span class="sname">匹配端 <span class="badge" data-b="match">待解锁</span></span>
-      <span class="sdesc">排行、依据、现场问什么</span>
-    </span>
-  </button>
 </div>
-
-<div class="notice" id="notice">
-  <span id="notice-t"></span>
-  <button class="x" id="notice-x" aria-label="关闭">×</button>
-</div>
-
-<main>
-  <div class="loading" id="loading"><div><div class="spin"></div>正在打开…</div></div>
-  <iframe id="frame" title="双选会助手"></iframe>
-  <div class="lock" id="lock">
-    <div class="lockbox">
-      <div class="ic" id="lock-ic">🔒</div>
-      <h3 id="lock-h">这一步还没解锁</h3>
-      <p id="lock-p"></p>
-      <button id="lock-go">去完成上一步</button>
-    </div>
-  </div>
-</main>
 
 <script>
 (function(){
+
   "use strict";
 
   var KEY = 'sxfd.gate.v1';
 
+  /* ====================================
+     原有页面配置
+     ==================================== */
+
   var TABS = {
+
     collect: {
       url: '/fair.html',
-      name: '采集端',
-      need: function(){ return true; }
+      name: '画像采集',
+      need: function(){
+        return true;
+      }
     },
+
     enterprises: {
       url: '/enterprises.html',
-      name: '企业端',
-      need: function(s){ return !!s.sig; },
-      why: function(){
-        return '企业端是<b>导入参会企业名单</b>的入口 —— 先完成画像采集，再来这边把名单交上去，系统按名单补齐企业档案与岗位。';
-      },
-      go: 'collect'
+      name: '双选会企业',
+      need: function(){
+        return true;
+      }
     },
+
     match: {
       url: '/match.html',
-      name: '匹配端',
-      need: function(s){ return !!(s.sig && s.ent); },
-      why: function(s){
-        if (!s.sig) return '还没有画像，排行无从算起。先做完采集。';
-        return '排行是<b>参会企业的岗位 × 你的画像</b>算出来的。先去企业端把参会名单交上来，回来才知道这个名次意味着什么。';
+      name: '岗位匹配',
+
+      need: function(s){
+        return !!s.sig;
       },
-      go: function(s){ return s.sig ? 'enterprises' : 'collect'; }
+
+      why: function(s){
+        if (!s.sig){
+          return '还没有画像，排行无从算起。先做完采集。';
+        }
+        return '';
+      },
+
+      go: 'collect'
     },
+
     test: {
       url: '/test_users.html',
       name: '测试端',
-      need: function(){ return true; }
+      adminOnly: true,
+
+      need: function(){
+        return true;
+      }
     },
+
     tests: {
       url: '/tests.html',
       name: '测试记录',
-      need: function(){ return true; }
+      adminOnly: true,
+
+      need: function(){
+        return true;
+      }
     }
+
   };
 
   var G = load();
   var cur = null;
+  var canUseTestTools = false;
+  var account = null;
+  var events = [];
+  var selectedEventId = '';
+  var eventSwitchSeq = 0;
+
   var frame = document.getElementById('frame');
   var loading = document.getElementById('loading');
   var lock = document.getElementById('lock');
-  var pollTimer = null;
-  var entTimer = null;
+  var eventWrap = document.getElementById('event-pick-wrap');
+  var eventPick = document.getElementById('event-pick');
 
-  // 企业端要「真看过」才算通过：点进去立刻就算，等于门禁白设 ——
-  // 学生一进来就直接点匹配端，池子里有什么根本没看。
-  // 停留满 EN_DWELL 毫秒才解锁匹配端；中途切走则计时作废。
-  var EN_DWELL = 2600;
+  var msgControl = document.getElementById('msg-control');
+  var msgBtn = document.getElementById('btn-msg');
+  var msgPanel = document.getElementById('msg-panel');
+  var msgList = document.getElementById('msg-list');
+  var msgCount = document.getElementById('msg-count');
+  var msgItems = [];
+  var msgLastSeq = 0;
+  var msgUnread = 0;
+  var msgEventId = '';
+  var msgTimer = null;
+
+  var pollTimer = null;
+
+  /* ====================================
+     原有本地状态
+     ==================================== */
 
   function load(){
+
     try{
-      var o = JSON.parse(localStorage.getItem(KEY) || '{}');
-      return { sig: o.sig || '', ent: !!o.ent, prevSig: o.prevSig || '' };
-    }catch(e){ return { sig:'', ent:false, prevSig:'' }; }
+
+      var o = JSON.parse(
+        localStorage.getItem(KEY) || '{}'
+      );
+
+      return {
+        sig: o.sig || '',
+        ent: !!o.ent,
+        prevSig: o.prevSig || ''
+      };
+
+    }catch(e){
+
+      return {
+        sig:'',
+        ent:false,
+        prevSig:''
+      };
+
+    }
   }
-  function save(){ try{ localStorage.setItem(KEY, JSON.stringify(G)); }catch(e){} }
+
+  function save(){
+
+    try{
+      localStorage.setItem(KEY, JSON.stringify(G));
+    }catch(e){}
+
+  }
+
+  function userRole(){
+    return account ? String(account.role || 'student') : 'student';
+  }
+
+  function isMaintUser(){
+    var r = userRole();
+    return r === 'maintainer' || r === 'admin';
+  }
+
+  function canSeeTab(tab){
+    var t = TABS[tab];
+    if (!t) return false;
+    if (t.adminOnly) return canUseTestTools;
+    var r = userRole();
+    if (r === 'maintainer') return tab === 'enterprises';
+    if (r === 'admin') return true;
+    return tab === 'collect' || tab === 'match';
+  }
 
   function sigOf(p){
+
     if (!p) return '';
+
     var major = p.major || '';
     var jobs = p.intended_jobs || [];
+
     if (!major && !jobs.length) return '';
+
     return major + '|' + jobs.join(',');
   }
 
-  function pullProfile(){
-    return fetch('/api/fair/active-profile', {cache:'no-store'})
-      .then(function(r){ return r.json(); })
-      .then(function(d){
-        if (!d || !d.ok || !d.document) return '';
-        var doc = d.document;
-        return sigOf({
-          major: (doc.identity && doc.identity.major) || doc.major || '',
-          intended_jobs: (doc.answers && doc.answers.intended_jobs) || doc.intended_jobs || []
-        });
-      })
-      .catch(function(){ return ''; });
+  function pullProfile(eventId){
+
+    var url = '/api/fair/active-profile';
+
+    if (eventId){
+      url += '?event_id=' + encodeURIComponent(eventId);
+    }
+
+    return fetch(url, {
+      credentials:'same-origin',
+      cache:'no-store'
+    })
+
+    .then(function(r){
+      return r.json();
+    })
+
+    .then(function(d){
+
+      if (!d || !d.ok || !d.document){
+        return '';
+      }
+
+      var doc = d.document;
+
+      return sigOf({
+
+        major:
+          (doc.identity && doc.identity.major)
+          || doc.major
+          || '',
+
+        intended_jobs:
+          (doc.answers && doc.answers.intended_jobs)
+          || doc.intended_jobs
+          || []
+
+      });
+
+    })
+
+    .catch(function(){
+      return '';
+    });
+
   }
 
   function esc(s){
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
-      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
-    });
+
+    return String(s == null ? '' : s)
+
+      .replace(/[&<>"']/g, function(c){
+
+        return {
+          '&':'&amp;',
+          '<':'&lt;',
+          '>':'&gt;',
+          '"':'&quot;',
+          "'":'&#39;'
+        }[c];
+
+      });
+
   }
 
-  /* ───────── 状态渲染 ───────── */
+  /* ====================================
+     侧边栏收起和展开
+     ==================================== */
+
+  var sidebarToggle =
+    document.getElementById('sidebar-toggle');
+
+  var sidebarArrow =
+    document.getElementById('sidebar-arrow');
+
+  var sidebarCollapsed = false;
+
+  try{
+
+    var savedSidebar =
+      localStorage.getItem('sidebar-collapsed');
+
+    sidebarCollapsed = savedSidebar === null
+      ? window.innerWidth <= 620
+      : savedSidebar === 'true';
+
+  }catch(e){}
+
+  function renderSidebar(){
+
+    document.body.classList.toggle(
+      'sidebar-collapsed',
+      sidebarCollapsed
+    );
+
+    sidebarToggle.setAttribute(
+      'aria-expanded',
+      String(!sidebarCollapsed)
+    );
+
+    sidebarToggle.setAttribute(
+      'aria-label',
+      sidebarCollapsed
+        ? '展开侧边栏'
+        : '收起侧边栏'
+    );
+
+    sidebarToggle.title = sidebarCollapsed
+      ? '展开侧边栏'
+      : '收起侧边栏';
+
+    sidebarArrow.setAttribute(
+      'd',
+      sidebarCollapsed
+        ? 'm12 9 3 3-3 3'
+        : 'm15 9-3 3 3 3'
+    );
+
+  }
+
+  sidebarToggle.addEventListener('click', function(){
+
+    sidebarCollapsed = !sidebarCollapsed;
+
+    try{
+
+      localStorage.setItem(
+        'sidebar-collapsed',
+        String(sidebarCollapsed)
+      );
+
+    }catch(e){}
+
+    renderSidebar();
+
+  });
+
+  renderSidebar();
+
+  /* ====================================
+     原有状态渲染
+     ==================================== */
+
   function render(){
-    var states = {
-      collect: G.sig ? 'done' : 'todo',
-      enterprises: G.sig ? (G.ent ? 'done' : 'todo') : 'locked',
-      match: G.sig ? (G.ent ? 'todo' : 'locked') : 'locked'
-    };
-    if (cur && cur !== 'test' && states[cur] !== 'locked') states[cur] = 'cur';
 
     document.querySelectorAll('.step').forEach(function(el){
-      var t = el.dataset.tab, st = states[t];
+
+      var t = el.dataset.tab;
+
+      if (!canSeeTab(t)){
+        el.hidden = true;
+        return;
+      }
+
+      el.hidden = false;
+
+      var st = 'todo';
+
+      if (cur === t){
+        st = 'cur';
+      }else if (t === 'collect'){
+        st = G.sig ? 'done' : 'todo';
+      }else if (t === 'match'){
+        st = G.sig ? 'todo' : 'locked';
+      }else if (t === 'enterprises'){
+        st = 'todo';
+      }
+
       el.classList.toggle('cur', st === 'cur');
       el.classList.toggle('done', st === 'done');
       el.classList.toggle('locked', st === 'locked');
 
-      var sn = el.querySelector('.sn');
-      sn.textContent = (st === 'done') ? '✓' : (t === 'collect' ? '1' : t === 'enterprises' ? '2' : '3');
+      if (st === 'cur'){
+        el.setAttribute('aria-current', 'step');
+      }else{
+        el.removeAttribute('aria-current');
+      }
 
       var b = el.querySelector('[data-b]');
-      var map = {
-        done: t === 'collect' ? '已采集' : t === 'enterprises' ? '已查看' : '可查看',
-        cur: '当前',
-        locked: '待解锁',
-        todo: t === 'collect' ? '未开始' : '可进入'
-      };
-      b.textContent = map[st];
-      el.title = (st === 'locked') ? '需要先完成上一步' : '';
+      var badge = '';
+
+      if (st === 'cur'){
+        badge = '当前';
+      }else if (st === 'locked'){
+        badge = '待解锁';
+      }else if (t === 'collect'){
+        badge = G.sig ? '已采集' : '未开始';
+      }else if (t === 'match'){
+        badge = G.sig ? '可查看' : '待解锁';
+      }else if (t === 'enterprises'){
+        badge = '可操作';
+      }else{
+        badge = st === 'done' ? '已完成' : '可进入';
+      }
+
+      if (b){
+        b.textContent = badge;
+      }
+
+      var name = TABS[t].name;
+
+      el.title = st === 'locked'
+        ? name + ' · 需要先完成上一步'
+        : name;
+
+      el.setAttribute(
+        'aria-label',
+        name + ' · ' + badge
+      );
+
     });
 
-    var sigEl = document.getElementById('sig');
-    var sigT = document.getElementById('sig-t');
-    sigEl.classList.remove('empty','stale');
-    if (!G.sig) {
-      sigEl.classList.add('empty');
-      sigT.textContent = '还没有画像';
-    } else {
-      var parts = G.sig.split('|');
-      sigT.innerHTML = '<b>' + esc(parts[0] || '—') + '</b>'
-        + (parts[1] ? ' · ' + esc(parts[1].split(',').slice(0, 2).join('、')) : '');
-      if (G.prevSig && G.prevSig !== G.sig) sigEl.classList.add('stale');
+    document.getElementById('btn-test')
+      .classList.toggle('on', cur === 'test');
+
+    document.getElementById('btn-tests')
+      .classList.toggle('on', cur === 'tests');
+
+    if (msgBtn){
+      msgBtn.classList.toggle('on', !msgPanel.hidden);
     }
 
-    document.getElementById('btn-test').classList.toggle('on', cur === 'test');
-    document.getElementById('btn-tests').classList.toggle('on', cur === 'tests');
   }
 
-  /* ───────── 提示条 ───────── */
+  /* ====================================
+     原有提示条
+     ==================================== */
+
   var noticeTimer = null;
+
   function notice(text, kind, ms){
+
     var el = document.getElementById('notice');
-    document.getElementById('notice-t').innerHTML = text;
+
+    document.getElementById('notice-t')
+      .innerHTML = text;
+
     el.className = 'notice on ' + (kind || 'info');
+
     clearTimeout(noticeTimer);
-    if (ms !== 0) noticeTimer = setTimeout(function(){ el.classList.remove('on'); }, ms || 6000);
+
+    if (ms !== 0){
+
+      noticeTimer = setTimeout(function(){
+
+        el.classList.remove('on');
+
+      }, ms || 6000);
+
+    }
+
   }
-  document.getElementById('notice-x').onclick = function(){
-    document.getElementById('notice').classList.remove('on');
-  };
 
-  /* ───────── 跳转 ───────── */
+  document.getElementById('notice-x')
+
+    .onclick = function(){
+
+      document.getElementById('notice')
+        .classList.remove('on');
+
+    };
+
+  /* ====================================
+     原有页面跳转
+     ==================================== */
+
   function open(tab, opts){
-    opts = opts || {};
-    var t = TABS[tab];
-    if (!t) return;
 
-    if (!t.need({ sig: G.sig, ent: G.ent })) {
-      var btn = document.querySelector('.step[data-tab="' + tab + '"]');
-      if (btn) {
+    opts = opts || {};
+
+    var t = TABS[tab];
+
+    if (
+      !t ||
+      !t.need ||
+      !canSeeTab(tab)
+    ){
+      return;
+    }
+
+    // 当前页面已打开时不重复加载 iframe
+
+    if (
+      cur === tab &&
+      t.need(G) &&
+      !opts.forceReload
+    ){
+
+      hideLock();
+      render();
+      return;
+
+    }
+
+    // 解锁条件
+
+    if (!t.need({
+
+      sig:G.sig,
+      ent:G.ent
+
+    })){
+
+      var btn = document.querySelector(
+        '.step[data-tab="' + tab + '"]'
+      );
+
+      if (btn){
+
         btn.classList.remove('shake');
         void btn.offsetWidth;
         btn.classList.add('shake');
+
       }
+
       showLock(tab);
       return;
+
     }
 
     hideLock();
+
     cur = tab;
 
-    // 企业端：停留够久才解锁匹配端，切走就作废
-    clearTimeout(entTimer);
-    if (tab === 'enterprises' && G.sig && !G.ent) {
-      entTimer = setTimeout(function(){
-        if (cur !== 'enterprises') return;
-        G.ent = true;
-        save();
-        render();
-        notice('企业端看过了，<b>匹配端已解锁</b> —— 排行就是把交上来的岗位按你的方向排出来的。', 'info', 9000);
-      }, EN_DWELL);
-    } else if (tab === 'enterprises' && G.sig) {
-      G.ent = true; save();
+    // 保留 URL 参数及 sharecode
+
+    var frameUrl =
+      new URL(t.url, location.origin);
+
+    new URLSearchParams(location.search)
+
+      .forEach(function(value, key){
+
+        if (!frameUrl.searchParams.has(key)){
+
+          frameUrl.searchParams.set(key, value);
+
+        }
+
+      });
+
+    if (account && selectedEventId){
+
+      frameUrl.searchParams.set('event_id', selectedEventId);
+
     }
 
-    /* 2026-12-12：iframe 原来只写 /fair.html，不带 sharecode。线上沙箱的
-       __wb_rsc 是会话 cookie，杀掉 app 就丢 —— 没有 cookie 时 iframe 直接
-       403，整个 app 白屏（连「正在打开…」的提示都看不到）。把 sharecode
-       继承到子页面，鉴权不再依赖 cookie。 */
-    frame.src = t.url + (location.search || '');
     loading.classList.remove('off');
 
-    if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
+    frame.src = frameUrl.href;
+
+    if (location.hash !== '#' + tab){
+
+      history.replaceState(
+        null,
+        '',
+        '#' + tab
+      );
+
+    }
+
     render();
 
     clearInterval(pollTimer);
-    if (tab === 'collect') {
+    pollTimer = null;
+
+    // 采集页画像轮询（按当前选中的场次）
+
+    if (tab === 'collect'){
+
+      var pollEid = selectedEventId;
+
       pollTimer = setInterval(function(){
-        pullProfile().then(function(sig){
-          if (sig && sig !== G.sig) {
-            if (G.sig) {
+
+        pullProfile(pollEid).then(function(sig){
+
+          if (pollEid !== selectedEventId) return;
+
+          if (sig && sig !== G.sig){
+
+            if (G.sig){
+
               G.prevSig = G.sig;
               G.sig = sig;
-              save(); render();
-              notice('画像已更新。企业端与匹配端的结论要按新画像重算 —— 回去刷新一下。', 'warn', 0);
-            } else {
+
+              save();
+              render();
+
+              notice(
+                '画像已更新，匹配端会按新画像重算。',
+                'warn',
+                9000
+              );
+
+            }else{
+
               G.sig = sig;
-              save(); render();
-              notice('画像采集完成，<b>企业端已解锁</b> —— 去把参会企业名单交上来。', 'info', 9000);
+
+              save();
+              render();
+
+              notice(
+                '画像采集完成，<b>匹配端已解锁</b>。',
+                'info',
+                9000
+              );
+
             }
+
+          }else if (!sig && G.sig){
+
+            G.prevSig = G.sig;
+            G.sig = '';
+
+            save();
+            render();
+
           }
+
         });
+
       }, 2500);
+
     }
+
   }
 
-  function showLock(tab){
-    var t = TABS[tab];
-    var st = { sig: G.sig, ent: G.ent };
+  /* ====================================
+     原有解锁弹窗
+     ==================================== */
 
-    // 人已经在企业端、只是还没看够时间：这不是「跳过」，别把人赶走
-    if (tab === 'match' && cur === 'enterprises') {
-      lock.classList.add('on');
-      document.getElementById('lock-ic').textContent = '👀';
-      document.getElementById('lock-h').textContent = '企业端刚打开';
-      document.getElementById('lock-p').innerHTML =
-        '排行是把参会企业的岗位按你的方向排出来的。先在企业端把名单交上来，<b>第几名才有意义</b> —— 就快好了，看两眼。';
-      var b = document.getElementById('lock-go');
-      b.textContent = '继续查看';
-      b.onclick = hideLock;
+  function showLock(tab){
+
+    var t = TABS[tab];
+
+    var st = {
+      sig:G.sig,
+      ent:G.ent
+    };
+
+    lock.classList.add('on');
+
+    document.getElementById('lock-ic')
+      .textContent = '🔒';
+
+    document.getElementById('lock-h')
+      .textContent = '还差一步';
+
+    document.getElementById('lock-p')
+      .innerHTML = t.why(st);
+
+    var goTab =
+      typeof t.go === 'function'
+        ? t.go(st)
+        : t.go;
+
+    var btn = document.getElementById('lock-go');
+
+    btn.textContent =
+      '去' + (
+        TABS[goTab]
+          ? TABS[goTab].name
+          : '画像采集'
+      );
+
+    btn.onclick = function(){
+
+      if (cur === goTab){
+
+        hideLock();
+        render();
+        return;
+
+      }
+
+      open(goTab);
+
+    };
+
+    render();
+
+  }
+
+  function hideLock(){
+
+    lock.classList.remove('on');
+
+  }
+
+  /* ====================================
+     原有导航点击事件
+     ==================================== */
+
+  document.querySelectorAll('.step')
+
+    .forEach(function(el){
+
+      el.addEventListener('click', function(){
+
+        open(el.dataset.tab);
+
+      });
+
+    });
+
+  function returnTab(){
+    if (isMaintUser()) return 'enterprises';
+    return G.sig ? 'match' : 'collect';
+  }
+
+  document.getElementById('btn-test')
+
+    .addEventListener('click', function(){
+
+      if (cur === 'test'){
+
+        open(returnTab());
+
+      }else{
+
+        open('test');
+
+      }
+
+    });
+
+  document.getElementById('btn-tests')
+
+    .addEventListener('click', function(){
+
+      if (cur === 'tests'){
+
+        open(returnTab());
+
+      }else{
+
+        open('tests');
+
+      }
+
+    });
+
+  /* ====================================
+     账号管理
+     移至左下角，原有 API 不变
+     ==================================== */
+
+  var accountControl =
+    document.getElementById('account-control');
+
+  var accBtn =
+    document.getElementById('btn-account');
+
+  var accountPanel =
+    document.getElementById('account-panel');
+
+  var logoutBtn =
+    document.getElementById('account-logout');
+
+  var logoutLabel =
+    document.getElementById('account-logout-label');
+
+  var accountStatus =
+    document.getElementById('account-status');
+
+  function loginUrl(returnToCurrentTab){
+
+    var login = new URL('/login', location.origin);
+
+    if (returnToCurrentTab){
+
+      login.searchParams.set(
+        'next',
+        location.pathname
+          + location.search
+          + location.hash
+      );
+
+    }
+
+    var sharecode =
+      new URLSearchParams(location.search)
+        .get('sharecode');
+
+    if (sharecode !== null){
+
+      login.searchParams.set(
+        'sharecode',
+        sharecode
+      );
+
+    }
+
+    return login.href;
+
+  }
+
+  function setAccountPanel(open){
+
+    accountPanel.hidden = !open;
+
+    accBtn.setAttribute(
+      'aria-expanded',
+      String(open)
+    );
+
+  }
+
+  function dismissAccountPanel(){
+
+    if (!accountPanel.hidden){
+
+      setAccountPanel(false);
+
+    }
+
+  }
+
+  function pullAccount(){
+
+    return fetch('/api/auth/me', {
+
+      credentials:'same-origin',
+      cache:'no-store'
+
+    })
+
+    .then(function(r){
+
+      return r.json();
+
+    })
+
+    .then(function(d){
+
+      if (!d || !d.ok || !d.user){
+
+        return null;
+
+      }
+
+      var user = d.user;
+
+      account = user;
+
+      var username =
+        String(user.account || '用户');
+
+      canUseTestTools = user.role === 'admin';
+
+      var isMaint = user.role === 'maintainer' || user.role === 'admin';
+
+      document.getElementById('btn-test')
+        .hidden = !canUseTestTools;
+
+      document.getElementById('btn-tests')
+        .hidden = !canUseTestTools;
+
+      msgControl.hidden = user.role === 'maintainer';
+      if (msgControl.hidden){
+        msgPanel.hidden = true;
+        msgBtn.setAttribute('aria-expanded', 'false');
+      }
+
+      document.getElementById('btn-account-t')
+        .textContent = username;
+
+      document.getElementById('account-sub')
+        .textContent = canUseTestTools
+          ? '管理员'
+          : (isMaint ? '维护者' : '个人账号');
+
+      document.getElementById('account-avatar')
+        .textContent =
+          Array.from(username).slice(0,2).join('');
+
+      document.getElementById('account-username')
+        .textContent = username;
+
+      accBtn.setAttribute(
+        'aria-label',
+        username + ' · 账号菜单'
+      );
+
+      accBtn.setAttribute(
+        'aria-controls',
+        accountPanel.id
+      );
+
+      accBtn.title = username + ' · 账号菜单';
+
+      accBtn.classList.add('on');
+
+      setAccountPanel(false);
+
+      return {
+        user: user,
+        events: Array.isArray(d.events) ? d.events : [],
+        event_id: d.event_id || '',
+        profiles: Array.isArray(d.profiles) ? d.profiles : []
+      };
+
+    })
+
+    .catch(function(){
+
+      return null;
+
+    });
+
+  }
+
+  var accountReady = pullAccount();
+
+  accBtn.addEventListener('click', function(){
+
+    accountReady.then(function(res){
+
+      if (res && res.user){
+
+        setAccountPanel(accountPanel.hidden);
+
+      }else{
+
+        location.href = loginUrl(true);
+
+      }
+
+    });
+
+  });
+
+  logoutBtn.addEventListener('click', function(){
+
+    logoutBtn.disabled = true;
+
+    logoutLabel.textContent = '退出中…';
+
+    accountStatus.textContent = '';
+
+    fetch('/api/auth/logout', {
+
+      method:'POST',
+      credentials:'same-origin'
+
+    })
+
+    .then(function(r){
+
+      return r.json();
+
+    })
+
+    .then(function(d){
+
+      if (!d || !d.ok){
+
+        throw new Error(
+          (d && d.error) || '请稍后再试'
+        );
+
+      }
+
+      location.replace(loginUrl(false));
+
+    })
+
+    .catch(function(e){
+
+      logoutBtn.disabled = false;
+
+      logoutLabel.textContent = '退出登录';
+
+      accountStatus.textContent =
+        '退出失败：' + e.message;
+
+    });
+
+  });
+
+  document.addEventListener('pointerdown', function(ev){
+
+    if (!accountControl.contains(ev.target)){
+
+      dismissAccountPanel();
+
+    }
+
+    if (!msgControl.contains(ev.target) && !msgPanel.hidden){
+
+      msgPanel.hidden = true;
+      msgBtn.setAttribute('aria-expanded', 'false');
       render();
+
+    }
+
+  });
+
+  accountControl.addEventListener('focusout', function(ev){
+
+    if (
+      ev.relatedTarget &&
+      !accountControl.contains(ev.relatedTarget)
+    ){
+
+      dismissAccountPanel();
+
+    }
+
+  });
+
+  document.addEventListener('keydown', function(ev){
+
+    if (
+      ev.key !== 'Escape' ||
+      accountPanel.hidden
+    ){
+
+      return;
+
+    }
+
+    dismissAccountPanel();
+
+    accBtn.focus();
+
+  });
+
+  /* ====================================
+     场次选择
+     ==================================== */
+
+  function setUrlEvent(eid){
+
+    if (!eid) return;
+
+    try{
+
+      var u = new URL(location.href);
+      u.searchParams.set('event_id', eid);
+      history.replaceState(
+        null,
+        '',
+        u.pathname + u.search + u.hash
+      );
+
+    }catch(e){}
+
+  }
+
+  function setupEvents(res){
+
+    events =
+      res && Array.isArray(res.events)
+        ? res.events.slice()
+        : [];
+
+    if (!account || !events.length){
+
+      events = [];
+      selectedEventId = '';
+      eventWrap.hidden = true;
+      eventPick.innerHTML = '';
+      return;
+
+    }
+
+    var q = new URLSearchParams(location.search);
+
+    var saved = '';
+
+    try{
+      saved = localStorage.getItem('fair_event_id') || '';
+    }catch(e){}
+
+    var ids = events.map(function(ev){
+      return String(ev.event_id || ev.fair_id || '');
+    }).filter(Boolean);
+
+    var want =
+      q.get('event_id') ||
+      saved ||
+      (res && res.event_id) ||
+      '';
+
+    if (ids.indexOf(want) < 0){
+      want = ids[0] || '';
+    }
+
+    selectedEventId = want;
+
+    try{
+      if (want) localStorage.setItem('fair_event_id', want);
+    }catch(e){}
+
+    eventPick.innerHTML = '';
+
+    events.forEach(function(ev){
+
+      var id = String(ev.event_id || ev.fair_id || '');
+      if (!id) return;
+
+      var opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = [
+        ev.held_on || '',
+        ev.name || id
+      ].filter(Boolean).join(' · ');
+
+      eventPick.appendChild(opt);
+
+    });
+
+    eventPick.value = selectedEventId;
+    eventWrap.hidden = false;
+    setUrlEvent(selectedEventId);
+
+  }
+
+  function hasEvent(eid){
+
+    return events.some(function(ev){
+      return String(ev.event_id || ev.fair_id || '') === eid;
+    });
+
+  }
+
+  function selectEvent(eid){
+
+    eid = String(eid || '').trim();
+
+    if (!eid || eid === selectedEventId || !hasEvent(eid)){
       return;
     }
 
-    lock.classList.add('on');
-    document.getElementById('lock-ic').textContent = '🔒';
-    document.getElementById('lock-h').textContent = '还差一步';
-    document.getElementById('lock-p').innerHTML = t.why(st);
-    var goTab = (typeof t.go === 'function') ? t.go(st) : t.go;
-    var btn = document.getElementById('lock-go');
-    btn.textContent = '去' + (TABS[goTab] ? TABS[goTab].name : '采集端');
-    btn.onclick = function(){ open(goTab); };
-    render();
+    selectedEventId = eid;
+
+    try{
+      localStorage.setItem('fair_event_id', eid);
+    }catch(e){}
+
+    setUrlEvent(eid);
+    eventPick.value = eid;
+
+    resetMessages();
+
+    if (isMaintUser()){
+
+      if (cur){
+        open(cur, {forceReload:true});
+      }else{
+        open('enterprises');
+      }
+      return;
+
+    }
+
+    var seq = ++eventSwitchSeq;
+
+    pullProfile(eid).then(function(sig){
+
+      if (seq !== eventSwitchSeq) return;
+
+      G.prevSig = sig ? G.sig : '';
+      G.sig = sig;
+      G.ent = false;
+
+      save();
+      render();
+
+      loadMessages({silent:true});
+
+      if (!canSeeTab(cur || '')){
+
+        open(G.sig ? 'match' : 'collect');
+
+      }else if (cur === 'match' && !G.sig){
+
+        open('collect');
+
+      }else{
+
+        open(cur, {forceReload:true});
+
+      }
+
+    });
+
   }
-  function hideLock(){ lock.classList.remove('on'); }
 
-  /* ───────── 事件 ───────── */
-  document.querySelectorAll('.step').forEach(function(el){
-    el.addEventListener('click', function(){ open(el.dataset.tab); });
+  eventPick.addEventListener('change', function(){
+
+    selectEvent(eventPick.value);
+
   });
 
-  document.getElementById('btn-test').addEventListener('click', function(){
-    if (cur === 'test') {
-      open(G.sig ? (G.ent ? 'match' : 'enterprises') : 'collect');
-    } else {
-      open('test');
+  window.addEventListener('message', function(ev){
+
+    if (ev.origin !== location.origin) return;
+
+    var d = ev.data || {};
+
+    if (
+      d.type !== 'fair:event' ||
+      !d.eventId ||
+      String(d.eventId) === selectedEventId ||
+      !hasEvent(String(d.eventId))
+    ){
+      return;
     }
+
+    selectedEventId = String(d.eventId);
+
+    try{
+      localStorage.setItem('fair_event_id', selectedEventId);
+    }catch(e){}
+
+    setUrlEvent(selectedEventId);
+    eventPick.value = selectedEventId;
+    resetMessages();
+
   });
 
-  document.getElementById('btn-tests').addEventListener('click', function(){
-    if (cur === 'tests') {
-      open(G.sig ? (G.ent ? 'match' : 'enterprises') : 'collect');
-    } else {
-      open('tests');
+  /* ====================================
+     提醒消息（页面可见时增量拉取）
+     ==================================== */
+
+  function msgCacheKey(){
+    return 'sxfd.msgs.v1:'
+      + (account && account.user_id || '')
+      + ':' + selectedEventId;
+  }
+
+  function msgCacheRead(){
+    try{
+      var o = JSON.parse(
+        localStorage.getItem(msgCacheKey()) || 'null'
+      );
+      if (o && o.eventId === selectedEventId && Array.isArray(o.items)){
+        return o;
+      }
+    }catch(e){}
+    return null;
+  }
+
+  function msgCacheWrite(){
+    try{
+      var clean = msgItems.slice(-20).map(function(it){
+        return {
+          id: Number(it.id) || 0,
+          seq: Number(it.seq) || Number(it.id) || 0,
+          event_id: String(it.event_id || selectedEventId),
+          title: String(it.title || '').slice(0, 80),
+          body: String(it.body || '').slice(0, 500),
+          sender: String(it.sender || '').slice(0, 40),
+          created_at: String(it.created_at || '').slice(0, 19)
+        };
+      });
+      localStorage.setItem(
+        msgCacheKey(),
+        JSON.stringify({
+          eventId: selectedEventId,
+          seq: msgLastSeq,
+          items: clean
+        })
+      );
+    }catch(e){}
+  }
+
+  function setUnread(n){
+    msgUnread = Math.max(0, n);
+    if (msgUnread > 0){
+      msgCount.hidden = false;
+      msgCount.textContent = msgUnread > 9 ? '9+' : String(msgUnread);
+    }else{
+      msgCount.hidden = true;
+      msgCount.textContent = '0';
     }
-  });
+  }
 
-  /* ───────── 账号：登录后画像跟人走；未登录照旧匿名演示 ───────── */
-  var accBtn = document.getElementById('btn-account');
-  if (accBtn) {
-    accBtn.addEventListener('click', function(){ location.href = '/login'; });
-    fetch('/api/auth/me', {credentials:'same-origin'}).then(function(r){ return r.json(); })
+  function renderMessages(){
+    if (!msgList) return;
+    if (!msgItems.length){
+      msgList.innerHTML = '<div class="msg-empty">暂无提醒</div>';
+      return;
+    }
+    msgList.innerHTML = msgItems.slice().reverse().map(function(it){
+      return '<div class="msg-item">'
+        + '<div class="msg-title">' + esc(it.title || '') + '</div>'
+        + (it.body
+          ? '<div class="msg-body">' + esc(it.body) + '</div>'
+          : '')
+        + '<div class="msg-time">'
+        + esc(it.sender || '')
+        + (it.created_at ? ' · ' + esc(it.created_at) : '')
+        + '</div></div>';
+    }).join('');
+  }
+
+  function resetMessages(){
+    msgItems = [];
+    msgLastSeq = 0;
+    msgUnread = 0;
+    msgEventId = selectedEventId;
+    renderMessages();
+    setUnread(0);
+  }
+
+  function applyMessages(items, notify){
+    var added = [];
+    var seen = {};
+    msgItems.forEach(function(it){
+      seen[Number(it.id) || 0] = 1;
+    });
+    (items || []).forEach(function(it){
+      var id = Number(it.id) || Number(it.seq) || 0;
+      if (!id || seen[id]) return;
+      seen[id] = 1;
+      it.id = id;
+      if (!it.seq) it.seq = id;
+      msgItems.push(it);
+      added.push(it);
+      msgLastSeq = Math.max(msgLastSeq, id);
+    });
+    if (!added.length) return;
+    msgItems.sort(function(a, b){
+      return (Number(a.id) || 0) - (Number(b.id) || 0);
+    });
+    if (msgItems.length > 50){
+      msgItems = msgItems.slice(-50);
+    }
+    renderMessages();
+    msgCacheWrite();
+    if (notify){
+      if (msgPanel.hidden){
+        setUnread(msgUnread + added.length);
+      }
+      var last = added[added.length - 1];
+      notice(
+        '新提醒：<b>' + esc(last.title || '') + '</b>'
+          + (last.body ? ' · ' + esc(last.body) : ''),
+        'info',
+        10000
+      );
+    }
+  }
+
+  function loadMessages(opts){
+    opts = opts || {};
+    if (!account || isMaintUser() || !selectedEventId){
+      return Promise.resolve();
+    }
+    if (document.hidden && !opts.silent){
+      return Promise.resolve();
+    }
+    var eid = selectedEventId;
+    if (msgEventId !== eid){
+      resetMessages();
+      msgEventId = eid;
+    }
+    if (!msgItems.length){
+      var c = msgCacheRead();
+      if (c && c.items.length){
+        msgItems = c.items;
+        msgLastSeq = Number(c.seq) || 0;
+        renderMessages();
+      }
+    }
+    var after = msgLastSeq;
+    return fetch(
+      '/api/fair/messages?event_id='
+        + encodeURIComponent(eid)
+        + '&after=' + encodeURIComponent(after),
+      {credentials:'same-origin', cache:'no-store'}
+    )
+      .then(function(r){
+        return r.ok ? r.json() : null;
+      })
       .then(function(d){
-        if (!d || !d.ok) return;
-        var t = document.getElementById('btn-account-t');
-        if (t) t.textContent = d.user.nickname || d.user.account;
-        accBtn.title = '已登录 ' + d.user.account + '（点这里看账号 / 退出）';
-        accBtn.classList.add('on');
-      }).catch(function(){});
+        if (!d || !d.ok || eid !== selectedEventId) return;
+        applyMessages(
+          Array.isArray(d.items) ? d.items : [],
+          !opts.silent
+        );
+        msgLastSeq = Math.max(
+          msgLastSeq,
+          Number(d.last_seq) || 0
+        );
+        if (opts.silent){
+          setUnread(0);
+        }
+        msgCacheWrite();
+      })
+      .catch(function(){});
   }
+
+  function initMessages(){
+    if (!account || isMaintUser()){
+      msgControl.hidden = true;
+      msgPanel.hidden = true;
+      msgBtn.setAttribute('aria-expanded', 'false');
+      if (msgTimer) clearInterval(msgTimer);
+      msgTimer = null;
+      return;
+    }
+    msgControl.hidden = false;
+    if (msgTimer) clearInterval(msgTimer);
+    msgTimer = setInterval(function(){
+      if (!document.hidden){
+        loadMessages({silent:false});
+      }
+    }, 15000);
+  }
+
+  msgBtn.addEventListener('click', function(ev){
+
+    ev.stopPropagation();
+
+    var next = msgPanel.hidden;
+
+    msgPanel.hidden = !next;
+    msgBtn.setAttribute('aria-expanded', String(next));
+
+    if (next){
+      setUnread(0);
+      renderMessages();
+      loadMessages({silent:true});
+    }
+
+    render();
+
+  });
+
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden){
+      loadMessages({silent:false});
+    }
+  });
+
+  /* ====================================
+     iframe 加载
+     ==================================== */
 
   frame.addEventListener('load', function(){
+
     loading.classList.add('off');
+
+    try{
+
+      var content = frame.contentDocument;
+
+      if (content){
+
+        content.addEventListener(
+          'pointerdown',
+          dismissAccountPanel
+        );
+
+      }
+
+    }catch(e){}
+
   });
 
   window.addEventListener('hashchange', function(){
+
     var t = location.hash.replace('#','');
-    if (TABS[t] && t !== cur) open(t);
+
+    if (!t || t === cur){
+      return;
+    }
+
+    if (!TABS[t] || !canSeeTab(t) || !TABS[t].need(G)){
+      if (cur){
+        history.replaceState(null, '', '#' + cur);
+      }
+      return;
+    }
+
+    open(t);
+
   });
 
-  /* ───────── 启动 ───────── */
-  pullProfile().then(function(sig){
-    if (sig !== G.sig) {
-      if (G.sig) { G.prevSig = G.sig; G.ent = false; }
-      G.sig = sig;
-      save();
-    }
-    var init = location.hash.replace('#','');
-    if (!TABS[init]) {
-      init = G.sig ? (G.ent ? 'match' : 'enterprises') : 'collect';
-    }
-    if (init === 'match' && !G.ent) init = 'enterprises';
-    open(init);
-  });
+  /* ====================================
+     启动工作台
+     ==================================== */
+
+  accountReady
+
+    .then(function(res){
+
+      account = res && res.user ? res.user : null;
+
+      setupEvents(res || {});
+
+      return pullProfile(selectedEventId);
+
+    })
+
+    .then(function(sig){
+
+      if (!sig || sig !== G.sig){
+
+        G.prevSig = sig ? G.sig : '';
+        G.ent = false;
+        G.sig = sig;
+
+        save();
+
+      }
+
+      initMessages();
+
+      var init = location.hash.replace('#','');
+
+      if (
+        !TABS[init] ||
+        !canSeeTab(init) ||
+        !TABS[init].need ||
+        !TABS[init].need(G)
+      ){
+
+        init = isMaintUser()
+          ? 'enterprises'
+          : (G.sig ? 'match' : 'collect');
+
+      }
+
+      open(init);
+      loadMessages({silent:true});
+
+    });
+
 })();
 </script>
+
 </body>
 </html>

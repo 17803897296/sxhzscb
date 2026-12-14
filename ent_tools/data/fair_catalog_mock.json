@@ -1,0 +1,72 @@
+[
+  {
+    "fair_id": "EV-43EAA960",
+    "name": "2026冬季校园双选会（虚构）",
+    "school": "南京大学",
+    "school_group": "NJU",
+    "city": "南京",
+    "batch": "2026冬季",
+    "held_on": "2026-12-06",
+    "starts_at": "2026-12-06T09:00:00+08:00",
+    "ends_at": "2026-12-06T17:00:00+08:00"
+  },
+  {
+    "fair_id": "EV-06E38FF7",
+    "name": "2026冬季补录双选会（虚构）",
+    "school": "南京大学",
+    "school_group": "NJU",
+    "city": "南京",
+    "batch": "2026冬季",
+    "held_on": "2026-12-20",
+    "starts_at": "2026-12-20T09:00:00+08:00",
+    "ends_at": "2026-12-20T17:00:00+08:00"
+  },
+  {
+    "fair_id": "FAIR-64U75QJ9",
+    "name": "南京大学 2026 届秋季仙林大型双选会",
+    "school": "南京大学",
+    "school_group": "NJU",
+    "city": "南京",
+    "venue": "南大仙林校区方肇周体育馆二楼乒羽馆",
+    "batch": "2026秋季",
+    "held_on": "2026-11-15",
+    "starts_at": "2026-11-15T09:00:00+08:00",
+    "ends_at": "2026-11-15T17:00:00+08:00"
+  },
+  {
+    "fair_id": "MOCK-SEU-1203",
+    "name": "东南大学 2026 冬季双选会（模拟目录）",
+    "school": "东南大学",
+    "school_group": "SEU",
+    "city": "南京",
+    "batch": "2026冬季",
+    "held_on": "2026-12-03"
+  },
+  {
+    "fair_id": "MOCK-NJAU-1208",
+    "name": "南京农业大学 2026 冬季双选会（模拟目录）",
+    "school": "南京农业大学",
+    "school_group": "NJAU",
+    "city": "南京",
+    "batch": "2026冬季",
+    "held_on": "2026-12-08"
+  },
+  {
+    "fair_id": "MOCK-NJUPT-1205",
+    "name": "南京邮电大学 2026 冬季双选会（模拟目录）",
+    "school": "南京邮电大学",
+    "school_group": "NJUPT",
+    "city": "南京",
+    "batch": "2026冬季",
+    "held_on": "2026-12-05"
+  },
+  {
+    "fair_id": "MOCK-NJUST-1122",
+    "name": "南京理工大学 2026 秋季双选会（模拟目录）",
+    "school": "南京理工大学",
+    "school_group": "NJUST",
+    "city": "南京",
+    "batch": "2026秋季",
+    "held_on": "2026-11-22"
+  }
+]

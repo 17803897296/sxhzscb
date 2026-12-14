@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>现场记录审核 · CareerSafari</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f9;color:#16181d;
+ font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:18px;margin:0 0 4px}
+.sub{color:#8b94a3;font-size:12px;margin-bottom:16px}
+a{color:#2f5bd3;text-decoration:none}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:#fff;
+ border:1px solid #e3e8f0;border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.bar label{font-size:12px;color:#6b7280;display:flex;gap:6px;align-items:center}
+select,textarea,input{font:inherit;font-size:13px;border:1px solid #d8dfea;border-radius:7px;
+ padding:5px 8px;background:#fff;color:#16181d}
+button{font:inherit;font-size:12.5px;border:1px solid #cfdcef;background:#fff;color:#2f5bd3;
+ border-radius:7px;padding:4px 12px;cursor:pointer}
+button:hover{background:#f3f7fe}
+button.primary{background:#2f5bd3;border-color:#2f5bd3;color:#fff}
+button.primary:hover{background:#274cb3}
+button.danger{color:#b42318;border-color:#f0c9c5}
+button:disabled{opacity:.55;cursor:default}
+.sec{background:#fff;border:1px solid #e3e8f0;border-radius:10px;padding:12px 14px;margin-top:14px}
+.sec h2{font-size:13.5px;margin:0 0 8px;font-weight:650}
+.sec h2 em{font-style:normal;font-weight:400;font-size:11px;color:#9aa1ad;margin-left:6px}
+.muted{color:#8b94a3;font-size:12px}
+.rec{border:1px solid #edf0f5;border-radius:10px;padding:12px;margin-top:10px;background:#fbfcfe}
+.rec-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.rec-h b{font-size:14px}
+.badge{font-size:11px;padding:1px 8px;border-radius:99px;background:#eef2f8;color:#5b6675}
+.badge.raw{background:#fff4e5;color:#9a5b00}
+.badge.approved{background:#e8f5ec;color:#177245}
+.badge.rejected{background:#fdecea;color:#a61b1b}
+.rec-body{display:flex;gap:12px;margin-top:8px}
+.thumb{width:96px;height:96px;object-fit:cover;border-radius:8px;border:1px solid #e3e8f0;
+ background:#eef1f6;cursor:zoom-in;flex:none}
+.rec-main{flex:1;min-width:0}
+.line{font-size:12.5px;color:#4b5563;margin-top:4px;word-break:break-word}
+.line b{color:#16181d}
+details{margin-top:6px}
+details summary{cursor:pointer;font-size:12px;color:#2f5bd3}
+pre{margin:6px 0 0;padding:8px;background:#f2f4f8;border-radius:7px;font-size:11.5px;
+ white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}
+.cand{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chip{font-size:11.5px;border:1px solid #d8dfea;background:#fff;border-radius:99px;padding:1px 9px;
+ cursor:pointer;color:#3b4a63}
+.chip:hover{border-color:#2f5bd3;color:#2f5bd3}
+.row2{display:flex;gap:8px;align-items:flex-start;margin-top:8px;flex-wrap:wrap}
+.row2 textarea{flex:1;min-width:240px;min-height:54px;resize:vertical}
+.msg{font-size:12px;color:#8b94a3;margin-left:4px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:5px 8px;border-top:1px solid #eef1f6}
+th{color:#6b7280;font-weight:600;font-size:11.5px}
+.ok{color:#177245}.no{color:#c4c9d2}
+.sim{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:6px 0;border-top:1px solid #eef1f6;font-size:12.5px}
+.sim:first-of-type{border-top:0}
+.sim b{font-size:12.5px}
+.tag{font-size:11px;color:#5b6675;background:#eef2f8;border-radius:99px;padding:0 7px}
+#gate{display:none;background:#fff;border:1px solid #e3e8f0;border-radius:10px;padding:18px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>现场记录审核</h1>
+  <div class="sub">现场只拍/只记；这里赛后按字段确认。确认后才进入下一场的「上一场现场记录」。</div>
+
+  <div id="gate">请先<a href="/login">登录</a>后再审核。</div>
+
+  <div id="app" hidden>
+    <div class="bar">
+      <label>场次 <select id="event"></select></label>
+      <label>状态
+        <select id="status">
+          <option value="raw">待审</option>
+          <option value="approved">已通过</option>
+          <option value="rejected">已拒绝</option>
+          <option value="">全部</option>
+        </select>
+      </label>
+      <button id="refresh">刷新</button>
+      <span class="muted" id="hint"></span>
+    </div>
+
+    <div class="sec">
+      <h2>下一场先搜这些 <em>同批次 / 同地点 / 同校场次，模拟目录</em></h2>
+      <div id="sim" class="muted">—</div>
+    </div>
+
+    <div class="sec">
+      <h2>审核队列 <em id="count"></em></h2>
+      <div id="list"><div class="muted">加载中…</div></div>
+    </div>
+
+    <div class="sec">
+      <h2>已审核信息覆盖 <em>只统计已通过字段</em></h2>
+      <div id="cov"><div class="muted">—</div></div>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  var me=null, events=[], current="";
+  var $=function(id){ return document.getElementById(id); };
+
+  function el(tag,cls,text){
+    var n=document.createElement(tag);
+    if(cls) n.className=cls;
+    if(text!=null) n.textContent=text;
+    return n;
+  }
+  function getJSON(url){
+    return fetch(url,{credentials:'same-origin',cache:'no-store'}).then(function(r){
+      return r.json().then(function(j){ return {status:r.status,j:j}; });
+    });
+  }
+  function postJSON(url,body){
+    return fetch(url,{method:'POST',credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+      .then(function(r){ return r.json().then(function(j){ return {status:r.status,j:j}; }); });
+  }
+
+  function boot(tries){
+    tries=typeof tries==='number'?tries:0;
+    getJSON('/api/auth/me').then(function(r){
+      if((r.status!==200||!r.j||!r.j.login)&&tries<3){
+        setTimeout(function(){ boot(tries+1); },400);
+        return;
+      }
+      if(r.status!==200||!r.j||!r.j.login){ $('gate').style.display='block'; return; }
+      me=r.j; events=(me.events||[]).slice();
+      if(!events.length){ $('gate').textContent='这个账号还没有可审核的场次。'; $('gate').style.display='block'; return; }
+      $('app').hidden=false;
+      var sel=$('event');
+      events.forEach(function(e){
+        var o=el('option',null,(e.held_on||'')+' '+e.name);
+        o.value=e.event_id; sel.appendChild(o);
+      });
+      var q=new URLSearchParams(location.search).get('event_id');
+      current=q||events[0].event_id;
+      sel.value=current;
+      sel.onchange=function(){ current=sel.value; refresh(); };
+      $('status').onchange=refresh;
+      $('refresh').onclick=refresh;
+      refresh();
+    }).catch(function(){ $('gate').style.display='block'; });
+  }
+
+  function refresh(){
+    loadSimilar(); loadList(); loadCoverage();
+  }
+
+  function loadSimilar(){
+    $('sim').textContent='加载中…';
+    getJSON('/api/fair/similar-events?event_id='+encodeURIComponent(current)).then(function(r){
+      var box=$('sim'); box.textContent='';
+      if(!r.j||!r.j.ok){ box.textContent='（还没有这个场次的检索目录）'; return; }
+      if(!r.j.items.length){ box.textContent='没有同批次/同地点的其它场次。'; return; }
+      r.j.items.forEach(function(x){
+        var row=el('div','sim');
+        row.appendChild(el('b',null,x.name||x.fair_id));
+        row.appendChild(el('span','muted',(x.held_on||'')+' '+x.school+' · '+x.city));
+        (x.why||[]).forEach(function(w){ row.appendChild(el('span','tag',w)); });
+        row.appendChild(el('span','muted','已审核 '+x.approved_records+' 条'+
+          (x.approved_companies&&x.approved_companies.length?
+            '（'+x.approved_companies.slice(0,3).join('、')+'）':'')));
+        box.appendChild(row);
+      });
+    }).catch(function(){ $('sim').textContent='搜索失败'; });
+  }
+
+  function factString(cands){
+    return (cands||[]).map(function(c){ return c.field+'='+c.value; }).join(';');
+  }
+
+  function loadList(){
+    var st=$('status').value;
+    $('list').textContent='加载中…';
+    var url='/api/fair/site-records?event_id='+encodeURIComponent(current)+
+            (st?('&status='+encodeURIComponent(st)):'');
+    getJSON(url).then(function(r){
+      var box=$('list'); box.textContent='';
+      if(r.status===401){ $('gate').style.display='block'; $('app').hidden=true; return; }
+      if(!r.j||!r.j.ok){ box.textContent='读取失败'; return; }
+      var items=r.j.items||[];
+      $('count').textContent=items.length+' 条';
+      if(!items.length){ box.appendChild(el('div','muted','这个筛选下没有记录。')); return; }
+      items.forEach(function(x){ box.appendChild(recordCard(x)); });
+      var pending=items.some(function(x){ return x.ocr_status==='pending'; });
+      if(pending) setTimeout(loadList,3000);
+    }).catch(function(){ $('list').textContent='读取失败'; });
+  }
+
+  function recordCard(x){
+    var card=el('div','rec');
+    var h=el('div','rec-h');
+    h.appendChild(el('b',null,x.company));
+    h.appendChild(el('span','badge '+x.review_status,
+      x.review_status==='raw'?'待审':(x.review_status==='approved'?'已通过':'已拒绝')));
+    h.appendChild(el('span','muted',x.fair_id+' · '+x.created_at+(x.kind==='photo'?' · 照片':' · 文字')));
+    card.appendChild(h);
+    var body=el('div','rec-body');
+    if(x.has_photo&&x.photo_url){
+      var img=el('img','thumb'); img.src=x.photo_url; img.alt='现场照片';
+      img.onclick=function(){ window.open(x.photo_url,'_blank'); };
+      body.appendChild(img);
+    }
+    var main=el('div','rec-main');
+    if(x.raw_text){ var l=el('div','line'); l.appendChild(el('b',null,'现场原文：')); l.appendChild(document.createTextNode(x.raw_text)); main.appendChild(l); }
+    if(x.ocr_status!=='none'){
+      var st={pending:'识别中…',done:'已识别',failed:'没认出文字'}[x.ocr_status]||x.ocr_status;
+      var od=el('details');
+      od.appendChild(el('summary',null,'OCR '+st));
+      if(x.ocr_text){ od.appendChild(el('pre',null,x.ocr_text)); }
+      main.appendChild(od);
+    }
+    if(x.candidates&&x.candidates.length){
+      var cc=el('div','cand');
+      x.candidates.forEach(function(c){ cc.appendChild(el('span','chip',c.field+'：'+c.value)); });
+      main.appendChild(cc);
+    }
+    if(x.review_status==='raw'){
+      var row=el('div','row2');
+      var ta=el('textarea'); ta.placeholder='字段=值;字段=值（如 薪资=税前9000-11000;住宿=提供宿舍）';
+      ta.value=factString(x.candidates);
+      row.appendChild(ta);
+      var ok=el('button','primary','通过');
+      var no=el('button','danger','拒绝');
+      var msg=el('span','msg');
+      ok.onclick=function(){
+        var txt=ta.value.trim();
+        if(!txt){ msg.textContent='至少确认一个字段。'; return; }
+        ok.disabled=no.disabled=true; msg.textContent='保存中…';
+        postJSON('/api/fair/site-review',{record_id:x.record_id,action:'approve',facts:txt})
+          .then(function(r){
+            if(!r.j||!r.j.ok){ ok.disabled=no.disabled=false; msg.textContent=(r.j&&r.j.error)||'保存失败'; return; }
+            refresh();
+          }).catch(function(){ ok.disabled=no.disabled=false; msg.textContent='网络不通'; });
+      };
+      no.onclick=function(){
+        ok.disabled=no.disabled=true; msg.textContent='保存中…';
+        postJSON('/api/fair/site-review',{record_id:x.record_id,action:'reject'})
+          .then(function(r){
+            if(!r.j||!r.j.ok){ ok.disabled=no.disabled=false; msg.textContent=(r.j&&r.j.error)||'保存失败'; return; }
+            refresh();
+          }).catch(function(){ ok.disabled=no.disabled=false; msg.textContent='网络不通'; });
+      };
+      row.appendChild(ok); row.appendChild(no); row.appendChild(msg);
+      main.appendChild(row);
+    } else if(x.review_status==='approved'){
+      main.appendChild(el('div','line muted','已通过：'+x.reviewed_at));
+    }
+    body.appendChild(main);
+    card.appendChild(body);
+    return card;
+  }
+
+  function loadCoverage(){
+    $('cov').textContent='加载中…';
+    getJSON('/api/fair/coverage?event_id='+encodeURIComponent(current)).then(function(r){
+      var box=$('cov'); box.textContent='';
+      if(!r.j||!r.j.ok||!r.j.items||!r.j.items.length){
+        box.appendChild(el('div','muted','这个场次还没有已通过的字段。')); return;
+      }
+      var fields=['薪资','住宿','作息','工作地','职责'];
+      var t=el('table');
+      var tr=el('tr');
+      tr.appendChild(el('th',null,'企业'));
+      fields.forEach(function(f){ tr.appendChild(el('th',null,f)); });
+      tr.appendChild(el('th',null,'记录'));
+      t.appendChild(tr);
+      r.j.items.forEach(function(it){
+        var row=el('tr');
+        row.appendChild(el('td',null,it.company));
+        fields.forEach(function(f){
+          row.appendChild(el('td',it.fields[f]?'ok':'no',it.fields[f]?'✓':'—'));
+        });
+        row.appendChild(el('td','muted',String(it.records)));
+        t.appendChild(row);
+      });
+      box.appendChild(t);
+    }).catch(function(){ $('cov').textContent='读取失败'; });
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

@@ -4,92 +4,92 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>企业端 · 参会企业名单导入</title>
+  
   <style>
     /* ============================================================
        企业端：名单导入工作台
        定位：我们自己（采集 / 组委会）用，不是企业 HR 的自助入口。
        所以这一页只做一件事 —— 把参会名单交上来，让搜索按名单
        逐家补齐档案与岗位。岗位信息统一从采集端来。
-       视觉沿用报告端的设计系统：editorial clarity，白卡 + 细线 +
-       一个蓝 accent，不用深色终端风。
+       视觉沿用工作台的暖灰背景、白卡和蓝色主操作。
        ============================================================ */
     :root {
-      --bg: #f7faff;
+      --bg: #f6f7fc;
       --surface: #ffffff;
-      --surface-2: #fbfcfe;
-      --ink: #16181d;
-      --ink-2: #3f4550;
-      --muted: #6b7280;
-      --faint: #9aa1ad;
-      --line: #e6e8ec;
-      --line-2: #dfe3ea;
-      --accent: #2f5bd3;
-      --accent-ink: #2449ad;
-      --accent-soft: #eef3fe;
-      --ok: #1f7a4d;
-      --ok-soft: #e8f3ec;
-      --radius: 16px;
-      --shadow: 0 18px 48px -30px rgba(47, 91, 211, .22);
+      --surface-2: #f8fbff;
+      --ink: #17233b;
+      --ink-2: #3b4b65;
+      --muted: #64748b;
+      --faint: #64748b;
+      --line: rgba(53,64,111,.12);
+      --line-2: rgba(53,64,111,.18);
+      --accent: #4966d8;
+      --accent-ink: #3854bf;
+      --accent-soft: #edf0ff;
+      --ok: #38624a;
+      --ok-soft: #f0f6f2;
+      --radius: 18px;
+      --shadow: 0 4px 24px rgba(0,0,0,.04);
+      --ease: .25s cubic-bezier(.25,.1,.25,1);
     }
     * { box-sizing: border-box; }
     html { -webkit-text-size-adjust: 100%; }
     body {
       margin: 0;
-      background: radial-gradient(circle at 50% 0, #ffffff 0, #f7faff 54%, #f3f7ff 100%);
+      background: var(--bg);
       color: var(--ink);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC",
                    "Microsoft YaHei", sans-serif;
       font-size: 14px;
       line-height: 1.6;
+      font-variant-numeric: tabular-nums;
     }
     button, input, textarea { font: inherit; }
+    button, a, input, textarea { transition: all var(--ease); }
+    button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     .app {
-      width: min(880px, calc(100% - 40px));
+      width: min(952px, calc(100% - 48px));
       margin: 0 auto;
-      padding: 28px 0 56px;
+      padding: 32px 0 56px;
     }
 
     /* ── 顶栏 ─────────────────────────────────────────────── */
-    .topbar { position: sticky; top: 0; z-index: 50; background: rgba(247,250,255,.86);
-      backdrop-filter: saturate(180%) blur(12px); border-bottom: 1px solid var(--line); }
+    .topbar { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,.72);
+      backdrop-filter: blur(20px) saturate(180%); border-bottom: 1px solid var(--line); }
     .topbar-in { max-width: 1120px; margin: 0 auto; padding: 12px 24px;
       display: flex; align-items: center; gap: 20px; }
     .brand { display: flex; align-items: center; gap: 9px; font-weight: 700;
       font-size: 15px; letter-spacing: -.02em; }
-    .brand .mark { width: 22px; height: 22px; border-radius: 6px; background: var(--accent);
-      display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 800; }
+    .brand .mark { width: 22px; height: 22px; border-radius: 7px; background: #ebe8f6;
+      display: grid; place-items: center; color: var(--ink-2); font-size: 12px; font-weight: 700; }
     .fair-tag { margin-left: 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
-      color: var(--accent-ink); background: var(--accent-soft); border: 1px solid #c3cff5;
+      color: var(--ink-2); background: var(--bg); border: 1px solid var(--line);
       border-radius: 20px; padding: 2px 8px; }
     .toplink { margin-left: auto; margin-right: 14px; font-size: 12.5px;
       color: var(--muted); text-decoration: none; }
     .toplink:hover { color: var(--accent); }
 
+    html.embedded .topbar { display: none; }
     /* ── 标题区 ───────────────────────────────────────────── */
-    .hero { margin-bottom: 22px; }
-    .hero h1 {
-      margin: 0 0 8px;
-      font-size: 25px;
-      font-weight: 680;
-      letter-spacing: -.01em;
-      line-height: 1.3;
-    }
+    .hero { margin-bottom: 24px; }
+    .hero h1 { display: flex; align-items: center; }
+    .hero .work-title-icon { background:#e4edff; color:#38549a; }
     .hero p {
-      margin: 0;
+      margin: 7px 0 0;
       max-width: 66ch;
       color: var(--muted);
       font-size: 13.5px;
       line-height: 1.8;
     }
-    .hero p + p { margin-top: 3px; color: #7c8492; font-size: 13px; }
+    .hero p + p { margin-top: 6px; font-size: 13px; }
     .hero p b { color: var(--ink-2); font-weight: 600; white-space: nowrap; }
 
     /* 流程：三个小步骤，弱化存在感但明确顺序 */
     .flow {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       margin: 16px 0 0;
       padding: 0;
       list-style: none;
@@ -101,10 +101,7 @@
       gap: 7px;
       font-size: 12.5px;
       color: var(--muted);
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      padding: 5px 12px 5px 7px;
+      padding: 2px 0;
     }
     .flow li i {
       font-style: normal;
@@ -119,9 +116,10 @@
       font-weight: 650;
       flex: none;
     }
-    .flow li.now { color: var(--ink-2); border-color: #c9d5f2; background: #f8faff; }
-    .flow li.now i { background: var(--accent); color: #fff; }
-    .flow .arrow { color: #c7cdd8; font-size: 12px; }
+    .flow li[aria-current] { color: var(--accent-ink); font-weight:650; }
+    .flow li[aria-current] i { background: var(--accent); color: #fff; }
+    .flow li + li::before { content:""; width:clamp(6px,3vw,34px); height:1px; background:var(--line-2); }
+    @media(max-width:400px){.flow,.flow li{gap:4px}.flow li + li::before{width:5px}}
 
     /* ── 主卡容器（match.js 把名单块挂进 #chat）─────────────── */
     #chat { min-height: 200px; }
@@ -131,14 +129,12 @@
        更大的卡、更松的行距、把「搜索」立成主操作。 */
     #matchbox .mb-card {
       background: var(--surface);
-      border: 1px solid var(--line);
+      border: 0;
       border-radius: var(--radius);
-      padding: 24px 26px 22px;
+      padding: 28px;
       box-shadow: var(--shadow);
     }
-    /* 卡里的 h3 也是「导入参会企业名单」，与页头 h1 一字不差地重复，
-       企业端这一页收掉它，留着蓝竖条反而像多了一个标题。 */
-    #matchbox .mb-card > h3 { display: none; }
+    #matchbox .mb-card > h3 { margin:0 0 12px; }
     #matchbox h3 {
       margin: 0 0 16px;
       font-size: 16.5px;
@@ -147,14 +143,6 @@
       display: flex;
       align-items: center;
       gap: 10px;
-    }
-    #matchbox h3::before {
-      content: "";
-      width: 3px;
-      height: 16px;
-      border-radius: 2px;
-      background: var(--accent);
-      flex: none;
     }
     #matchbox .mb-sub {
       /* 副标题与页头说明重复，页面这一层已经讲清了，收掉更干净 */
@@ -169,16 +157,15 @@
     /* 企业端把网址、粘贴、上传收成一个聊天式输入框。原始控件保留供逻辑使用。 */
     #matchbox .mb-inputs { display: none; }
     #matchbox .roster-composer {
-      border: 1px solid #d9e2f2;
-      border-radius: 23px;
-      background: #fff;
-      box-shadow: 0 8px 28px -20px rgba(47, 91, 211, .24);
-      transition: border-color .16s ease, box-shadow .16s ease;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--surface-2);
+      transition: all var(--ease);
       overflow: hidden;
     }
     #matchbox .roster-composer:focus-within {
-      border-color: #8fa8e4;
-      box-shadow: 0 0 0 4px rgba(47, 91, 211, .09), 0 12px 32px -22px rgba(47, 91, 211, .28);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
     }
     #matchbox .composer-toolbar {
       display: flex;
@@ -189,28 +176,28 @@
     #matchbox .composer-hint { color: var(--faint); font-size: 12px; }
     #matchbox .mb-plus {
       flex: none;
-      width: 38px;
-      height: 38px;
+      padding: 0 12px;
+      width: auto;
+      min-height: 40px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      border-radius: 50%;
-      border: 1px solid #e1e7f3;
-      background: #f3f6fc;
-      color: #364153;
-      font-size: 28px;
-      font-weight: 300;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink-2);
+      font-size: 13px;
+      font-weight: 600;
       line-height: 1;
       cursor: pointer;
       user-select: none;
-      transition: .16s ease;
+      transition: all var(--ease);
     }
     #matchbox .mb-plus:hover {
-      background: #e8effd;
-      border-color: #bcccf0;
-      color: var(--accent);
+      background: #eeebf8;
+      color: var(--ink);
     }
-    #matchbox .mb-plus:focus-visible { outline: 3px solid #a9bff1; outline-offset: 2px; }
+    #matchbox .mb-plus:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     #matchbox #murl { display: none; }
 
     /* 已选文件的小 chip */
@@ -245,7 +232,7 @@
       outline: none;
       box-shadow: none;
     }
-    #matchbox .roster-composer textarea::placeholder { color: #929aaa; }
+    #matchbox .roster-composer textarea::placeholder { color: var(--muted); }
 
     /* 按钮组：搜索是主操作 */
     #matchbox .mb-row {
@@ -263,20 +250,21 @@
       height: 42px;
       font-size: 13.5px;
       font-weight: 620;
-      transition: .16s ease;
+      transition: all var(--ease);
     }
+    #matchbox button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow); }
+    #matchbox button:active:not(:disabled) { transform: translateY(0); }
     #matchbox .mb-ghost {
       background: var(--surface);
       color: var(--ink-2);
       border: 1px solid var(--line-2);
     }
-    #matchbox .mb-ghost:hover { background: #f4f6fa; border-color: #ccd3de; }
+    #matchbox .mb-ghost:hover { background: var(--bg); border-color: var(--line); }
     #matchbox #mlookup {
       background: var(--accent);
       color: #fff;
-      border-radius: 999px;
+      border-radius: 10px;
       margin-left: 0;
-      box-shadow: 0 6px 14px -8px rgba(47, 91, 211, .7);
     }
     #matchbox #mlookup:hover { background: var(--accent-ink); }
     #matchbox .mb-go { background: var(--accent); color: #fff; flex: 1; min-width: 160px; }
@@ -286,13 +274,13 @@
     #matchbox .mb-view {
       background: transparent;
       color: var(--accent);
-      border: 1px solid #b9c8e9;
+      border: 1px solid var(--line);
       margin-left: auto;
     }
-    #matchbox .mb-view:hover { background: #f3f7ff; }
+    #matchbox .mb-view:hover { background: var(--bg); }
     #matchbox .mb-view:disabled {
       background: transparent;
-      color: #b3b9c4;
+      color: var(--muted);
       border-color: var(--line);
       cursor: not-allowed;
     }
@@ -347,14 +335,14 @@
       flex: 1;
       height: 6px;
       border-radius: 999px;
-      background: #eceff4;
+      background: #ebe8f6;
       overflow: hidden;
     }
     .mb-progress .bar {
       height: 100%;
       width: 0;
       border-radius: 999px;
-      background: linear-gradient(90deg, #4f79e0, #2f5bd3);
+      background: var(--accent);
       transition: width .35s ease;
     }
     .mb-progress .pct {
@@ -373,7 +361,7 @@
       gap: 6px;
       font-size: 12px;
       color: var(--muted);
-      background: #f4f6fa;
+      background: var(--bg);
       border: 1px solid var(--line);
       border-radius: 999px;
       padding: 3px 10px;
@@ -395,9 +383,9 @@
       margin-top: 26px;
       padding: 16px 18px;
       border-radius: 12px;
-      background: #fbfbfa;
+      background: var(--bg);
       border: 1px solid var(--line);
-      color: #5b6472;
+      color: var(--muted);
       font-size: 12.6px;
       line-height: 1.85;
     }
@@ -437,35 +425,642 @@
       .fair-tag { font-size: 10px; padding: 1px 6px; white-space: nowrap; margin-left: 0; }
       .toplink { margin-right: 0; font-size: 12px; white-space: nowrap; }
       .app { width: calc(100% - 28px); padding-top: 20px; }
-      .hero h1 { font-size: 21px; }
       .flow li { font-size: 12px; }
-      #matchbox .mb-card { padding: 20px 18px 18px; }
+      #matchbox .mb-card { padding: 20px; }
       #matchbox .composer-hint { display: none; }
       #matchbox .roster-composer textarea { min-height: 105px; }
       #matchbox .mb-view { margin-left: 0; }
+      #matchbox .mb-row { gap:6px; }
+      #matchbox .mb-row button { padding-inline:10px; }
+      #matchbox .composer-toolbar { flex-wrap:wrap; gap:5px; padding-inline:8px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *,*::before,*::after { transition:none!important; animation:none!important; }
+      #matchbox button:hover:not(:disabled) { transform:none; }
+    }
+
+    /* URL 高亮：仅显示层，不改变原 textarea 或提交逻辑 */
+    #matchbox .roster-url-editor { position: relative; }
+    #matchbox .roster-url-editor textarea { position: relative; z-index: 1; }
+    #matchbox .roster-url-editor.url-highlight textarea {
+      color: transparent !important; caret-color: var(--ink);
+      -webkit-text-fill-color: transparent;
+    }
+    #matchbox .roster-url-editor textarea::placeholder {
+      color: var(--muted); -webkit-text-fill-color: var(--muted);
+    }
+    #matchbox .roster-url-mirror {
+      position: absolute; z-index: 0; pointer-events: none;
+      overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word;
+      color: var(--ink); box-sizing: border-box;
+    }
+    #matchbox .roster-url-mirror .url { color: var(--accent); }
+    #matchbox .roster-url-icon {
+      display: none; position: absolute; left: 20px; top: 22px;
+      width: 19px; height: 19px; color: var(--accent);
+      z-index: 2; pointer-events: none;
+    }
+    #matchbox .roster-url-icon svg { width: 100%; height: 100%; display:block; }
+    #matchbox .roster-url-editor.leading-url .roster-url-icon { display: block; }
+    #matchbox .roster-url-editor.leading-url textarea { padding-left: 48px; }
+  
+    /* 圆形上传入口：仅修改外观，保留原上传事件 */
+    #matchbox .composer-toolbar .mb-plus {
+      width: 38px;
+      height: 38px;
+      min-width: 38px;
+      min-height: 38px;
+      padding: 0;
+      border-radius: 50%;
+      font-size: 26px;
+      font-weight: 400;
+      line-height: 1;
+    }
+
+    /* 默认名单：融入导入卡片，不再占用独立按钮区域 */
+    #matchbox .roster-default-note {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      margin: -4px 0 15px;
+      color: var(--muted);
+      font-size: 12.8px;
+      line-height: 1.75;
+    }
+    #matchbox .roster-default-note button.roster-default-link {
+      display: inline;
+      height: auto;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--accent);
+      font-size: inherit;
+      font-weight: 500;
+      line-height: inherit;
+      white-space: nowrap;
+      box-shadow: none;
+      transform: none;
+    }
+    #matchbox .roster-default-note button.roster-default-link:hover:not(:disabled) {
+      background: transparent;
+      color: var(--accent-ink);
+      text-decoration: underline;
+      box-shadow: none;
+      transform: none;
+    }
+    #matchbox .roster-default-note button.roster-default-link:disabled {
+      opacity: .5;
+      cursor: default;
+    }
+        /* 隐藏独立进度条 */
+    #matchbox .mb-progress {
+        display: none !important;
+    }
+
+    /* 隐藏正常搜索过程中的状态提示 */
+    #matchbox #mstat {
+        display: none !important;
+    }
+
+    /* 仅搜索失败时显示错误提示 */
+    #matchbox #mstat.warn {
+        display: block !important;
+    }
+
+    /* 搜索按钮：保留原始文字与事件，仅用图标呈现状态 */
+    #matchbox .composer-toolbar #mlookup {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      min-width: 38px;
+      min-height: 38px;
+      padding: 0;
+      border-radius: 50%;
+      font-size: 0;
+      line-height: 0;
+      gap: 0;
+      overflow: hidden;
+    }
+    #matchbox .composer-toolbar #mlookup > * { display: none; }
+    #matchbox .composer-toolbar #mlookup::before {
+      content: "";
+      display: block;
+      width: 20px;
+      height: 20px;
+      flex: none;
+      background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M5 12l7-7 7 7'/%3E%3C/svg%3E");
+    }
+    #matchbox .composer-toolbar #mlookup.is-searching::before {
+      width: 18px;
+      height: 18px;
+      background: none;
+      border: 2px solid rgba(255,255,255,.35);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: roster-search-spin .8s linear infinite;
+    }
+    #matchbox .composer-toolbar #mlookup.is-searching {
+      cursor: wait;
+      transform: none;
+      box-shadow: none;
+      opacity: 1;
+      background: var(--accent);
+    }
+    @keyframes roster-search-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      #matchbox .composer-toolbar #mlookup.is-searching::before { animation: none; }
+    }
+        /* 隐藏企业数量显示 */
+    #matchbox .composer-toolbar .mb-label {
+        display: none !important;
+    }
+
+    /* 发送按钮保持右对齐 */
+    #matchbox .composer-toolbar #mlookup {
+        margin-left: auto;
+    }
+
+    /* ── 运营台：场次条 / 功能卡 ─────────────────────────── */
+    [hidden] { display: none !important; }
+    .ops-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px 16px;
+      flex-wrap: wrap;
+      margin: 0 0 16px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+    .ops-event {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1 1 300px;
+      min-width: 0;
+    }
+    .ops-label {
+      flex: none;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: .03em;
+      white-space: nowrap;
+    }
+    .ops-event select {
+      flex: 1;
+      min-width: 0;
+      height: 36px;
+      padding: 0 34px 0 12px;
+      border: 1px solid var(--line-2);
+      border-radius: 10px;
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 11px center;
+      background-size: 13px;
+    }
+    .ops-event select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .ops-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+      margin-left: auto;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .ops-pill::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: .7;
+    }
+    .ops-pill.muted { background: var(--bg); color: var(--muted); }
+
+    .ops-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.04fr) minmax(0, .96fr);
+      gap: 16px;
+      margin-top: 18px;
+    }
+    .ops-card {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 22px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .ops-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .ops-card-head h2 {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 660;
+      letter-spacing: -.01em;
+    }
+    .ops-card-head h2 .dot {
+      display: grid;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      flex: none;
+    }
+    .ops-card-head p {
+      margin: 5px 0 0 30px;
+      color: var(--muted);
+      font-size: 12.3px;
+      line-height: 1.6;
+    }
+    .ops-badge {
+      flex: none;
+      padding: 3px 9px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .ops-search-row { display: flex; gap: 8px; }
+    .ops-input,
+    .ops-textarea {
+      width: 100%;
+      border: 1px solid var(--line-2);
+      border-radius: 11px;
+      background: var(--surface-2);
+      color: var(--ink);
+      transition: all var(--ease);
+    }
+    .ops-input { height: 40px; padding: 0 12px; font-size: 13px; }
+    .ops-textarea {
+      min-height: 76px;
+      padding: 10px 12px;
+      font-size: 13px;
+      line-height: 1.65;
+      resize: vertical;
+    }
+    .ops-input::placeholder,
+    .ops-textarea::placeholder { color: var(--muted); }
+    .ops-input:focus,
+    .ops-textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      background: #fff;
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      flex: none;
+      height: 40px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 11px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-ink);
+      transform: translateY(-1px);
+      box-shadow: var(--shadow);
+    }
+    .btn-primary:disabled { opacity: .6; cursor: wait; transform: none; box-shadow: none; }
+    .btn-primary svg { width: 15px; height: 15px; flex: none; }
+    .ops-status {
+      min-height: 18px;
+      margin-top: 9px;
+      color: var(--muted);
+      font-size: 12.2px;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+    .ops-status.ok { color: var(--ok); }
+    .ops-status.err { color: #a4493f; }
+    .notice-list,
+    .msg-history {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+      padding-right: 2px;
+      max-height: 320px;
+      overflow: auto;
+    }
+    .notice-item {
+      display: block;
+      padding: 11px 12px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--surface-2);
+      color: inherit;
+      text-decoration: none;
+    }
+    .notice-item:hover {
+      border-color: rgba(73,102,216,.4);
+      background: #fff;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 14px rgba(30,40,80,.06);
+    }
+    .notice-title {
+      display: block;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.55;
+      overflow-wrap: anywhere;
+    }
+    .notice-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 11.5px;
+      flex-wrap: wrap;
+    }
+    .notice-src {
+      max-width: 100%;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .notice-kind {
+      flex: none;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: .02em;
+    }
+    .notice-kind.notice {
+      background: rgba(120, 130, 155, .14);
+      color: var(--muted);
+    }
+    .notice-info {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .notice-arrow { margin-left: auto; color: var(--muted); font-size: 13px; }
+    .empty-note {
+      padding: 16px 10px;
+      border: 1px dashed var(--line-2);
+      border-radius: 11px;
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 12.3px;
+      text-align: center;
+    }
+    .msg-form { display: flex; flex-direction: column; gap: 8px; }
+    .msg-form-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .msg-form-foot .ops-status { flex: 1; margin-top: 0; }
+    .msg-item {
+      padding: 11px 12px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--surface-2);
+    }
+    .msg-item-title {
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+    .msg-item-body {
+      margin-top: 3px;
+      color: var(--ink-2);
+      font-size: 12.3px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .msg-item-meta { margin-top: 6px; color: var(--muted); font-size: 11.2px; }
+    .userdb-card { margin-top: 16px; }
+    .userdb-head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+    .btn-sm { height: 32px; padding: 0 12px; font-size: 12px; border-radius: 9px; }
+    .userdb-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 4px;
+      padding-right: 2px;
+      max-height: 360px;
+      overflow: auto;
+    }
+    .user-item {
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--surface-2);
+    }
+    .user-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .user-name {
+      min-width: 0;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 650;
+      overflow-wrap: anywhere;
+    }
+    .user-account {
+      margin-left: 6px;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+    .role-pill {
+      flex: none;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      font-size: 11px;
+      font-weight: 650;
+    }
+    .role-pill.muted { background: rgba(120, 130, 155, .14); color: var(--muted); }
+    .user-meta {
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 11.5px;
+      line-height: 1.55;
+      overflow-wrap: anywhere;
+    }
+    .user-profiles { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+    .profile-chip {
+      padding: 3px 8px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--ink-2);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    @media (max-width: 760px) {
+      .ops-grid { grid-template-columns: 1fr; }
+      .ops-card { padding: 18px; }
+      .ops-pill { margin-left: 0; }
     }
   </style>
+  <script>if (window.self !== window.top) document.documentElement.classList.add("embedded");</script>
 </head>
 <body>
 <div class="topbar">
   <div class="topbar-in">
     <div class="brand"><span class="mark">C</span>CareerSafari<span class="fair-tag">双选会</span></div>
-    <a class="toplink" href="/" title="回到四端工作台（采集 / 企业 / 匹配）">← 四端工作台</a>
   </div>
 </div>
 <main class="app">
   <section class="hero">
-    <h1>导入参会企业名单</h1>
-    <p>上传名单文件、贴一个网址，或直接粘贴，<b>一行一家</b>。</p>
-    <p>搜索会按名单<b>逐家补齐企业档案与岗位</b>，没抓到的也保留在名单里；补完的结论直接进匹配端排行。</p>
+    <h1 class="work-title"><span class="work-title-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 20V6l9-2v16m0-11h5v11M8 9v1m3-2v1m-3 4v1m3-2v1"/></svg></span>双选会企业</h1>
+    <p class="work-intro">管理每场双选会的参会名单、南京双选会公告查询与场次提醒。</p>
+  </section>
+
+  <section class="ops-bar" aria-label="当前场次">
+    <div class="ops-event" id="eventField" hidden>
+      <label class="ops-label" for="eventPick">当前场次</label>
+      <select id="eventPick" aria-label="选择双选会场次"></select>
+    </div>
+    <span class="ops-pill muted" id="rosterPill">名单读取中…</span>
   </section>
 
   <!-- 名单导入块挂在这里（rosterOnly 模式）。企业岗位信息统一由采集端
        从公开来源获取，这一页不再接受企业自助粘贴岗位。 -->
   <section id="chat"></section>
 
- 
+  <section class="ops-grid">
+    <article class="ops-card" id="noticeCard">
+      <header class="ops-card-head">
+        <div>
+          <h2><span class="dot" aria-hidden="true">⌕</span>南京双选会信息与公告</h2>
+          <p>手动查询南京高校双选会举办信息与公告</p>
+        </div>
+        <span class="ops-badge" id="noticeStamp" hidden></span>
+      </header>
+      <div class="ops-search-row">
+        <input class="ops-input" id="noticeQ" type="search" maxlength="40"
+               placeholder="学校或关键词（留空查南京高校）" aria-label="学校或关键词">
+        <button class="btn-primary" id="noticeGo" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span id="noticeGoLabel">查询</span>
+        </button>
+      </div>
+      <div class="ops-status" id="noticeStatus" role="status"></div>
+      <div class="notice-list" id="noticeList"></div>
+    </article>
+
+    <article class="ops-card" id="msgCard">
+      <header class="ops-card-head">
+        <div>
+          <h2><span class="dot" aria-hidden="true">✦</span>场次提醒</h2>
+          <p>发送到当前场次学生的消息中心</p>
+        </div>
+      </header>
+      <form class="msg-form" id="msgForm">
+        <input class="ops-input" id="msgTitle" maxlength="80" required
+               placeholder="标题（如：今晚 8 点名单更新）" aria-label="提醒标题">
+        <textarea class="ops-textarea" id="msgBody" maxlength="500"
+                  placeholder="内容（可选）" aria-label="提醒内容"></textarea>
+        <div class="msg-form-foot">
+          <div class="ops-status" id="msgStatus" role="status"></div>
+          <button class="btn-primary" id="msgSend" type="submit">发送提醒</button>
+        </div>
+      </form>
+      <div class="msg-history" id="msgHistory"></div>
+    </article>
+  </section>
+
+  <article class="ops-card userdb-card" id="userDbCard">
+    <header class="ops-card-head">
+      <div>
+        <h2><span class="dot" aria-hidden="true">◉</span>用户数据库</h2>
+        <p>查看已注册账号、角色与各场次画像状态</p>
+      </div>
+      <div class="userdb-head-actions">
+        <span class="ops-badge" id="userDbBadge" hidden></span>
+        <button class="btn-primary btn-sm" id="userDbRefresh" type="button">刷新</button>
+      </div>
+    </header>
+    <div class="ops-status" id="userDbStatus" role="status"></div>
+    <div class="userdb-list" id="userDbList"></div>
+  </article>
 </main>
+
+<script>
+  window.fairEventId = function () {
+    try {
+      var m = /[?&]event_id=([^&]+)/.exec(location.search || "");
+      if (m) {
+        var v = decodeURIComponent(m[1]).trim();
+        if (v) {
+          try { localStorage.setItem("fair_event_id", v); } catch (e) {}
+          return v;
+        }
+      }
+    } catch (e) {}
+    try { return localStorage.getItem("fair_event_id") || ""; } catch (e) { return ""; }
+  };
+</script>
 
 <script>
   (async () => {
@@ -528,10 +1123,84 @@
       const toolbar = document.createElement("div");
       toolbar.className = "composer-toolbar";
       card.insertBefore(composer, inputs);
-      composer.appendChild(ta);
+      // 复用 match.js 原有默认名单按钮及其事件，只调整位置和显示形式。
+      const defaultButton = Array.from(card.querySelectorAll("button"))
+        .find(btn => /(?:内置|默认)名单/.test(btn.textContent));
+      if (defaultButton) {
+        const countMatch = defaultButton.textContent.match(/(\d+)\s*家/);
+        const defaultNote = document.createElement("div");
+        defaultNote.className = "roster-default-note";
+        const copy = document.createElement("span");
+        copy.textContent = countMatch
+          ? "系统提供 " + countMatch[1] + " 家企业的默认参会名单，也可导入其他名单。"
+          : "系统提供默认参会名单，也可导入其他名单。";
+        defaultButton.classList.add("roster-default-link");
+        defaultButton.textContent = "";
+        defaultButton.title = "将默认名单载入下方输入框";
+        defaultNote.append(copy, defaultButton);
+        card.insertBefore(defaultNote, composer);
+      }
+
+      // 仅增强原有输入框的显示，不接管搜索或上传。
+      const editor = document.createElement("div");
+      editor.className = "roster-url-editor";
+      const mirror = document.createElement("div");
+      mirror.className = "roster-url-mirror";
+      mirror.setAttribute("aria-hidden", "true");
+      const icon = document.createElement("span");
+      icon.className = "roster-url-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>';
+      composer.appendChild(editor);
+      editor.append(mirror, ta, icon);
+      let previousValue = null;
+      function syncUrlHighlight() {
+        const value = ta.value;
+        if (previousValue !== value) {
+          previousValue = value;
+          const urls = Array.from(value.matchAll(/https?:\/\/[^\s<>"']+/gi))
+            .map(m => ({ index: m.index, text: m[0].replace(/[),.;!?，。；！？）]+$/g, "") }))
+            .filter(m => { try { return !!new URL(m.text).hostname; } catch (_) { return false; } });
+          editor.classList.toggle("url-highlight", urls.length > 0);
+          editor.classList.toggle("leading-url", urls.length > 0 && urls[0].index === 0);
+          mirror.replaceChildren();
+          if (urls.length) {
+            let cursor = 0;
+            for (const u of urls) {
+              mirror.append(document.createTextNode(value.slice(cursor, u.index)));
+              const span = document.createElement("span");
+              span.className = "url";
+              span.textContent = u.text;
+              mirror.append(span);
+              cursor = u.index + u.text.length;
+            }
+            mirror.append(document.createTextNode(value.slice(cursor) + "\u200b"));
+          }
+        }
+        if (!editor.classList.contains("url-highlight")) return;
+        const style = getComputedStyle(ta);
+        for (const key of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing", "wordSpacing", "textIndent", "textAlign", "whiteSpace", "overflowWrap", "wordBreak", "tabSize", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]) {
+          mirror.style[key] = style[key];
+        }
+        mirror.style.top = ta.offsetTop + ta.clientTop + "px";
+        mirror.style.left = ta.offsetLeft + ta.clientLeft + "px";
+        mirror.style.width = ta.clientWidth + "px";
+        mirror.style.height = ta.clientHeight + "px";
+        mirror.scrollTop = ta.scrollTop;
+        mirror.scrollLeft = ta.scrollLeft;
+      }
+      ta.addEventListener("input", syncUrlHighlight);
+      ta.addEventListener("scroll", syncUrlHighlight);
+      if (typeof ResizeObserver !== "undefined") new ResizeObserver(syncUrlHighlight).observe(ta);
+      // 内置名单和上传逻辑可能直接修改 value，不触发 input。
+      setInterval(syncUrlHighlight, 250);
+      syncUrlHighlight();
       composer.appendChild(toolbar);
       toolbar.appendChild(plus);
       plus.title = "上传名单文件";
+      plus.classList.add("mb-plus");
+      plus.textContent = "+";
+      plus.setAttribute("role", "button");
       plus.setAttribute("aria-label", "上传名单文件");
       plus.tabIndex = 0;
       plus.addEventListener("keydown", event => {
@@ -541,7 +1210,23 @@
         }
       });
       toolbar.appendChild(searchButton);
-      ta.placeholder = "请在这里输入您想参加的双选会名单资料，支持文件、网页识别";
+      // 复用 match.js 的按钮状态，不修改按钮文字、禁用状态或点击事件。
+      function syncSearchIcon() {
+        const text = searchButton.textContent.trim();
+        const busy = /正在|搜索中|提取中|读取中|处理中|查询中|加载中|整理中|保存中/.test(text);
+        searchButton.classList.toggle("is-searching", busy);
+        searchButton.setAttribute("aria-busy", String(busy));
+        searchButton.setAttribute("aria-label", busy ? text : "搜索企业");
+        searchButton.title = busy ? text : "搜索企业";
+      }
+      new MutationObserver(syncSearchIcon).observe(searchButton, {
+        childList: true, subtree: true, characterData: true,
+        attributes: true, attributeFilter: ["disabled"]
+      });
+      syncSearchIcon();
+
+      ta.setAttribute("aria-label", "参会企业名单或名单网址");
+      ta.placeholder = "粘贴企业名称，每行一家；也可以粘贴名单网址。";
       ta.addEventListener("keydown", event => {
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
           event.preventDefault();
@@ -619,9 +1304,15 @@
       if (stat && stat.parentElement) stat.parentElement.insertBefore(prog, stat);
       const bar = prog.querySelector(".bar");
       const pct = prog.querySelector(".pct");
+      const steps = document.querySelectorAll(".flow li");
 
       function sync() {
         const txt = (stat && stat.textContent) || "";
+        const currentStep = /搜索完成/.test(txt) ? 2 : searchButton.disabled || /失败|中断|连不上/.test(txt) ? 1 : 0;
+        steps.forEach((step, i) => {
+          if (i === currentStep) step.setAttribute("aria-current", "step");
+          else step.removeAttribute("aria-current");
+        });
         if (stat) {
           stat.classList.toggle("ok", /搜索完成|已放入/.test(txt));
           stat.classList.toggle("warn", /⚠|失败|连不上/.test(txt));
@@ -651,6 +1342,411 @@
         sync();
       }
     }
+  })();
+</script>
+
+<script>
+  (async () => {
+    const $ = id => document.getElementById(id);
+    const eventField = $("eventField");
+    const eventPick = $("eventPick");
+    const rosterPill = $("rosterPill");
+    const noticeQ = $("noticeQ");
+    const noticeGo = $("noticeGo");
+    const noticeGoLabel = $("noticeGoLabel");
+    const noticeStatus = $("noticeStatus");
+    const noticeList = $("noticeList");
+    const noticeStamp = $("noticeStamp");
+    const msgForm = $("msgForm");
+    const msgTitle = $("msgTitle");
+    const msgBody = $("msgBody");
+    const msgSend = $("msgSend");
+    const msgStatus = $("msgStatus");
+    const msgHistory = $("msgHistory");
+    const userDbRefresh = $("userDbRefresh");
+    const userDbBadge = $("userDbBadge");
+    const userDbStatus = $("userDbStatus");
+    const userDbList = $("userDbList");
+    const ROLE_LABELS = { maintainer: "维护者", admin: "管理员", reviewer: "审核员", student: "学生" };
+
+    let noticeTimer = null;
+    let msgLoadSeq = 0;
+
+    function setStatus(el, text, kind) {
+      if (!el) return;
+      el.textContent = text || "";
+      el.className = "ops-status" + (kind ? " " + kind : "");
+    }
+
+    function syncUrlEvent(eid) {
+      try {
+        const u = new URL(location.href);
+        if (eid) u.searchParams.set("event_id", eid);
+        else u.searchParams.delete("event_id");
+        history.replaceState(null, "", u.pathname + u.search + u.hash);
+      } catch (e) {}
+    }
+
+    function currentEid() {
+      return (typeof window.fairEventId === "function" ? window.fairEventId() : "") || "";
+    }
+
+    async function refreshRosterPill() {
+      const eid = currentEid();
+      try {
+        const r = await fetch(
+          "/api/fair/roster" + (eid ? "?event_id=" + encodeURIComponent(eid) : ""),
+          { credentials: "same-origin", cache: "no-store" }
+        );
+        const d = await r.json();
+        if (r.ok && d && d.ok) {
+          rosterPill.classList.remove("muted");
+          rosterPill.textContent = (d.count ? "本场名单 " + d.count + " 家" : "本场名单未导入")
+            + (d.rebuilding ? " · 重建中" : "");
+        } else {
+          rosterPill.classList.add("muted");
+          rosterPill.textContent = "名单不可用";
+        }
+      } catch (e) {
+        rosterPill.classList.add("muted");
+        rosterPill.textContent = "名单不可用";
+      }
+    }
+
+    function renderNoticeState(d) {
+      const items = Array.isArray(d.items) ? d.items : [];
+      noticeList.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty-note";
+        empty.textContent = d.busy
+          ? "正在检索…"
+          : (d.error || "暂无结果，点击查询获取最新公告。");
+        noticeList.appendChild(empty);
+      } else {
+        for (const it of items) {
+          const a = document.createElement("a");
+          a.className = "notice-item";
+          a.href = it.url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          const title = document.createElement("span");
+          title.className = "notice-title";
+          title.textContent = it.title || it.url;
+          const meta = document.createElement("span");
+          meta.className = "notice-meta";
+          const kind = document.createElement("span");
+          kind.className = "notice-kind" + (it.kind === "notice" ? " notice" : "");
+          kind.textContent = it.kind === "notice" ? "公告" : "双选会";
+          meta.appendChild(kind);
+          if (it.meta) {
+            const info = document.createElement("span");
+            info.className = "notice-info";
+            info.textContent = it.meta;
+            info.title = it.meta;
+            meta.appendChild(info);
+          }
+          const src = document.createElement("span");
+          src.className = "notice-src";
+          src.textContent = it.source || "网页";
+          const arrow = document.createElement("span");
+          arrow.className = "notice-arrow";
+          arrow.textContent = "↗";
+          meta.append(src, arrow);
+          a.append(title, meta);
+          noticeList.appendChild(a);
+        }
+      }
+      const hasStamp = !!(d.fetched_at && items.length);
+      noticeStamp.hidden = !hasStamp;
+      if (hasStamp) noticeStamp.textContent = String(d.fetched_at).slice(5, 16);
+      noticeGo.disabled = !!d.busy;
+      noticeGoLabel.textContent = d.busy ? "查询中…" : "查询";
+      if (d.busy) setStatus(noticeStatus, "正在检索南京高校双选会信息与公告…", "");
+      else if (d.error) setStatus(noticeStatus, d.error, "err");
+      else if (d.fetched_at) setStatus(noticeStatus, "共 " + items.length + " 条 · " + d.fetched_at, "ok");
+      else setStatus(noticeStatus, "", "");
+    }
+
+    async function refreshNotices(trigger) {
+      clearTimeout(noticeTimer);
+      noticeTimer = null;
+      try {
+        const r = await fetch(
+          trigger ? "/api/fair/notices/search" : "/api/fair/notices",
+          trigger ? {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query: noticeQ.value.trim() })
+          } : { credentials: "same-origin", cache: "no-store" }
+        );
+        const d = await r.json();
+        if (!r.ok || !d || !d.ok) {
+          noticeGo.disabled = false;
+          noticeGoLabel.textContent = "查询";
+          setStatus(noticeStatus, (d && d.error) || "查询失败，请稍后重试。", "err");
+          return;
+        }
+        renderNoticeState(d);
+        if (d.busy) {
+          noticeTimer = setTimeout(() => refreshNotices(false), 1200);
+        }
+      } catch (e) {
+        noticeGo.disabled = false;
+        noticeGoLabel.textContent = "查询";
+        setStatus(noticeStatus, "查询失败，请检查服务连接。", "err");
+      }
+    }
+
+    noticeGo.addEventListener("click", () => {
+      if (noticeGo.disabled) return;
+      noticeGo.disabled = true;
+      noticeGoLabel.textContent = "查询中…";
+      setStatus(noticeStatus, "正在检索南京高校双选会信息与公告…", "");
+      refreshNotices(true);
+    });
+    noticeQ.addEventListener("keydown", ev => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        noticeGo.click();
+      }
+    });
+
+    function renderMessages(items) {
+      msgHistory.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty-note";
+        empty.textContent = "当前场次暂无提醒";
+        msgHistory.appendChild(empty);
+        return;
+      }
+      for (const it of items.slice().reverse()) {
+        const el = document.createElement("div");
+        el.className = "msg-item";
+        const title = document.createElement("div");
+        title.className = "msg-item-title";
+        title.textContent = it.title || "";
+        el.appendChild(title);
+        if (it.body) {
+          const body = document.createElement("div");
+          body.className = "msg-item-body";
+          body.textContent = it.body;
+          el.appendChild(body);
+        }
+        const meta = document.createElement("div");
+        meta.className = "msg-item-meta";
+        meta.textContent = [it.sender || "维护者", it.created_at || ""].filter(Boolean).join(" · ");
+        el.appendChild(meta);
+        msgHistory.appendChild(el);
+      }
+    }
+
+    async function loadMessages() {
+      const eid = currentEid();
+      const seq = ++msgLoadSeq;
+      if (!eid) {
+        renderMessages([]);
+        return;
+      }
+      try {
+        const r = await fetch(
+          "/api/fair/messages?event_id=" + encodeURIComponent(eid) + "&after=0&limit=20",
+          { credentials: "same-origin", cache: "no-store" }
+        );
+        const d = await r.json();
+        if (seq !== msgLoadSeq) return;
+        if (!r.ok || !d || !d.ok) {
+          setStatus(msgStatus, (d && d.error) || "提醒加载失败。", "err");
+          return;
+        }
+        renderMessages(Array.isArray(d.items) ? d.items : []);
+      } catch (e) {
+        if (seq === msgLoadSeq) setStatus(msgStatus, "提醒加载失败。", "err");
+      }
+    }
+
+    msgForm.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      if (msgSend.disabled) return;
+      const title = msgTitle.value.trim();
+      const body = msgBody.value.trim();
+      const eid = currentEid();
+      if (!eid) {
+        setStatus(msgStatus, "请先选择场次。", "err");
+        return;
+      }
+      if (!title) {
+        setStatus(msgStatus, "请填写提醒标题。", "err");
+        msgTitle.focus();
+        return;
+      }
+      msgSend.disabled = true;
+      msgSend.textContent = "发送中…";
+      setStatus(msgStatus, "", "");
+      try {
+        const r = await fetch("/api/fair/messages", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event_id: eid, title, body })
+        });
+        const d = await r.json();
+        if (!r.ok || !d || !d.ok) {
+          setStatus(msgStatus, (d && d.error) || "发送失败。", "err");
+          return;
+        }
+        msgTitle.value = "";
+        msgBody.value = "";
+        setStatus(msgStatus, "已发送到当前场次。", "ok");
+        await loadMessages();
+      } catch (e) {
+        setStatus(msgStatus, "发送失败，请稍后再试。", "err");
+      } finally {
+        msgSend.disabled = false;
+        msgSend.textContent = "发送提醒";
+      }
+    });
+
+    function renderUsers(items) {
+      userDbList.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty-note";
+        empty.textContent = "暂无注册用户";
+        userDbList.appendChild(empty);
+        return;
+      }
+      for (const u of items) {
+        const el = document.createElement("div");
+        el.className = "user-item";
+        const head = document.createElement("div");
+        head.className = "user-item-head";
+        const name = document.createElement("div");
+        name.className = "user-name";
+        name.textContent = u.nickname || u.account || u.user_id || "未命名用户";
+        if (u.account) {
+          const acc = document.createElement("span");
+          acc.className = "user-account";
+          acc.textContent = "@" + u.account;
+          name.appendChild(acc);
+        }
+        const role = document.createElement("span");
+        role.className = "role-pill" + (u.role === "student" ? " muted" : "");
+        role.textContent = ROLE_LABELS[u.role] || u.role || "未知";
+        head.append(name, role);
+        el.appendChild(head);
+        const meta = document.createElement("div");
+        meta.className = "user-meta";
+        meta.textContent = [
+          u.user_id || "",
+          [u.school, u.major].filter(Boolean).join(" · "),
+          u.created_at ? "注册 " + u.created_at : "",
+          u.last_login ? "最近登录 " + u.last_login : "",
+          u.active_sessions ? "活跃会话 " + u.active_sessions : ""
+        ].filter(Boolean).join(" · ");
+        el.appendChild(meta);
+        const profiles = Array.isArray(u.profiles) ? u.profiles : [];
+        const wrap = document.createElement("div");
+        wrap.className = "user-profiles";
+        if (!profiles.length) {
+          const chip = document.createElement("span");
+          chip.className = "profile-chip";
+          chip.textContent = "暂无场次画像";
+          wrap.appendChild(chip);
+        } else {
+          for (const p of profiles) {
+            const chip = document.createElement("span");
+            chip.className = "profile-chip";
+            chip.textContent = [
+              p.event_name || p.event_id || "场次",
+              p.persona || "",
+              p.completeness ? p.completeness + "%" : ""
+            ].filter(Boolean).join(" · ");
+            chip.title = [p.event_id, p.updated_at ? "更新 " + p.updated_at : ""]
+              .filter(Boolean).join(" · ");
+            wrap.appendChild(chip);
+          }
+        }
+        el.appendChild(wrap);
+        userDbList.appendChild(el);
+      }
+    }
+
+    async function loadUsers() {
+      userDbRefresh.disabled = true;
+      userDbRefresh.textContent = "刷新中…";
+      try {
+        const r = await fetch("/api/fair/users", {
+          credentials: "same-origin", cache: "no-store"
+        });
+        const d = await r.json();
+        if (!r.ok || !d || !d.ok) {
+          setStatus(userDbStatus, (d && d.error) || "用户数据库加载失败。", "err");
+          return;
+        }
+        const items = Array.isArray(d.items) ? d.items : [];
+        renderUsers(items);
+        userDbBadge.hidden = false;
+        userDbBadge.textContent = "共 " + items.length + " 位用户";
+        setStatus(userDbStatus, "", "");
+      } catch (e) {
+        setStatus(userDbStatus, "用户数据库加载失败，请检查服务连接。", "err");
+      } finally {
+        userDbRefresh.disabled = false;
+        userDbRefresh.textContent = "刷新";
+      }
+    }
+
+    async function initEvents() {
+      try {
+        const r = await fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" });
+        const d = await r.json();
+        if (!r.ok || !d || !d.ok || !d.user) return;
+        const list = Array.isArray(d.events) ? d.events : [];
+        if (!list.length) return;
+        const ids = list.map(ev => String(ev.event_id || ev.fair_id || "")).filter(Boolean);
+        if (!ids.length) return;
+        let want = currentEid() || String(d.event_id || "") || ids[0];
+        if (!ids.includes(want)) want = ids[0];
+        try { localStorage.setItem("fair_event_id", want); } catch (e) {}
+        syncUrlEvent(want);
+        eventPick.replaceChildren();
+        for (const ev of list) {
+          const id = String(ev.event_id || ev.fair_id || "");
+          if (!id) continue;
+          const opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = [ev.held_on || "", ev.name || id].filter(Boolean).join(" · ");
+          eventPick.appendChild(opt);
+        }
+        eventPick.value = want;
+        eventField.hidden = false;
+      } catch (e) {}
+    }
+
+    eventPick.addEventListener("change", () => {
+      const eid = eventPick.value;
+      if (!eid) return;
+      try { localStorage.setItem("fair_event_id", eid); } catch (e) {}
+      syncUrlEvent(eid);
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "fair:event", eventId: eid }, "*");
+      }
+      setStatus(msgStatus, "", "");
+      refreshRosterPill();
+      loadMessages();
+    });
+
+    window.addEventListener("focus", refreshRosterPill);
+    userDbRefresh.addEventListener("click", loadUsers);
+
+    await initEvents();
+    refreshRosterPill();
+    loadMessages();
+    refreshNotices(false);
+    loadUsers();
   })();
 </script>
 </body>

@@ -24,6 +24,7 @@ v6 · 双选会助手同源服务（标准库，无第三方依赖）。
 from __future__ import annotations
 
 import argparse
+import glob
 import gzip
 import hashlib
 import json
@@ -70,10 +71,19 @@ import roster_url           # noqa: E402  企业端公开网页名单提取
 import repository           # noqa: E402
 import clue_inject          # noqa: E402  补充信息线索注入（在线 API 与构建共用）
 import auth_srv             # noqa: E402  v8 账号 / 会话 / 场次（登录后画像按人存）
+import user_marks           # noqa: E402  用户级「已去 / 已投递」标记（跨场沿用，不参与打分）
 import field_feedback        # noqa: E402  现场薪酬反馈：学生提交 → 项目组审核 → 发布
+import message_store        # noqa: E402  场次提醒消息（维护者发送 → 学生页内接收）
+import site_records          # noqa: E402  现场拍照/原文先写 raw，赛后离线审核
+import site_ocr              # noqa: E402  现场海报照片 -> 文字/候选字段（仅建议，不自动通过）
+import site_review           # noqa: E402  审核事实解析（CLI 与审核页共用）
+import fair_search           # noqa: E402  同批次/同地点/同校场次检索（模拟目录）
+import fair_notices          # noqa: E402  南京双选会信息/公告公开检索（维护者手动触发）
+import display_version       # noqa: E402  展示版本指纹：审核变化只刷新展示
 
 PAGE = os.path.join(ROOT, "demo", "fair.html")
-PAYLOAD = os.path.join(HERE, "data", "fair_payload.json")
+PAYLOAD = os.environ.get("FAIR_PAYLOAD_PATH") or os.path.join(
+    repository.DATA, "fair_payload.json")
 
 # 2026-12-12：线上沙箱的鉴权 cookie（__wb_rsc）是**会话级**的，杀掉 app 就丢；
 # 而 portal 的 iframe 加载 /fair.html 不带 sharecode，页面内 fetch('/js/*')、
@@ -118,7 +128,7 @@ _RETIRED_PAGES = frozenset((
 # 全局那份 fair_payload.json 只服务「匿名演示」（当前生效画像）。登录用户各算一份，
 # 落在 data/payload/<user_id>.json，绝不写 fair_active / fair_profiles，
 # 否则两个学生同时用会互相顶掉画像（这是多用户化最容易漏的坑）。
-PAYLOAD_DIR = os.path.join(HERE, "data", "payload")
+PAYLOAD_DIR = os.environ.get("FAIR_PAYLOAD_DIR") or os.path.join(repository.DATA, "payload")
 _UP_LOCK = threading.Lock()
 _UP_LOCKS = {}
 
@@ -132,16 +142,26 @@ def _up_lock(uid):
         return lk
 
 
-def _user_payload(user):
-    """按登录用户自己的画像算 payload，带盘缓存（画像变了或代码变了才重算）。"""
+def _user_payload(user, event_id=None):
+    """按登录用户自己的画像算 payload，带盘缓存（画像变了或代码变了才重算）。
+
+    event_id 显式指定场次；不给则沿用「最近更新的一份」以兼容旧调用。
+    缓存按 用户 + 场次 分文件，切回上一场直接命中，不拿错场次的榜单。
+    """
     uid = user["user_id"]
-    prof = auth_srv.get_profile(uid)
+    prof = auth_srv.get_profile(uid, event_id) if event_id else auth_srv.get_profile(uid)
     if not prof:
         return {"ok": False, "profile_missing": True,
-                "note": "这个账号还没提交过画像"}
+                "note": "这个账号还没有提交过这场画像" if event_id
+                        else "这个账号还没提交过画像"}
     os.makedirs(PAYLOAD_DIR, exist_ok=True)
-    path = os.path.join(PAYLOAD_DIR, uid + ".json")
-    key = "%s|%s|%s" % (prof["event_id"], prof["updated_at"], cache_guard.build_fp())
+    eid = str(prof["event_id"] or "")
+    safe_eid = re.sub(r"[^A-Za-z0-9_.-]", "_", eid)[:80] or "default"
+    path = os.path.join(PAYLOAD_DIR, uid + "__" + safe_eid + ".json")
+    # 匹配缓存只认画像 + 名单 + 代码；审核/撤销只改展示，不换 key，不重跑匹配。
+    key = cache_guard.key("fair_payload_user", eid, prof["updated_at"],
+                          roster_store.get_names(eid), cache_guard.build_fp())
+    disp = display_version.for_event(eid)
 
     def _hit():
         try:
@@ -151,26 +171,44 @@ def _user_payload(user):
         except Exception:
             return None
 
-    got = _hit()
-    if got is not None:
-        return got
-    with _up_lock(uid):
-        got = _hit()
-        if got is not None:
-            return got
-        payload = fair_bridge.build_preview(prof["document"])
-        payload["_user_meta"] = {"key": key, "user_id": uid,
-                                 "event_id": prof["event_id"],
-                                 "updated_at": prof["updated_at"]}
-        try:
-            clue_inject.inject(payload)   # 线索库注入，和全局那份口径一致
-        except Exception:
-            traceback.print_exc()
+    def _save(payload):
+        payload.setdefault("_user_meta", {}).update({
+            "key": key, "user_id": uid, "event_id": prof["event_id"],
+            "updated_at": prof["updated_at"], "display_fp": disp})
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False)
         os.replace(tmp, path)
         return payload
+
+    def _redecorate(payload):
+        """同一份基础报告上重挂历史：先清后挂，无合法来源就为空。"""
+        try:
+            site_records.attach_history(payload.get("rows") or [], eid)
+        except Exception:
+            traceback.print_exc()
+        payload["display_fp"] = disp
+        payload.setdefault("_user_meta", {})["display_fp"] = disp
+        return _save(payload)
+
+    got = _hit()
+    if got is not None:
+        if (got.get("_user_meta") or {}).get("display_fp") != disp:
+            return _redecorate(got)
+        return got
+    with _up_lock(uid):
+        got = _hit()
+        if got is not None:
+            if (got.get("_user_meta") or {}).get("display_fp") != disp:
+                return _redecorate(got)
+            return got
+        payload = fair_bridge.build_preview(prof["document"])
+        try:
+            clue_inject.inject(payload)   # 线索库注入，和全局那份口径一致
+        except Exception:
+            traceback.print_exc()
+        payload["display_fp"] = disp
+        return _save(payload)
 
 
 def _rejudge_async(doc, uid):
@@ -186,15 +224,29 @@ def _rejudge_async(doc, uid):
     threading.Thread(target=_run, daemon=True).start()
 
 
-def _invalidate_user_payload(uid):
+def _invalidate_user_payload(uid, event_id=None):
+    """删盘上缓存；给了场次只删那份，没给就把这个用户的全部场次都删掉。"""
     try:
-        os.remove(os.path.join(PAYLOAD_DIR, uid + ".json"))
+        pats = [os.path.join(PAYLOAD_DIR, glob.escape(uid) + ".json")]
+        if event_id:
+            safe_eid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(event_id))[:80] or "default"
+            pats.append(os.path.join(PAYLOAD_DIR,
+                                     glob.escape(uid) + "__" + glob.escape(safe_eid) + ".json"))
+        else:
+            pats.append(os.path.join(PAYLOAD_DIR, glob.escape(uid) + "__*.json"))
+        for pat in pats:
+            for p in glob.glob(pat):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
     except OSError:
         pass
 
 # 企业端岗位上传的隐藏台账：只收不展 —— 页面上永远不列库内企业/岗位清单。
-JOBS_UPLOAD_LOG = os.path.join(HERE, "data", "job_uploads.json")
-JOBS_UPLOAD_FILES = os.path.join(HERE, "data", "job_uploads_files")
+JOBS_UPLOAD_LOG = os.path.join(repository.DATA, "job_uploads.json")
+JOBS_UPLOAD_FILES = os.path.join(repository.DATA, "job_uploads_files")
+SITE_PHOTOS = os.environ.get("FAIR_SITE_PHOTOS") or os.path.join(repository.DATA, "site_photos")
 
 
 def _parse_multipart(content_type: str, raw: bytes):
@@ -220,6 +272,54 @@ def _parse_multipart(content_type: str, raw: bytes):
         else:
             fields[name] = (part.get_payload(decode=True) or b"").decode("utf-8", "replace")
     return fields, files
+
+
+def _save_site_photo(filename: str, data: bytes) -> str:
+    """现场照片落盘，返回相对 ent_tools 的路径；照片本身不上传云端。"""
+    os.makedirs(SITE_PHOTOS, exist_ok=True)
+    safe = re.sub(r"[^\w.\-\u4e00-\u9fff]", "_", os.path.basename(filename)) or "photo.jpg"
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    digest = hashlib.md5(data).hexdigest()[:8]
+    path = os.path.join(SITE_PHOTOS, "%s_%s_%s" % (ts, digest, safe))
+    with open(path, "wb") as f:
+        f.write(data)
+    return os.path.relpath(path, HERE)
+
+
+def _site_ocr_worker(record_id, data):
+    """后台识别，不阻塞上传；失败只记状态，不写假文字。"""
+    try:
+        got = site_ocr.recognize(data)
+        text = (got.get("text") or "").strip()
+        site_records.set_ocr(record_id, "done" if text else "failed", text or "")
+        if text:
+            print("[现场OCR] %s 识别 %d 字" % (record_id, len(text)))
+    except Exception as exc:                     # noqa: BLE001
+        try:
+            site_records.set_ocr(record_id, "failed", "")
+        except Exception:
+            pass
+        print("[现场OCR] %s 失败：%s: %s" % (record_id, type(exc).__name__, exc))
+
+
+def _site_item(r):
+    """审核页用的单条记录（不暴露服务器绝对路径）。"""
+    try:
+        cand = site_ocr.candidates(r.get("ocr_text") or "")
+    except Exception:
+        cand = []
+    return {
+        "record_id": r.get("record_id"), "fair_id": r.get("fair_id"),
+        "company": r.get("company"), "kind": r.get("kind"),
+        "raw_text": r.get("raw_text") or "", "ocr_text": r.get("ocr_text") or "",
+        "ocr_status": r.get("ocr_status") or "none",
+        "review_status": r.get("review_status"), "created_at": r.get("created_at"),
+        "reviewed_at": r.get("reviewed_at") or "",
+        "has_photo": bool(r.get("photo_path")),
+        "photo_url": ("/api/fair/site-photo?record_id=" + urllib.parse.quote(r["record_id"]))
+                     if r.get("photo_path") else "",
+        "candidates": cand,
+    }
 
 
 def _save_job_upload(text: str, url: str, files) -> int:
@@ -537,22 +637,33 @@ class Handler(BaseHTTPRequestHandler):
 
     def _auth_user(self):
         """从 cookie 解出当前登录用户；未登录返回 None（匿名流程照旧走）。"""
+        raw_cookie = self.headers.get("Cookie")
         cache = getattr(self, "_au_cache", None)
-        if cache is not None:
-            return cache[0]
-        tok = auth_srv.parse_cookie(self.headers.get("Cookie"))
+        if cache is not None and cache[0] == raw_cookie:
+            return cache[2]
+        tok = auth_srv.parse_cookie(raw_cookie)
         user = None
         try:
             user = auth_srv.user_of(tok) if tok else None
         except Exception:
             traceback.print_exc()
-        self._au_cache = (user, tok)
+        self._au_cache = (raw_cookie, tok, user)
         return user
 
     def _auth_token(self):
         self._auth_user()
-        cache = getattr(self, "_au_cache", None) or (None, "")
-        return cache[1]
+        cache = getattr(self, "_au_cache", None)
+        return cache[1] if cache else ""
+
+    def _maint_user(self):
+        u = self._auth_user()
+        if not u:
+            self._json({"ok": False, "error": "请先登录。"}, 401)
+            return None
+        if not auth_srv.is_maintainer(u):
+            self._json({"ok": False, "error": "只有维护者能操作。"}, 403)
+            return None
+        return u
 
     def _body(self):
         n = int(self.headers.get("Content-Length", 0))
@@ -604,6 +715,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._bytes_file(os.path.join(ROOT, "demo", "portal.html"),
                                  "text/html; charset=utf-8")
                 return
+            # 企业端只给维护者（含管理员）打开；学生/匿名访问回到工作台。
+            if p in ("/enterprises", "/enterprises.html"):
+                if not auth_srv.is_maintainer(self._auth_user()):
+                    self.send_response(302)
+                    self.send_header("Location", "/")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self._bytes_file(os.path.join(ROOT, "demo", "enterprises.html"),
+                                 "text/html; charset=utf-8")
+                return
             # demo 目录下的其它静态页（展位排行快照 / 样例 / 演练页）：
             # 只放行 demo/ 下的单层 .html 文件，不接受带目录的路径，防穿越。
             if p.endswith(".html") and p.count("/") == 1:
@@ -651,12 +773,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._bytes_file(os.path.join(ROOT, "demo", "tests.html"),
                                  "text/html; charset=utf-8")
                 return
+            # 赛后审核页：现场 raw 记录 -> 字段审核（登录后可用）
+            if p in ("/review", "/review.html"):
+                self._bytes_file(os.path.join(ROOT, "demo", "review.html"),
+                                 "text/html; charset=utf-8")
+                return
             if p == "/api/auth/me":
                 u = self._auth_user()
                 if not u:
                     self._json({"ok": False, "login": False}, 401)
                     return
                 self._json({"ok": True, "login": True, "user": u,
+                            "maintainer": auth_srv.is_maintainer(u),
                             "events": auth_srv.list_events(),
                             "event_id": auth_srv.default_event_id(),
                             "profile": auth_srv.get_profile(u["user_id"]),
@@ -679,22 +807,67 @@ class Handler(BaseHTTPRequestHandler):
                             "active": fair_ingest.stats().get("active")})
                 return
             if p == "/api/fair/roster":
-                # 名单状态：前端据此提示「排行是否正在按名单重排」。
-                fid = _active_fair_id()
+                # 名单状态（企业端运营台用）：按场次读取，未指定时沿用当前生效场次。
+                if not self._maint_user():
+                    return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                eid = ((q.get("event_id") or q.get("fair_id") or [""])[0] or "").strip()
+                fid = eid or _active_fair_id()
                 names = roster_store.get_names(fid)
-                self._json({"ok": True, "fair_id": fid, "count": len(names),
+                self._json({"ok": True, "fair_id": fid, "event_id": fid,
+                            "count": len(names),
                             "names": names, "rebuilding": _ROSTER_REBUILD["busy"],
                             "done": _ROSTER_REBUILD["done"],
                             "error": _ROSTER_REBUILD["error"]})
                 return
+            if p == "/api/fair/notices":
+                # 维护者：南京双选会信息/公告检索状态与最近一次结果。
+                if not self._maint_user():
+                    return
+                self._json(dict({"ok": True}, **fair_notices.status()))
+                return
+            if p == "/api/fair/users":
+                # 维护者：用户数据库（账号、角色、场次画像概要与会话概况）。
+                if not self._maint_user():
+                    return
+                items = auth_srv.list_users()
+                self._json({"ok": True, "count": len(items), "items": items})
+                return
+            if p == "/api/fair/messages":
+                # 场次提醒：登录用户按场次增量读取；after=0 取最近一批。
+                _u = self._auth_user()
+                if not _u:
+                    self._json({"ok": False, "error": "请先登录。"}, 401)
+                    return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                eid = ((q.get("event_id") or q.get("fair_id") or [""])[0] or "").strip()
+                eid = eid or auth_srv.default_event_id()
+                if not auth_srv.event_exists(eid):
+                    self._json({"ok": False, "error": "场次不存在。"}, 400)
+                    return
+                try:
+                    after = int((q.get("after") or ["0"])[0])
+                    limit = int((q.get("limit") or ["50"])[0])
+                except (TypeError, ValueError):
+                    self._json({"ok": False, "error": "参数有误。"}, 400)
+                    return
+                items = message_store.list_messages(eid, after=after, limit=limit)
+                last_seq = max([after] + [int(it["id"]) for it in items])
+                self._json({"ok": True, "event_id": eid, "items": items,
+                            "last_seq": last_seq})
+                return
             if p == "/api/fair/active-profile":
                 _u = self._auth_user()
+                _q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                _eid = ((_q.get("event_id") or _q.get("fair_id") or [""])[0] or "").strip()
                 if _u:
-                    _p = auth_srv.get_profile(_u["user_id"])
+                    _p = auth_srv.get_profile(_u["user_id"], _eid or None)
                     if not _p:
-                        self._json({"ok": False, "reason": "尚无画像", "owner": "user"})
+                        self._json({"ok": False, "reason": "尚无画像", "owner": "user",
+                                    "event_id": _eid})
                         return
                     self._json({"ok": True, "fair_id": _p["event_id"],
+                                "event_id": _p["event_id"],
                                 "document": _p["document"], "owner": "user",
                                 "updated_at": _p["updated_at"]})
                     return
@@ -721,6 +894,15 @@ class Handler(BaseHTTPRequestHandler):
                 # 避免一条没核过的口述被当成结论传开。
                 self._json({"ok": True, "items": field_feedback.published()})
                 return
+            if p == "/api/fair/marks":
+                # 用户自己的「已去 / 已投递」标记：跨场全部返回，匿名返回空。
+                _u = self._auth_user()
+                if not _u:
+                    self._json({"ok": True, "login": False, "items": []})
+                    return
+                self._json({"ok": True, "login": True,
+                            "items": user_marks.list_marks(_u["user_id"])})
+                return
             if p == "/api/fair/version":
                 # 轻量轮询端点：报告页每 15 秒看一眼 generated_at，
                 # 变了就提示刷新，避免「页面还开着、数据已经换了一版」。
@@ -733,12 +915,79 @@ class Handler(BaseHTTPRequestHandler):
                         gen = ""
                 self._json({"ok": True, "generated_at": gen})
                 return
+            if p == "/api/fair/site-records":
+                _u = self._auth_user()
+                if not _u:
+                    self._json({"ok": False, "error": "请先登录。"}, 401)
+                    return
+                if not auth_srv.is_reviewer(_u):
+                    self._json({"ok": False, "error": "只有项目组审核员能看审核队列。"}, 403)
+                    return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                status = (q.get("status") or [""])[0].strip()
+                eid = (q.get("event_id") or [""])[0].strip()
+                items = [_site_item(r) for r in
+                         site_records.list_records(status=status or None,
+                                                   fair_id=eid or None)]
+                self._json({"ok": True, "items": items})
+                return
+            if p == "/api/fair/site-photo":
+                _u = self._auth_user()
+                if not _u:
+                    self._json({"ok": False, "error": "请先登录。"}, 401)
+                    return
+                if not auth_srv.is_reviewer(_u):
+                    self._json({"ok": False, "error": "只有项目组审核员能看现场照片。"}, 403)
+                    return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                rid = (q.get("record_id") or [""])[0].strip()
+                rec = site_records.get(rid) if rid else None
+                rel = (rec or {}).get("photo_path") or ""
+                if not rel:
+                    self.send_error(404, "Not Found")
+                    return
+                full = os.path.realpath(os.path.join(HERE, rel))
+                roots = [os.path.realpath(SITE_PHOTOS),
+                         os.path.realpath(os.path.join(ROOT, "demo"))]
+                if not any(full == r or full.startswith(r + os.sep) for r in roots):
+                    self.send_error(403, "Forbidden")
+                    return
+                if not os.path.isfile(full):
+                    self.send_error(404, "Not Found")
+                    return
+                ctype = {".png": "image/png", ".jpg": "image/jpeg",
+                         ".jpeg": "image/jpeg", ".webp": "image/webp",
+                         ".bmp": "image/bmp", ".gif": "image/gif"}.get(
+                             os.path.splitext(full)[1].lower(),
+                             "application/octet-stream")
+                self._bytes_file(full, ctype)
+                return
+            if p == "/api/fair/similar-events":
+                if not auth_srv.is_reviewer(self._auth_user()):
+                    self._json({"ok": False, "error": "只有项目组能查看场次检索。"}, 403)
+                    return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                eid = (q.get("event_id") or [""])[0].strip()
+                self._json(fair_search.similar_events(eid))
+                return
+            if p == "/api/fair/coverage":
+                if not auth_srv.is_reviewer(self._auth_user()):
+                    self._json({"ok": False, "error": "只有项目组能查看覆盖度。"}, 403)
+                    return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                eid = (q.get("event_id") or [""])[0].strip()
+                got = site_records.coverage(eid)
+                self._json({"ok": True, **got})
+                return
             if p == "/api/fair/payload":
                 # 登录用户读自己的那份（各算各的，互不覆盖）；匿名仍读全局生效画像。
                 _u = self._auth_user()
                 if _u:
+                    # 场次由前端显式带上（?event_id=）；不带则沿用最近一份。
+                    _q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    _eid = ((_q.get("event_id") or [""])[0] or "").strip()
                     try:
-                        _up = _user_payload(_u)
+                        _up = _user_payload(_u, _eid or None)
                     except Exception as _exc:
                         traceback.print_exc()
                         self._json({"ok": False, "error": "%s: %s"
@@ -787,6 +1036,12 @@ class Handler(BaseHTTPRequestHandler):
                     etag = '"%x-%x-clues"' % (st.st_mtime_ns, st.st_size)
                     with open(PAYLOAD, encoding="utf-8") as _f:
                         _payload = json.load(_f)
+                    # 审核/目录只改展示：在盘上基础报告上重挂 history，不重跑匹配。
+                    _eid = str(_payload.get("active_fair_id") or "")
+                    _disp = display_version.for_event(_eid)
+                    if _payload.get("display_fp") != _disp:
+                        site_records.attach_history(_payload.get("rows") or [], _eid)
+                        _payload["display_fp"] = _disp
                     clue_inject.inject(_payload)
                     self._send(json.dumps(_payload, ensure_ascii=False).encode("utf-8"),
                                "application/json; charset=utf-8", etag=etag)
@@ -865,6 +1120,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         # 企业端岗位上传：multipart，进隐藏台账（页面不回显库内清单）。
         if p == "/api/jobs-upload":
+            if not self._maint_user():
+                self.close_connection = True
+                return
             raw = self._raw()
             try:
                 fields, files = _parse_multipart(
@@ -882,9 +1140,163 @@ class Handler(BaseHTTPRequestHandler):
                 traceback.print_exc()
                 self._json({"ok": False, "detail": "%s: %s" % (type(exc).__name__, exc)}, 500)
             return
+        # 现场记录：拍照 / 原文先写 raw，当场不审核、不改排名。
+        if p == "/api/fair/marks":
+            _u = self._auth_user()
+            if not _u:
+                self._json({"ok": False, "error": "请先登录后再保存已去/已投递标记。"}, 401)
+                return
+            body = self._json_body(self._raw())
+            company = str(body.get("company") or "").strip()
+            mark = str(body.get("mark") or "").strip()
+            if not company:
+                self._json({"ok": False, "error": "缺少企业名。"}, 400)
+                return
+            if mark not in user_marks.MARK_TYPES:
+                self._json({"ok": False, "error": "标记类型只能是 visited 或 applied。"}, 400)
+                return
+            on = body.get("on", True)
+            if isinstance(on, str):
+                on = on.strip().lower() not in ("0", "false", "no", "")
+            try:
+                item = user_marks.set_mark(
+                    _u["user_id"], company, mark,
+                    event_id=str(body.get("event_id") or "").strip(),
+                    on=bool(on))
+            except ValueError as exc:
+                self._json({"ok": False, "error": str(exc)}, 400)
+                return
+            self._json({"ok": True, "company": company, "mark": mark,
+                        "on": bool(on), "item": item})
+            return
+        if p == "/api/fair/site-record":
+            _u = self._auth_user()
+            if not _u:
+                self._json({"ok": False, "error": "请先登录后再提交现场记录。"}, 401)
+                return
+            raw = self._raw()
+            ctype = self.headers.get("Content-Type", "") or ""
+            photo_path, raw_text = "", ""
+            if ctype.startswith("multipart/"):
+                fields, files = _parse_multipart(ctype, raw)
+                fair_id = (fields.get("event_id") or fields.get("fair_id") or "").strip()
+                company = (fields.get("company") or "").strip()
+                raw_text = (fields.get("raw_text") or "").strip()
+                if files:
+                    fname, data = files[0]
+                    if len(data) > 8 * 1024 * 1024:
+                        self._json({"ok": False, "error": "照片超过 8 MB，请压缩后再传。"}, 400)
+                        return
+                    if data:
+                        photo_path = _save_site_photo(fname, data)
+                kind = "photo" if photo_path else "note"
+            else:
+                body = self._json_body(raw)
+                fair_id = str(body.get("event_id") or body.get("fair_id") or "").strip()
+                company = str(body.get("company") or "").strip()
+                raw_text = str(body.get("raw_text") or "").strip()
+                kind = "note"
+            if not fair_id:
+                self._json({"ok": False,
+                            "error": "缺少场次：现场记录必须明确写进哪一场。"}, 400)
+                return
+            if not company:
+                self._json({"ok": False, "error": "缺少企业名。"}, 400)
+                return
+            if company not in roster_store.get_names(fair_id):
+                self._json({"ok": False, "error": "这家企业不在本场名单里。"}, 403)
+                return
+            if not auth_srv.get_profile(_u["user_id"], fair_id):
+                self._json({"ok": False,
+                            "error": "请先在本场生成画像，再提交现场记录。"}, 403)
+                return
+            if not photo_path and not raw_text:
+                self._json({"ok": False, "error": "至少上传一张照片或写一句现场原文。"}, 400)
+                return
+            try:
+                rid = site_records.save_record(
+                    fair_id, company, kind=kind, photo_path=photo_path, raw_text=raw_text)
+            except ValueError as exc:
+                self._json({"ok": False, "error": str(exc)}, 400)
+                return
+            ocr_status = "none"
+            if photo_path and data:
+                site_records.set_ocr(rid, "pending")
+                threading.Thread(target=_site_ocr_worker, args=(rid, data),
+                                 daemon=True).start()
+                ocr_status = "pending"
+            self._json({"ok": True, "record_id": rid, "kind": kind,
+                        "review_status": "raw", "ocr_status": ocr_status}, 201)
+            return
+        if p == "/api/fair/site-review":
+            _u = self._auth_user()
+            if not _u:
+                self._json({"ok": False, "error": "请先登录。"}, 401)
+                return
+            if not auth_srv.is_reviewer(_u):
+                self._json({"ok": False, "error": "只有项目组审核员能审核。"}, 403)
+                return
+            body = self._json_body(self._raw())
+            rid = str(body.get("record_id") or "").strip()
+            action = str(body.get("action") or "").strip()
+            if not rid or action not in ("approve", "reject"):
+                self._json({"ok": False, "error": "缺少 record_id 或 action。"}, 400)
+                return
+            ok, why = site_review.review_guard(site_records.get(rid))
+            if not ok:
+                self._json({"ok": False, "error": why}, 403)
+                return
+            if action == "reject":
+                n = site_records.reject(rid, reviewer=_u["user_id"])
+            else:
+                facts = body.get("facts")
+                if isinstance(facts, str):
+                    try:
+                        facts = site_review.parse_facts(facts)
+                    except ValueError as exc:
+                        self._json({"ok": False, "error": str(exc)}, 400)
+                        return
+                try:
+                    n = site_records.approve(rid, facts or [], reviewer=_u["user_id"])
+                except ValueError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 400)
+                    return
+            if not n:
+                self._json({"ok": False, "error": "记录不存在或状态未变。"}, 404)
+                return
+            rec = site_records.get(rid)
+            self._json({"ok": True, "action": action, "record": _site_item(rec or {})})
+            return
         raw = self._raw()
         body = self._json_body(raw)
         try:
+            if p == "/api/fair/notices/search":
+                # 维护者手动触发南京高校双选会信息/公告检索（后台跑，轮询 GET）。
+                if not self._maint_user():
+                    return
+                started = fair_notices.trigger(body.get("query") or body.get("keyword") or "")
+                self._json(dict({"ok": True, "started": started}, **fair_notices.status()))
+                return
+            if p == "/api/fair/messages":
+                # 维护者按场次发提醒；学生端通过 GET 增量拉取。
+                _u = self._maint_user()
+                if not _u:
+                    return
+                eid = str(body.get("event_id") or body.get("fair_id") or "").strip()
+                eid = eid or auth_srv.default_event_id()
+                if not auth_srv.event_exists(eid):
+                    self._json({"ok": False, "error": "场次不存在。"}, 400)
+                    return
+                try:
+                    item = message_store.create_message(
+                        eid, body.get("title", ""), body.get("body", ""),
+                        created_by=_u.get("user_id", ""),
+                        created_by_name=_u.get("nickname") or _u.get("account") or "")
+                except ValueError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 400)
+                    return
+                self._json({"ok": True, "item": item}, 201)
+                return
             if p == "/api/fair/field-feedback":
                 # 现场薪酬答复：先落库待审，审核通过后才对外发布。
                 # 字段校验在 field_feedback 里，这里只挡空体和超大请求。
@@ -898,7 +1310,10 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json({"ok": True, **result}, 201)
                 return
-            # ---- 企业搜索/补全（来自 portal.py，单一来源）----
+            # ---- 企业搜索/补全（来自 portal.py，单一来源；仅维护者运营台可用）----
+            if p in ("/api/names", "/api/roster-url", "/api/filter", "/api/lookup"):
+                if not self._maint_user():
+                    return
             if p == "/api/names":
                 # 文件名走查询串：HTTP 头只能是 ISO-8859-1，中文文件名塞进
                 # X-Filename 会让浏览器直接抛 TypeError（页面显示「本地服务没起来」，
@@ -958,11 +1373,14 @@ class Handler(BaseHTTPRequestHandler):
                     # 登录用户：只写自己那份 (user_id, event_id)，不动全局生效画像，
                     # 也不触发全局重建——否则会把演示态的榜单换成这个学生的结论。
                     eid = body.get("event_id") or auth_srv.default_event_id()
+                    # 画像与场次同名：名单、缓存、证据都按 event_id 归档，
+                    # 否则客户端每次随机 fair_id 会让「这场名单」落不到这场。
+                    doc["fair_id"] = eid
                     persona = ((doc.get("identity") or {}).get("major") or "")
                     score = int((doc.get("quality") or {}).get("score") or 0)
                     auth_srv.save_profile(user["user_id"], eid, doc,
                                           persona=persona, completeness=score)
-                    _invalidate_user_payload(user["user_id"])
+                    _invalidate_user_payload(user["user_id"], eid)
                     # 换画像要按新画像重判（2026-12-09）：llm_match 是全局表、只存
                     # 一份结论，旧 miss/hit 会被沿用（柏楚的算法岗在化学画像下被判
                     # miss，计算机画像下因此进不了榜）。这里后台按本画像重判，
@@ -974,18 +1392,14 @@ class Handler(BaseHTTPRequestHandler):
                                 "completeness": score, "storage": "sqlite:user_profiles",
                                 "active": True, "recomputing": False})
                     return
-                # rebuild=False：先只写库并置为生效画像，避免用旧 llm_match 生成一份
-                # 假报告；真正的重建在后台重算命中后由 _recompute_worker 完成。
-                out = fair_ingest.save_profile(doc, rebuild=False)
-                _preview_cache_clear()      # 生效画像换了，预览缓存作废
-                _trigger_recompute()
-                out["recomputing"] = True
-                self._json(out)
+                # 匿名只读：不再写全局生效画像，避免两个学生互相覆盖。
+                self._json({"ok": False, "saved": False, "need_login": True,
+                            "error": "匿名只读：请登录后再保存画像。"}, 403)
                 return
             if p == "/api/fair/feedback":
                 out = fair_ingest.save_feedback(
                     body.get("name", ""), body.get("result", ""),
-                    body.get("note", ""), body.get("fair_id", ""), rebuild=True)
+                    body.get("note", ""), body.get("fair_id", ""), rebuild=False)
                 self._json(out)
                 return
             if p == "/api/fair/recommend-jobs":
@@ -1005,9 +1419,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(out)
                 return
             if p == "/api/fair/roster":
-                # 企业端导入的名单落库 → 后台按名单重建 payload。
+                # 维护者导入的名单按场次落库 → 后台按名单重建 payload。
                 # 名单为空数组 = 清空（回到全库口径）；rebuild=False 只落库不重排。
-                fid = body.get("fair_id") or _active_fair_id()
+                _u = self._maint_user()
+                if not _u:
+                    return
+                fid = (body.get("fair_id") or body.get("event_id")
+                       or _active_fair_id())
                 names = body.get("names")
                 if names is None:
                     self._json({"ok": False, "error": "缺 names；查状态用 GET"})
@@ -1016,7 +1434,19 @@ class Handler(BaseHTTPRequestHandler):
                 for m in (body.get("missing") or body.get("missed") or []):
                     if isinstance(m, dict) and m.get("name"):
                         notes[m["name"]] = m.get("note") or m.get("why") or ""
-                n = roster_store.set_names(fid, names, notes)
+                # 本场口径：rows 数组或 meta 字典二选一；缺项就是空，不继承。
+                meta = {}
+                for r in (body.get("rows") or []):
+                    if isinstance(r, dict) and r.get("name"):
+                        meta[str(r["name"]).strip()] = {
+                            "booth": r.get("booth") or "",
+                            "headcount": r.get("headcount"),
+                            "application": r.get("application") or ""}
+                for k, v in (body.get("meta") or {}).items() if isinstance(
+                        body.get("meta"), dict) else []:
+                    if isinstance(v, dict):
+                        meta[str(k).strip()] = v
+                n = roster_store.set_names(fid, names, notes, meta)
                 started = (False if body.get("rebuild") is False
                            else _trigger_roster_rebuild())
                 self._json({"ok": True, "fair_id": fid, "count": n,
@@ -1024,6 +1454,8 @@ class Handler(BaseHTTPRequestHandler):
                             "busy": _ROSTER_REBUILD["busy"]})
                 return
             if p == "/api/fair/rebuild":
+                if not self._maint_user():
+                    return
                 payload = fair_bridge.build()
                 _preview_cache_clear()      # 库变了，旧画像预览不再可信
                 self._json({"ok": True, "stats": payload["stats"]})
@@ -1036,8 +1468,11 @@ class Handler(BaseHTTPRequestHandler):
                 # 同一份画像反复预览（点详情/返回/点下一家）直接命中缓存，
                 # 不再每次重算 145 家。键用内容哈希，库或画像一变就是新键。
                 try:
-                    _ck = hashlib.blake2b(
-                        json.dumps(doc, ensure_ascii=False, sort_keys=True).encode("utf-8"),
+                    _peid = str(doc.get("fair_id") or body.get("event_id") or "")
+                    _ck = hashlib.blake2b(json.dumps(
+                        [doc, roster_store.get_names(_peid),
+                         display_version.for_event(_peid), cache_guard.build_fp()],
+                        ensure_ascii=False, sort_keys=True).encode("utf-8"),
                         digest_size=16).hexdigest()
                 except Exception:
                     _ck = ""

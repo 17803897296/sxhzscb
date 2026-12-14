@@ -50,6 +50,39 @@ class RosterStoreTest(unittest.TestCase):
         self.assertEqual(roster_store.get_names("FAIR-A"), [])
         self.assertEqual(roster_store.get_names("NOPE"), [])
 
+    def test_meta_is_per_fair(self):
+        roster_store.set_names(
+            "FAIR-A", ["C1"],
+            meta={"C1": {"booth": "A01", "headcount": 3, "application": "管培生"}})
+        roster_store.set_names(
+            "FAIR-B", ["C1"],
+            meta={"C1": {"booth": "B01", "headcount": None, "application": ""}})
+        a = roster_store.get_meta("FAIR-A")["C1"]
+        b = roster_store.get_meta("FAIR-B")["C1"]
+        self.assertEqual((a["booth"], a["headcount"], a["application"]),
+                         ("A01", 3, "管培生"))
+        self.assertEqual(b["booth"], "B01")
+        self.assertIsNone(b["headcount"], "B 场没写人数，不能继承 A 场的 3")
+        self.assertEqual(b["application"], "")
+
+    def test_roster_booths_override_global(self):
+        global_bm = {"C1": {"name": "C1", "booth": "Z99"}, "C2": {"name": "C2", "booth": "Z98"}}
+        roster_store.set_names(
+            "FAIR-A", ["C1"],
+            meta={"C1": {"booth": "A01", "headcount": 3, "application": "管培生"}})
+        got = fair_bridge.roster_booths(global_bm, "FAIR-A")
+        self.assertEqual(got["C1"]["booth"], "A01")
+        self.assertEqual(got["C1"]["headcount"], 3)
+        self.assertEqual(got["C2"]["booth"], "Z98", "名单外企业不动")
+
+        roster_store.set_names(
+            "FAIR-B", ["C1"],
+            meta={"C1": {"booth": "B01", "headcount": None, "application": ""}})
+        got_b = fair_bridge.roster_booths(global_bm, "FAIR-B")
+        self.assertEqual(got_b["C1"]["booth"], "B01", "同名企业跨场不串号")
+        self.assertIsNone(got_b["C1"]["headcount"])
+        self.assertEqual(got_b["C1"]["application"], "")
+
 
 class ApplyRosterTest(unittest.TestCase):
     def setUp(self):
@@ -76,6 +109,21 @@ class ApplyRosterTest(unittest.TestCase):
         rows, *_rest, block = self._run([])
         self.assertEqual(len(rows), 3)
         self.assertEqual(block["count"], 0)
+
+    def test_empty_roster_for_known_event_waits(self):
+        # 正式场次已登记、名单还没发布：不能回退到全库。
+        with repository.connect() as con:
+            con.execute(
+                "CREATE TABLE events (event_id TEXT PRIMARY KEY, name TEXT,"
+                " school TEXT, held_on TEXT, db_path TEXT, status TEXT, created_at TEXT)")
+            con.execute(
+                "INSERT INTO events(event_id,name,status,created_at)"
+                " VALUES('EV-T','测试场','open','2026-12-14')")
+        roster_store.set_names("EV-T", [])
+        rows, _b, _c, _cn, _mn, block = fair_bridge.apply_roster(
+            "EV-T", [{"name": "甲"}, {"name": "乙"}], [], [], [], [], [])
+        self.assertEqual(rows, [])
+        self.assertTrue(block.get("pending"))
 
     def test_filter_to_roster(self):
         rows, *_rest, block = self._run(["甲", "丙"])

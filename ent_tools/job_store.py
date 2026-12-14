@@ -3,9 +3,11 @@
 历史：这里原来只有接口 + NullJobStore（lookup 永远未命中、save 空操作），
 所以「先查库再联网」的链条虽然接上了，但库里从来没有数据。
 
-现在：默认挂 SqliteJobStore，读 ent_tools/data/careersafari.db，
-该文件由 load_to_db.py 按 _handoff/.../careersafari/db.py 的原 SCHEMA_SQL 建立并灌入
-118 家企业 / 277 条岗位 / 118 条模型匹配结果。
+现在：默认挂 SqliteJobStore，读 repository.LIVE_DB（默认 ent_tools/data/
+careersafari.db，可用 FAIR_DB / FAIR_DATA_DIR 换到演示隔离目录）。
+
+写入不再整条覆盖：统一走 company_store.save（读-合并-写），与夜批采集共用
+同一套规则——旧岗位不被抹掉，跨城同名岗分开保留。
 
 仍可替换：
     job_store.set_store(MyJobStore())     # 换 Postgres / 现有服务
@@ -13,22 +15,17 @@
 链条只依赖两个方法：
 - lookup(company) -> dict | None  命中返回企业岗位记录，未命中返回 None
 - save(company, item) -> None     把在线搜索结果写回数据库
-
-记录格式沿用 /api/lookup 的企业记录。
-注意：portal.py 的 /api/lookup 会并发调用，这里每次新建连接 + 加锁。
 """
 from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import threading
-import time
 
-DB_PATH = os.environ.get(
-    "FAIR_JOB_DB",
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "careersafari.db"),
-)
+import company_store
+import repository
+
+DB_PATH = repository.LIVE_DB
 
 
 class JobStore:
@@ -58,33 +55,23 @@ class SqliteJobStore(JobStore):
         self.path = path
         self.lock = threading.Lock()
 
-    def _connect(self):
-        con = sqlite3.connect(self.path, timeout=10)
-        con.row_factory = sqlite3.Row
-        return con
-
     def lookup(self, company: str):
         if not company or not os.path.isfile(self.path):
             return None
         try:
-            with self.lock, self._connect() as con:
-                row = con.execute(
-                    "SELECT item_json FROM company_jobs WHERE name=?", (company,)).fetchone()
+            row = repository.one(
+                self.path, "SELECT item_json FROM company_jobs WHERE name=?", (company,))
             return json.loads(row["item_json"]) if row else None
-        except (sqlite3.Error, ValueError, TypeError):
+        except (ValueError, TypeError):
             return None
 
     def save(self, company: str, item: dict):
-        if not company or not item or not os.path.isfile(self.path):
+        if not company or not item:
             return None
-        try:
-            with self.lock, self._connect() as con:
-                con.execute(
-                    "INSERT OR REPLACE INTO company_jobs(name,item_json,updated_at) VALUES (?,?,?)",
-                    (company, json.dumps(item, ensure_ascii=False),
-                     time.strftime("%Y-%m-%d %H:%M:%S")))
-        except (sqlite3.Error, ValueError, TypeError):
-            return None
+        # 串行化同进程写入；跨进程由 company_store 的 BEGIN IMMEDIATE 兜底。
+        # 失败向上抛：调用方必须能区分「写成功」和「只是没报错」。
+        with self.lock:
+            company_store.save(self.path, company, item)
         return None
 
 
@@ -94,7 +81,7 @@ _STORE = None
 def get_store() -> JobStore:
     global _STORE
     if _STORE is None:
-        _STORE = SqliteJobStore() if os.path.isfile(DB_PATH) else NullJobStore()
+        _STORE = SqliteJobStore()
     return _STORE
 
 

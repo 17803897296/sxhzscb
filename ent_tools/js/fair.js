@@ -1101,7 +1101,14 @@ function buildFlow() {
 function updateProgress() {
   const total = state.flow.length;
   const done = Math.min(Math.max(state.stepIdx, 0), total);
-  $('progress').textContent = total ? `已答 ${done} / ${total} 题` : '';
+  // 条件步骤可能跳过，显示流程进度，避免把跳过的题算作已答。
+  $('progress').textContent = total ? `进度 ${done} / ${total}` : '';
+  const meter = $('collection-meter');
+  if (meter) {
+    meter.max = total || 1;
+    meter.value = done;
+    meter.hidden = !total;
+  }
   $('btn-back').disabled = state.history.length === 0 || state.generated;
 }
 
@@ -1171,7 +1178,13 @@ async function generateProfile() {
      提交画像时一并带上，下次进来还在。只用于报告突出显示与提问顺序，不进权重。 */
   try {
     let fid = '';
-    try { fid = (window.D && D.active_fair_id) || ''; } catch (e) { fid = ''; }
+    try {
+      /* 报告页按本地画像的 fair_id 存关注项；优先跟它对齐，
+         页面内嵌的 active_fair_id 可能还是旧构建，只作回退。 */
+      let local = null;
+      try { local = JSON.parse(localStorage.getItem('fair_profile') || 'null'); } catch (e) {}
+      fid = (local && local.fair_id) || (window.D && window.D.active_fair_id) || '';
+    } catch (e) { fid = ''; }
     const saved = JSON.parse(localStorage.getItem('fair_field_priorities:' + fid) || '[]');
     if (Array.isArray(saved)) {
       state.answers.field_priorities = saved.filter(k => k === 'salary' || k === 'schedule');
@@ -1188,6 +1201,7 @@ async function generateProfile() {
       method: 'POST',
       body: JSON.stringify({
         user_id: 'fair',
+        event_id: (typeof fairEventId === 'function' ? fairEventId() : ''),
         answers: state.answers,
         resume: state.resume || {},
         consent: { store_locally: state.save, send_resume_to_model: !!(state.resume && state.resumeLLM) },
@@ -1210,6 +1224,11 @@ function showDoc(doc, saved) {
   state.lastDoc = doc;
   state.lastSaved = !!saved;
   $('progress').textContent = '已完成';
+  const meter = $('collection-meter');
+  if (meter) {
+    meter.value = meter.max;
+    meter.hidden = false;
+  }
   $('btn-back').disabled = true;
   disableComposer();
   $('hint').textContent = '画像已就绪，可以下载 JSON，或去匹配端看清单。';
