@@ -91,7 +91,11 @@ function _buildDocument(body) {
   const COHORT_STAGE = "校招";
   const COHORT_DETAIL = "秋招校招";
 
-  const required = [a.direction_interest];
+  const _resumeExps = Array.isArray(r.experiences) ? r.experiences : [];
+  const _hasExp = !!(a.direction_interest
+    || (a.internships || []).length || (a.competitions || []).length
+    || (a.papers || []).length || _resumeExps.length);
+  const required = [_hasExp ? "resume_experience" : ""];
   const answered = required.filter(Boolean).length;
   let score = Math.round((answered / required.length) * 70);
   if (r.uploaded) score += 20;
@@ -106,6 +110,7 @@ function _buildDocument(body) {
                  ["论文", (a.papers || []).length]].filter(x => x[1] > 0)
                    .map(x => x[0] + " " + x[1]).join("、");
   if (_expN) traits.push("经历：" + _expN);
+  else if (_resumeExps.length) traits.push("经历：简历 " + _resumeExps.length + " 段");
   else if (a.direction_interest) traits.push("经历：" + a.direction_interest);
   if (a.region) traits.push("期望城市：" + a.region);
   /* 「秋招校招」两个词并排读着重复，显示层只留「秋招」；数据里仍是原值。 */
@@ -125,7 +130,7 @@ function _buildDocument(body) {
   traits.push("教培等无专业要求企业：" + (a.accept_no_major === true ? "可考虑" : "不考虑（已剔除）"));
 
   const missing = [];
-  if (!a.direction_interest) missing.push({ why: "没填实习经历" });
+  if (!_hasExp) missing.push({ why: "没填实习经历" });
   /* 期望城市步骤已删除：城市维度按「期望城市不限，中性分 0.60」处理，不再提示缺失 */
 
   return {
@@ -135,7 +140,7 @@ function _buildDocument(body) {
     collector: { version: "0.2.0", engine: "offline-demo" },
     privacy: { contact_masked: false,
                storage: FAIR_ONLINE ? "sqlite:fair_profiles（同源服务待写库）"
-                                    : "浏览器 localStorage + 可导出 JSON 入库" },
+                                    : "浏览器 localStorage（未写入数据库）" },
     consent: body.consent || {},
     /* 身份字段：简历解析字段优先；没传简历时用对话里填的 identity
        （之前只取 r.fields，「直接聊」模式下对话填的姓名/学校/专业全丢，
@@ -196,7 +201,7 @@ function _buildDocument(body) {
       missing,
       warnings: [FAIR_ONLINE
         ? "画像已存到本机；匹配端报告会按这份画像重算"
-        : "未连接服务：画像存在浏览器本地，点下载 JSON 后运行 fair_ingest.py 即可入库"]
+        : "未连接服务：画像只存在浏览器本地，未写入数据库"]
     },
     summary: {
       headline: headlineOf(a, fair),

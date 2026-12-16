@@ -146,27 +146,21 @@ function _jobRecommendRules(major, exps, skills, exclude) {
 }
 
 function jobRecommendStep() {
+  const originalIntents = ((state.answers && state.answers.intended_jobs) || [])
+    .map(function(x) { return String(x == null ? '' : x).trim(); })
+    .filter(Boolean).slice(0, 12);
   return {
     id: 'job-recommend', kind: 'card',
-    ask: '下面这些岗位今年校招能投，勾选想去的。',
+    ask: '',
     async render() {
+      const myRun = state.runId;
       const a = state.answers;
-      const major = (a.identity && a.identity.major) || a.major || '';
+      const major = String((a.identity && a.identity.major) || a.major || '').trim();
       const r0 = state.resume || {};
-      const rx = r0.extraction || {};
-      /* v14：实习 / 竞赛 / 论文分开取，模型才能分别用上；兼容两种简历结构 */
-      function bag(k) {
-        return (r0[k] || rx[k] || []).map(function(x) {
-          return (x && (x.text || x.name || x.title)) || x || '';
-        }).filter(Boolean);
-      }
-      const internships = bag('experiences');
-      const competitions = bag('competitions');
-      const papers = bag('papers');
-      const skills = bag('skills');
-      // v16（2026-11-29）：问卷经历改成表格式后，按三类分别并入。
-      // 旧写法把整句 direction_interest 塞进 internships，竞赛和论文会被当成实习喂给
-      // 模型；而 job_recommend 的 v14 口径本来就是三类分开算的。
+      const rx0 = (r0.extraction || {});
+      /* v14：实习 / 竞赛 / 论文分开取，模型才能分别用上；兼容旧简历结构。
+         新确认页已经把三类写进 answers 的独立数组，优先用学生确认后的结构化结果，
+         原始简历只在这三类都为空时兜底，避免同一段经历喂两遍、也避免技能混进经历。 */
       const typedExp = function(k) {
         return (a[k] || []).map(function(o) {
           try { return expLine(o, k); } catch (e) { return ''; }
@@ -175,41 +169,78 @@ function jobRecommendStep() {
       const typedIn = typedExp('internships');
       const typedComp = typedExp('competitions');
       const typedPaper = typedExp('papers');
-      typedIn.forEach(function(t) { if (internships.indexOf(t) < 0) internships.push(t); });
-      typedComp.forEach(function(t) { if (competitions.indexOf(t) < 0) competitions.push(t); });
-      typedPaper.forEach(function(t) { if (papers.indexOf(t) < 0) papers.push(t); });
-      // 老画像 / 离线垫片里只有一句话时，仍按实习兜底，保证经历不丢
+      const rawBuckets = (typeof resumeTypedBuckets === 'function')
+        ? resumeTypedBuckets({
+            experiences: r0.experiences || rx0.experiences || [],
+            competitions: r0.competitions || rx0.competitions || [],
+            papers: r0.papers || rx0.papers || [],
+            skills: r0.skills || rx0.skills || [],
+          })
+        : { internships: [], competitions: [], papers: [] };
+      const rawLine = function(o, k) {
+        try { return expLine(o, k); } catch (e) { return ''; }
+      };
+      const internships = typedIn.length ? typedIn.slice()
+        : (rawBuckets.internships || []).map(function(o) { return rawLine(o, 'internships'); }).filter(Boolean);
+      const competitions = typedComp.length ? typedComp.slice()
+        : (rawBuckets.competitions || []).map(function(o) { return rawLine(o, 'competitions'); }).filter(Boolean);
+      const papers = typedPaper.length ? typedPaper.slice()
+        : (rawBuckets.papers || []).map(function(o) { return rawLine(o, 'papers'); }).filter(Boolean);
       const typed = String(a.direction_interest || '').trim();
-      const typedN = typedIn.length + typedComp.length + typedPaper.length;
-      if (!typedN && typed && typed !== '跳过' && internships.indexOf(typed) < 0) internships.push(typed);
+      if (!internships.length && !competitions.length && !papers.length
+          && typed && typed !== '跳过' && internships.indexOf(typed) < 0) {
+        internships.push(typed);
+      }
+      const skills = (r0.skills || rx0.skills || []).map(function(x) {
+        return String((x && (x.name || x.text)) || x || '').trim();
+      }).filter(Boolean);
       const allExps = internships.concat(competitions, papers);
-      // 教培题排在推荐之前，这里能直接读到学生是否接受「不限专业」岗位
+      const firstExp = allExps[0] || '';
       const acceptNoMajor = (a.accept_no_major === true);
+      const contextSnapshot = function() {
+        const aa = state.answers || {};
+        const id = aa.identity || {};
+        return JSON.stringify([String(id.major || aa.major || '').trim(),
+          aa.internships || [], aa.competitions || [], aa.papers || '']);
+      };
       let cands = [], tag = '', notice = '', tierLabel = '', curTier = 0;
       /* 2026-11-17：升层必须由学生点「放宽一档」触发。
          以前本层换完会自动升到跨专业层，点几次「换一批」就被灌进质量/生产/测试岗。 */
       let crossMajor = false, hasNext = false, blocked = false, wantRelax = false;
+      let staleContext = false, closed = false, loading = false, seq = 0;
       const shown = [];               // 历次展示过的岗位名，跨层也不重复
       async function load() {
-        let r;
+        const mySeq = ++seq;
+        const reqCtx = contextSnapshot();
+        let r = null;
         try {
-          r = await (await fetch('/api/fair/recommend-jobs', {
+          const resp = await fetch('/api/fair/recommend-jobs', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               major: major, internships: internships, competitions: competitions,
-              papers: papers, skills: skills, shown: shown, tier: curTier,
+              papers: papers, skills: skills, shown: shown.slice(), tier: curTier,
               accept_no_major: acceptNoMajor, allow_relax: wantRelax
             })
-          })).json();
+          });
+          r = await resp.json();
         } catch (e) { r = null; }
+        if (closed || mySeq !== seq) return false;
         wantRelax = false;
+        /* 学生专业或经历已经变了：迟到的旧响应不能盖掉当前上下文。 */
+        if (contextSnapshot() !== reqCtx) {
+          staleContext = true; blocked = false; crossMajor = false; hasNext = false;
+          cands = []; tierLabel = ''; tag = '';
+          notice = '专业或经历已更新，旧推荐已忽略；点「换一批」重新获取。';
+          return false;
+        }
+        staleContext = false;
         /* 专业为空：服务端直接拒绝。这里不能再退回规则池——规则池对空专业给的正是
            销售/行政/人事/生产技术员那批泛岗，等于把闸门又拆了。 */
         if (r && r.need_major) {
           blocked = true; crossMajor = false; hasNext = false;
           cands = []; tierLabel = ''; tag = '';
           notice = r.error || '还没拿到你的专业，先回上一步把专业填上。';
-          return;
+          return true;
         }
         blocked = false;
         if (!r || !r.ok) {
@@ -217,7 +248,7 @@ function jobRecommendStep() {
           if (rr && rr.need_major) {          // 离线兜底也认「没专业就不给」这条
             blocked = true; crossMajor = false; hasNext = false;
             cands = []; tierLabel = ''; tag = ''; notice = rr.notice;
-            return;
+            return true;
           }
           r = { ok: true, mode: 'rules', candidates: rr.candidates || [],
                 tier: curTier, tier_label: '离线规则（双击模式）', notice: rr.notice };
@@ -227,102 +258,217 @@ function jobRecommendStep() {
         crossMajor = !!r.cross_major;
         hasNext = !!r.has_next;
         cands = r.candidates || [];
-        tag = (r.mode === 'llm-web') ? '（联网搜索 · 校招）'
-            : (r.mode === 'llm') ? '（模型生成 · 校招）'
-            : (FAIR_ONLINE ? '（规则匹配 · 校招）' : '（离线 · 双击模式）');
+        tag = (r.mode === 'llm-web') ? '联网搜索 · 校招'
+            : (r.mode === 'llm') ? '模型生成 · 校招'
+            : (FAIR_ONLINE ? '规则匹配 · 校招' : '离线规则 · 校招');
         /* 服务端的 notice 是给维护者读的长句（含层级名与换层规则），学生只需要
            知道本层还剩几个；跨专业警告另由 tierEl 承担。 */
         notice = (typeof r.pool_left === 'number')
           ? (r.pool_left > 0 ? '本层还剩 ' + r.pool_left + ' 个' : '这一层能给的都看过了')
           : '';
+        return true;
       }
       await load();
-      const html = '<div class="chat-card">' +
-        '<div class="cc-title">推荐岗位 <span id="job-tag">' + esc(tag) + '</span></div>' +
+      if (myRun !== state.runId || closed) return new Promise(function() {});
+
+      const subText = [major ? major + '专业' : '', firstExp ? firstExp.slice(0, 24) : '']
+        .filter(Boolean).join(' · ');
+      const html = '<div class="chat-card rec-card" id="rec-card">' +
+        '<div class="rec-head">' +
+          '<div>' +
+            '<div class="rec-title">可以从这些岗位开始</div>' +
+            '<div class="rec-sub" id="job-sub">' + esc(subText) + '</div>' +
+          '</div>' +
+          '<span class="rec-tag" id="job-tag" hidden></span>' +
+        '</div>' +
         (FAIR_ONLINE ? '' :
-          '<div class="cc-sub" style="color:#b45309">你现在是双击打开（离线模式），推荐不调模型。想让模型按你的专业和实习生成，请用 <b>统一入口首页（/）</b> 打开本页。</div>') +
-        '<div class="cc-sub" id="job-tier" style="color:#2563eb;font-weight:600"></div>' +
-        '<div class="cc-chips" id="job-cands"></div>' +
-        '<div class="cc-sub muted" id="job-why"></div>' +
-        '<input id="job-custom" type="text" maxlength="120" placeholder="也可以自己写岗位，逗号分开">' +
-        '<div class="cc-actions">' +
-          '<button type="button" class="btn btn-g" data-act="refresh">不满意，换一批</button>' +
-          '<button type="button" class="btn btn-g" data-act="relax" style="display:none;color:#b45309;border-color:#f0c68a">放宽一档：看跨专业岗位</button>' +
-          '<button type="button" class="btn btn-p" data-act="ok">选好了</button>' +
-          '<button type="button" class="btn btn-g" data-act="skip">跳过，我自己写</button>' +
-        '</div></div>';
+          '<div class="rec-notice rec-warn" id="job-offline">当前是离线模式，推荐不调模型；想让模型按专业和经历生成，请用统一入口首页打开本页。</div>') +
+        '<div class="rec-toolbar">' +
+          '<span class="rec-toolbar-title">选出感兴趣的岗位，可多选</span>' +
+          '<button type="button" class="rec-link" data-act="refresh">换一批</button>' +
+        '</div>' +
+        '<div class="rec-notice rec-warn" id="job-tier" role="status" hidden></div>' +
+        '<div class="rec-preserved" id="job-preserved" hidden></div>' +
+        '<div class="rec-list" id="job-cands"></div>' +
+        '<div class="rec-notice rec-muted" id="job-why" role="status" aria-live="polite"></div>' +
+        '<div class="rec-custom-row">' +
+          '<button type="button" class="rec-custom-toggle" data-act="custom-toggle">＋ 自己填写岗位</button>' +
+          '<button type="button" class="rec-skip-link" data-act="skip">' + (originalIntents.length ? '保留原意向' : '暂不选择') + '</button>' +
+        '</div>' +
+        '<div class="rec-custom-box" id="job-custom-box" hidden>' +
+          '<input id="job-custom" type="text" maxlength="120" placeholder="自己写岗位，多个用顿号或逗号分开">' +
+        '</div>' +
+        '<div class="rec-note">确定意向后，再看本场哪些企业有这些岗位。推荐只帮你找方向，不代表本场一定有这些岗位；没找到合适的参会企业，也可以先把它当成一次职业探索。</div>' +
+        '<div class="rec-tier-actions">' +
+          '<button type="button" class="rec-relax" data-act="relax" hidden>放宽一档：看跨专业岗位</button>' +
+        '</div>' +
+        '<div class="rec-actions">' +
+          '<button type="button" class="btn btn-p rec-ok" data-act="ok">继续 <span aria-hidden="true">›</span></button>' +
+        '</div>' +
+      '</div>';
       return makeCard(html, function(root, done) {
-        /* 用岗位名而不是下标记录选择：换一批后已勾选的不会丢 */
-        const selTitles = new Set();
-        const chipsBox = root.querySelector('#job-cands');
+        /* 用岗位名而不是下标记录选择：换一批后已勾选的不会丢；原来的意向默认勾上，
+           取消勾选才移除，点「保留原意向」或「暂不选择」则原样保留。 */
+        const selTitles = new Set(originalIntents);
+        const candsBox = root.querySelector('#job-cands');
         const whyBox = root.querySelector('#job-why');
+        const tierEl = root.querySelector('#job-tier');
+        const preservedBox = root.querySelector('#job-preserved');
         const relaxBtn = root.querySelector('[data-act="relax"]');
         const refreshBtn = root.querySelector('[data-act="refresh"]');
-        /* 选中与去重一律用 title（提交给匹配端的取值），display 只用于展示：
-           「研发工程师（化工/医药）」里的括号是给学生的解释，不是岗位名。 */
+        const skipBtn = root.querySelector('[data-act="skip"]');
+        const customToggle = root.querySelector('[data-act="custom-toggle"]');
+        const customBox = root.querySelector('#job-custom-box');
+        const customInput = root.querySelector('#job-custom');
+        const okBtn = root.querySelector('[data-act="ok"]');
         function shownName(c) { return (c && (c.display || c.title)) || ''; }
-        function paint() {
-          chipsBox.innerHTML = cands.map(function(c, i) {
-            /* v15：推荐池与岗位库解耦，不再有 db_level / 校招标——候选就是
-               通用校招岗位名，不带任何「库里有/没有」的来源信息。
-               v17：跨专业层的岗位必须自带角标，否则学生分不清哪些是按专业给的。
-               v18：跨行业通用岗（研发工程师这类）带「（化工/医药）」后缀，
-                    否则学生不知道这个「研发」是在哪类企业里做。 */
-            var _why = (c.why || '');
-            var _badge = crossMajor
-              ? ' <span style="font-size:11px;color:#b45309;border:1px solid #f0c68a;border-radius:4px;padding:0 3px;margin-left:4px">跨专业</span>'
-              : '';
-            return '<button type="button" class="chip" data-i="' + i + '" title="' + esc(_why) + '">' + esc(shownName(c)) + _badge + '</button>';
-          }).join('') || (blocked
-            ? '<span class="muted">没有专业，就没有推荐。回上一步填专业。</span>'
-            : '<span class="muted">这一层看完了；想看更宽的岗位，点下面「放宽一档」，或直接手写。</span>');
-          root.querySelector('#job-tag').textContent = tag;
-          var tierEl = root.querySelector('#job-tier');
-          if (tierEl) {
-            tierEl.textContent = crossMajor
-              ? '⚠ 这些岗位不要求你的专业，和上面的对口岗位不是一回事' : '';
-            tierEl.style.color = '#b45309';
-          }
-          whyBox.textContent = notice;
-          if (relaxBtn) relaxBtn.style.display = (hasNext && !blocked) ? '' : 'none';
-          if (refreshBtn) refreshBtn.disabled = blocked || !cands.length;
-          chipsBox.querySelectorAll('[data-i]').forEach(function(b) {
-            const c = cands[+b.dataset.i];
-            if (c && selTitles.has(c.title)) { b.style.background = 'var(--accent, #2563eb)'; b.style.color = '#fff'; }
-            b.onclick = function() {
-              if (!c) return;
-              if (selTitles.has(c.title)) { selTitles.delete(c.title); b.style.background = ''; b.style.color = ''; }
-              else { selTitles.add(c.title); b.style.background = 'var(--accent, #2563eb)'; b.style.color = '#fff'; }
-              whyBox.textContent = shownName(c) + '：' + (c.why || '') + _srcNote(c)
-                + (crossMajor ? '（这一层是跨专业岗位，投之前先确认它要不要求你的专业。）' : '');
-            };
+        function customValues() {
+          return (customInput.value || '')
+            .split(/[,，、；;]/).map(function(s) { return s.trim(); }).filter(Boolean);
+        }
+        function allSelected() {
+          const out = [];
+          const seen = new Set();
+          selTitles.forEach(function(t) { if (t && !seen.has(t)) { seen.add(t); out.push(t); } });
+          customValues().forEach(function(t) { if (t && !seen.has(t)) { seen.add(t); out.push(t); } });
+          return out;
+        }
+        function updateOkLabel() {
+          const n = allSelected().length;
+          okBtn.innerHTML = '已选 ' + n + ' 个，继续 <span aria-hidden="true">›</span>';
+        }
+        function preservedTitles() {
+          return Array.from(selTitles).filter(function(t) {
+            return !cands.some(function(c) { return c && c.title === t; });
           });
         }
+        function paint() {
+          const candTitles = new Set(cands.map(function(c) { return c && c.title; }).filter(Boolean));
+          const preserved = preservedTitles();
+          if (preserved.length) {
+            preservedBox.hidden = false;
+            preservedBox.innerHTML = '<div class="rec-preserved-label">保留的意向岗位 <span>点一下可取消</span></div>'
+              + '<div class="rec-preserved-list">' + preserved.map(function(t) {
+                const isOrig = originalIntents.indexOf(t) >= 0;
+                return '<button type="button" class="rec-pill on" data-title="' + esc(t) + '" aria-pressed="true">'
+                  + esc(t) + '<span class="rec-pill-sub">' + (isOrig ? '原意向' : '已选') + '</span>'
+                  + '<span class="rec-pill-check" aria-hidden="true">✓</span></button>';
+              }).join('') + '</div>';
+            preservedBox.querySelectorAll('[data-title]').forEach(function(b) {
+              b.onclick = function() {
+                selTitles.delete(b.dataset.title);
+                paint();
+              };
+            });
+          } else {
+            preservedBox.hidden = true;
+            preservedBox.innerHTML = '';
+          }
+          if (loading) {
+            candsBox.innerHTML = '<div class="rec-loading"><span class="spin"></span> 正在换一批…</div>';
+          } else if (cands.length) {
+            candsBox.innerHTML = cands.map(function(c, i) {
+              /* v17：跨专业层的岗位自带角标；v18：跨行业通用岗带括号说明；
+                 推荐理由直接显示在岗位名下面，手机上没有悬停也能看到。 */
+              const title = shownName(c);
+              const on = selTitles.has(c.title);
+              const why = String(c.why || '').trim();
+              const badge = crossMajor ? '<span class="rec-badge">跨专业</span>' : '';
+              return '<button type="button" class="rec-item' + (on ? ' on' : '') + '" data-i="' + i + '"'
+                + ' aria-pressed="' + (on ? 'true' : 'false') + '">'
+                + '<span class="rec-item-main">'
+                + '<span class="rec-item-title">' + esc(title) + badge + '</span>'
+                + (why ? '<span class="rec-item-why">' + esc(why) + '</span>' : '')
+                + '</span>'
+                + '<span class="rec-check" aria-hidden="true">' + (on ? '✓' : '') + '</span>'
+                + '</button>';
+            }).join('');
+          } else if (blocked) {
+            candsBox.innerHTML = '<div class="rec-empty">没有专业，就没有推荐。请回上一步把专业填上。</div>';
+          } else {
+            candsBox.innerHTML = '<div class="rec-empty">这一层能给的都看过了。' +
+              (hasNext ? '想看更宽的岗位，点下面「放宽一档」；' : '') + '也可以自己填写岗位。</div>';
+          }
+          candsBox.querySelectorAll('[data-i]').forEach(function(b) {
+            const c = cands[+b.dataset.i];
+            if (!c) return;
+            if (loading) return;
+            b.onclick = function() {
+              if (loading || closed) return;
+              if (selTitles.has(c.title)) selTitles.delete(c.title);
+              else selTitles.add(c.title);
+              paint();
+            };
+          });
+          root.querySelector('#job-tag').textContent = tag;
+          if (tierEl) {
+            if (crossMajor && !blocked) {
+              tierEl.hidden = false;
+              tierEl.textContent = '这些岗位不要求你的专业，和上面的对口岗位不是一回事；投之前先确认它要不要求你的专业。';
+            } else {
+              tierEl.hidden = true; tierEl.textContent = '';
+            }
+          }
+          whyBox.textContent = notice || '';
+          if (relaxBtn) relaxBtn.hidden = !(hasNext && !blocked) || loading;
+          if (refreshBtn) {
+            refreshBtn.disabled = (blocked || (!cands.length && !staleContext)) || loading;
+            refreshBtn.textContent = loading ? '正在换一批…' : (staleContext ? '重新获取' : '换一批');
+          }
+          if (skipBtn) skipBtn.disabled = loading;
+          if (customToggle) {
+            customToggle.hidden = blocked && !cands.length;
+            customToggle.textContent = customBox.hidden ? '＋ 自己填写岗位' : '收起自己填写';
+          }
+          if (okBtn) okBtn.disabled = loading || blocked;
+          updateOkLabel();
+        }
         paint();
-        root.querySelector('[data-act="refresh"]').onclick = async function() {
-          cands.forEach(function(c) { if (c && c.title && shown.indexOf(c.title) < 0) shown.push(c.title); });
-          whyBox.textContent = '正在换一批（只在本层内换，不升层）…';
-          await load();
+        customInput.oninput = updateOkLabel;
+        customToggle.onclick = function() {
+          customBox.hidden = !customBox.hidden;
           paint();
+          if (!customBox.hidden) { try { customInput.focus({ preventScroll: true }); } catch (e) {} }
         };
-        if (relaxBtn) relaxBtn.onclick = async function() {
+        async function fetchBatch(relax) {
+          if (loading || closed) return;
           cands.forEach(function(c) { if (c && c.title && shown.indexOf(c.title) < 0) shown.push(c.title); });
-          wantRelax = true;                  // 只有这一次请求允许升层
-          whyBox.textContent = '正在放宽一档…';
-          await load();
+          if (relax) wantRelax = true;   // 只有这一次请求允许升层
+          loading = true;
+          whyBox.textContent = relax ? '正在放宽一档…' : '正在换一批（只在本层内换，不升层）…';
           paint();
+          await load();
+          if (closed) return;
+          loading = false;
+          paint();
+        }
+        refreshBtn.onclick = function() { fetchBatch(false); };
+        if (relaxBtn) relaxBtn.onclick = function() { fetchBatch(true); };
+        skipBtn.onclick = function() {
+          if (closed) return;
+          closed = true;
+          done({ skipped: true, value: originalIntents.slice() });
         };
-        root.querySelector('[data-act="skip"]').onclick = function() { done({ skipped: true, value: [] }); };
-        root.querySelector('[data-act="ok"]').onclick = function() {
-          const custom = (root.querySelector('#job-custom').value || '')
-            .split(/[,，、]/).map(function(s) { return s.trim(); }).filter(Boolean);
-          done({ value: Array.from(selTitles).concat(custom) });
+        okBtn.onclick = function() {
+          if (closed || loading) return;
+          closed = true;
+          const custom = customValues();
+          const out = [];
+          const seen = new Set();
+          Array.from(selTitles).concat(custom).forEach(function(t) {
+            if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+          });
+          done({ value: out });
         };
       });
     },
-    summary(res) { return (res && res.value && res.value.length) ? '意向岗位：' + res.value.join('、') : '未选岗位'; },
+    summary(res) {
+      if (!res) return '';
+      if (res.skipped) return originalIntents.length ? '保留原意向岗位' : '暂不选择岗位';
+      return (res.value && res.value.length) ? '意向岗位：' + res.value.join('、') : '未选岗位';
+    },
     apply(res) { if (!res || res.skipped) return; state.answers.intended_jobs = res.value; },
-    reset() { state.answers.intended_jobs = []; },
+    reset() { state.answers.intended_jobs = originalIntents.slice(); },
   };
 }
 

@@ -3,6 +3,8 @@ const D = __TRI_DATA__;
 /* 采集端 fair.js 要按当前场次读报告页写入的关注项；D 原本只在本 IIFE 内，
    暴露同一引用，active_fair_id 后续刷新时两侧同步可见。 */
 try { window.D = D; } catch (e) {}
+/* 测试记录查看/删除接口只给维护者；报告页据此隐藏对应入口，学生只保留保存。 */
+window.__fairMaint = false;
 
 /* MatchDecision hydration（2026-11-28）：payload 里决策只剩一份 decision 对象，
    这里在唯一入口把它展开成运行时视图。下游 state/reason/guard 等 31+ 处读取
@@ -40,6 +42,9 @@ const WMAP = {岗位:'industry', 行业:'industry', 职责:'scale', 阶段:'scal
 let injected=false, suppress=false, timer=null, lastSig='', filter='all';
 let wOverride=null, visited=0, remainMin=210, currentRows=[], visitedSet={};
 let sortMode=(new URLSearchParams(location.search).get('sort')==='booth')?'booth':'hit'; // 推荐顺序(默认) / 按展位
+/* 榜单分页：每页 10 家，避免长表一拉到底；页码存在 URL 里，进出详情页保持原页。 */
+const PAGE_SIZE=10;
+let listPage=Math.max(1,parseInt(new URLSearchParams(location.search).get('page')||'1',10)||1);
 /* 用户级「已去 / 已投递」标记：跨场记住，只在列表展示层按需去掉，不参与打分。 */
 let hideMarks={applied:false, visited:false};
 let userMarks={}, marksLoaded=false, marksLogin=false, marksSaving={}, marksPromise=null;
@@ -73,7 +78,7 @@ function showComputing(p){
   if(!el){
     el=document.createElement('div'); el.id='recompute-note';
     el.style.cssText='position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:9999;'
-      +'background:#1f6feb;color:#fff;padding:9px 16px;border-radius:9px;font-size:13px;'
+      +'background:#0f7c63;color:#fff;padding:9px 16px;border-radius:9px;font-size:13px;'
       +'box-shadow:0 2px 10px rgba(0,0,0,.25);max-width:90vw;text-align:center';
     document.body.appendChild(el);
   }
@@ -241,18 +246,26 @@ function ensureVerify(pairs){
 
 function refreshFromServer(){
   if(!/^https?:$/.test(location.protocol)) return;
+  if(isMatchStart()) return;
   var _eid=(typeof fairEventId==='function')?fairEventId():'';
   var _url='/api/fair/payload'+(_eid?'?event_id='+encodeURIComponent(_eid):'');
+  var _seq=(window.__payloadReq=(window.__payloadReq||0)+1);
+  var _liveEid=function(){return (typeof fairEventId==='function')?fairEventId():'';};
+  var _stale=function(){ return _seq!==window.__payloadReq || _liveEid()!==_eid; };
   var tries=0;
   function go(){
+    if(_stale()) return;
     fetch(_url).then(function(r){return r.json();}).then(function(p){
+      if(_stale()) return;
       if(p && p.profile_missing){
         /* 切到场次但没填过这份画像：给明确入口，不显示上一场的榜单。 */
+        matchPreparing=false;
         COMPUTE_STATE='profile-missing'; lastSig=''; render(); return;
       }
       /* 提交画像后服务端正在按新画像重算命中/排除，前端轮询直到算完，
          期间绝不把上一个学生的意向岗位结论当成当前结果展示。 */
       if(p && p.computing){
+        matchPreparing=false;
         showComputing(p);
         if(tries===0) render();          /* 立刻切到「算不出来不给看」的遮罩 */
         if(tries++<45) setTimeout(go,4000);
@@ -260,6 +273,7 @@ function refreshFromServer(){
         return;
       }
       hideComputing();
+      matchPreparing=false;
       if(COMPUTE_STATE==='profile-missing') COMPUTE_STATE='idle';
       /* 必须同步 generated_at：否则 15 秒版本轮询会永远认为「数据已更新」，
          每轮都提示一次（甚至反复刷新），用户在匹配端看到的就是「一直刷」。 */
@@ -268,9 +282,10 @@ function refreshFromServer(){
       if(p && p.roster) D.roster=p.roster;
       if(p && p.active_fair_id) D.active_fair_id=p.active_fair_id;
       if(p && p.stats) D.stats=p.stats;
-      if(!p){ COMPUTE_STATE='failed'; render(); return; }
+      if(!p){ matchPreparing=false; COMPUTE_STATE='failed'; render(); return; }
       if(!p.rows || !p.rows.length){
         /* 三种空态分开说：名单未发布 / 名单已发布但没有匹配 / 请求失败。 */
+        matchPreparing=false;
         COMPUTE_STATE=(p.roster && p.roster.pending) ? 'roster-pending' : 'no-match';
         render(); return;
       }
@@ -287,8 +302,10 @@ function refreshFromServer(){
       BASE=D.rows; W0=D.weights;
       lastSig=''; render();
     }).catch(function(){
+      if(_stale()) return;
       if(tries++<45){ setTimeout(go,4000); return; }
       /* 服务连不上 / 一直超时：同样不给旧榜，明确告知失败。 */
+      matchPreparing=false;
       COMPUTE_STATE='failed'; render();
     });
   }
@@ -306,9 +323,8 @@ function thinCalcOne(r,P){
   return {score:(typeof r.score==='number')?r.score:(Number(r.score)||0),
           effective_weight:(typeof r.effective_weight==='number')?r.effective_weight:(Number(r.effective_weight)||0),
           parts:r.parts||[],
-          /* verify 排在非 verify 之后、不占前 2 名额：先取非 verify 的前 2，再追加 verify */
-          questions:(r.questions||[]).filter(function(q){return q.kind!=='verify';}).slice(0,2)
-            .concat((r.questions||[]).filter(function(q){return q.kind==='verify';})),
+          /* 合并后的问句由展示层统一排序、去重、最多直显 3 条，这里不再提前截断 */
+          questions:(r.questions||[]).slice(),
           intent_hit:matches.map(function(m){return m.intent;}),
           intent_matches:matches,
           infer_matches:r.infer_matches_backend||[]};
@@ -339,11 +355,15 @@ function previewFromServer(P){
   PREVIEW={sig:sig, byName:{}, inflight:true, tried:sig};
   window.__previewState='requested';   /* 诊断探针 */
   semNote('换画像预览：正在让服务端按新画像重算全部分企业与打分……');
+  var _pseq=(window.__previewReq=(window.__previewReq||0)+1);
+  var _liveEid=function(){return (typeof fairEventId==='function')?fairEventId():'';};
+  var _pstale=function(){ return _pseq!==window.__previewReq || _liveEid()!==_eid; };
   fetch(SEM_BASE+'/api/fair/preview',{method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({document:doc})})
+        body:JSON.stringify({document:doc, event_id:_eid})})
     .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
     .then(function(j){
+      if(_pstale()) return;    /* 切场后迟到响应丢弃，不覆盖新场次的预览 */
       if(!j||!j.ok) throw new Error(j&&j.error||'preview failed');
       const byName={};
       (j.rows||[]).forEach(function(rw){ byName[rw.name]=rw; });
@@ -362,6 +382,7 @@ function previewFromServer(P){
       lastSig=''; render();
     })
     .catch(function(err){
+      if(_pstale()) return;
       /* 失败同样要带 tried：否则失败一次就无限自动重发，失败遮罩永远刷不掉 */
       PREVIEW={sig:sig, byName:{}, inflight:false, tried:sig};
       window.__previewState='failed: '+(err&&err.message||err);   /* 诊断探针 */
@@ -427,6 +448,8 @@ function eventPickerHtml(){
     +head+opts+'</select></div>';
 }
 function bindEventPick(box){
+  const sw=box.querySelector('#match-switch');
+  if(sw&&!sw.__bound){ sw.__bound=1; sw.onclick=exitMatchRanking; }
   const sel=box.querySelector('#event-pick');
   if(!sel||sel.__bound) return;
   sel.__bound=1;
@@ -439,18 +462,401 @@ function bindEventPick(box){
     location.search=q.toString();
   };
 }
+let matchEntered = window.__FORCE_REPORT===1
+  && new URLSearchParams(location.search).get('enter')==='1';
+let matchPreparing=false;
+let eventsLoaded=false, eventsError='';
+let matchReserve={event_id:'',loaded:false,busy:false,subscribed:false,count:0,error:''};
+let matchNotify={loaded:false,busy:false,enabled:false,error:''};
+
+function isMatchView(){
+  return window.__FORCE_REPORT===1 && !DETAIL_NAME;
+}
+function isMatchStart(){
+  return isMatchView() && !matchEntered;
+}
+function _fmtHeldDay(s){
+  const m=/^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(s||'').trim());
+  if(!m) return String(s||'').trim();
+  return parseInt(m[2],10)+'月'+parseInt(m[3],10)+'日';
+}
+function _eventTitle(ev){
+  if(!ev) return '';
+  const day=_fmtHeldDay(ev.held_on);
+  const name=String(ev.name||'').trim();
+  const school=String(ev.school||'').trim();
+  const label=name
+    ? ((school && name.indexOf(school)<0) ? school+' '+name : name)
+    : (school||String(ev.event_id||''));
+  return [day,label].filter(Boolean).join(' ');
+}
+function _eventStatusLabel(ev){
+  if(!ev) return '';
+  if(ev.state_label) return String(ev.state_label);
+  return (ev.action==='match'||ev.has_roster)?'有名单':'名单更新中';
+}
+function currentMatchEvent(){
+  const evs=window.__fairEvents||[];
+  if(!evs.length) return null;
+  const cur=(typeof fairEventId==='function')?fairEventId():'';
+  for(let i=0;i<evs.length;i++){
+    if(String(evs[i].event_id||'')===cur) return evs[i];
+  }
+  return evs[0];
+}
+function _pickDefaultEvent(evs){
+  const d=new Date();
+  const today=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')
+    +'-'+String(d.getDate()).padStart(2,'0');
+  const upcoming=evs.filter(function(e){ return String(e.held_on||'')>=today; })
+    .sort(function(a,b){ return String(a.held_on||'').localeCompare(String(b.held_on||'')); });
+  if(upcoming.length) return upcoming[0];
+  const past=evs.slice().sort(function(a,b){
+    return String(b.held_on||'').localeCompare(String(a.held_on||''));
+  });
+  return past[0]||evs[0];
+}
+function _syncMatchEventChoice(cur){
+  const q=new URLSearchParams(location.search);
+  if(cur) q.set('event_id',cur); else q.delete('event_id');
+  q.delete('detail'); q.delete('name'); q.delete('from'); q.delete('report');
+  const qs=q.toString();
+  try{ history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash); }catch(err){}
+}
+function _matchStatusText(ev){
+  if(!ev) return '';
+  const id=String(ev.event_id||'');
+  let line=_eventStatusLabel(ev);
+  if(ev.action==='match'){
+    const n=Number(ev.roster_count)||0;
+    if(n>0) line+=' · 本场共 '+n+' 家参会企业';
+  }else if(matchReserve.event_id===id&&matchReserve.subscribed){
+    line+=' · 你已登记本场预约，名单就绪后会通知你';
+  }else if(matchReserve.event_id===id&&matchReserve.error){
+    line+=' · '+matchReserve.error;
+  }
+  return line;
+}
+function _matchHintText(ev){
+  if(!ev) return '';
+  const id=String(ev.event_id||'');
+  if(ev.action==='match') return '名单已公布：点击「匹配」查看本场企业排行。';
+  if(matchReserve.event_id===id&&matchReserve.subscribed)
+    return '已登记预约。名单发布后会在门户提醒你，再回来点「匹配」。';
+  if(matchReserve.event_id===id&&matchReserve.error)
+    return '预约状态加载失败；可直接点「预约」重试。';
+  return '名单还没发布，先预约；名单就绪后会通知你，不会频繁打扰。';
+}
+function loadReserveState(eid, force){
+  if(!eid) return;
+  if(!force && matchReserve.event_id===eid && matchReserve.loaded) return;
+  matchReserve={event_id:eid,loaded:false,busy:false,subscribed:false,count:0,error:''};
+  fetch('/api/fair/event-subscriptions?event_id='+encodeURIComponent(eid),
+        {cache:'no-store'})
+    .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    .then(function(j){
+      if(!j||!j.ok) throw new Error((j&&j.error)||'加载预约状态失败');
+      if(((typeof fairEventId==='function')?fairEventId():'')!==eid) return;
+      matchReserve={event_id:eid,loaded:true,busy:false,subscribed:!!j.subscribed,
+        count:Number(j.count)||0,error:''};
+      updateMatchStartState();
+    }).catch(function(){
+      if(matchReserve.event_id!==eid) return;
+      matchReserve.loaded=true; matchReserve.error='预约状态加载失败';
+      updateMatchStartState();
+    });
+}
+function loadNotifyPref(force){
+  if(!isMatchView()) return;
+  if(!force && (matchNotify.loaded||matchNotify.busy)) return;
+  fetch('/api/fair/notification-prefs',{cache:'no-store'})
+    .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    .then(function(j){
+      if(!j||!j.ok) throw new Error((j&&j.error)||'加载通知设置失败');
+      matchNotify={loaded:true,busy:false,enabled:!!j.new_event,error:''};
+      updateMatchStartState();
+    }).catch(function(){
+      matchNotify={loaded:true,busy:false,enabled:false,
+        error:'通知设置加载失败，请点击重试'};
+      updateMatchStartState();
+    });
+}
+function toggleNotifyPref(){
+  if(matchNotify.busy) return;
+  if(!matchNotify.loaded){ loadNotifyPref(true); return; }
+  const next=!matchNotify.enabled;
+  matchNotify.busy=true; matchNotify.error='';
+  updateMatchStartState();
+  fetch('/api/fair/notification-prefs',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    credentials:'same-origin',body:JSON.stringify({new_event:next})
+  }).then(function(r){
+    return r.json().catch(function(){return {};}).then(function(j){
+      return {ok:r.ok,j:j||{}};
+    });
+  }).then(function(pair){
+    if(!pair.ok||!pair.j.ok) throw new Error(pair.j.error||'保存失败');
+    matchNotify={loaded:true,busy:false,enabled:!!pair.j.new_event,error:''};
+    updateMatchStartState();
+  }).catch(function(err){
+    matchNotify.busy=false;
+    matchNotify.error=(err&&err.message)||'保存失败，请稍后重试';
+    updateMatchStartState();
+  });
+}
+function toggleReserve(ev){
+  if(!ev||ev.action==='match') return;
+  const eid=String(ev.event_id||'');
+  if(!eid||matchReserve.busy) return;
+  const next=!(matchReserve.event_id===eid&&matchReserve.subscribed);
+  matchReserve={event_id:eid,loaded:true,busy:true,
+    subscribed:matchReserve.event_id===eid?!!matchReserve.subscribed:false,
+    count:matchReserve.event_id===eid?(Number(matchReserve.count)||0):0,error:''};
+  updateMatchStartState();
+  fetch('/api/fair/event-subscriptions',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    credentials:'same-origin',
+    body:JSON.stringify({event_id:eid,action:next?'subscribe':'unsubscribe'})
+  }).then(function(r){
+    return r.json().catch(function(){return {};}).then(function(j){
+      return {ok:r.ok,j:j||{}};
+    });
+  }).then(function(pair){
+    if(!pair.ok||!pair.j.ok) throw new Error(pair.j.error||'操作失败');
+    if(((typeof fairEventId==='function')?fairEventId():'')!==eid) return;
+    matchReserve={event_id:eid,loaded:true,busy:false,
+      subscribed:!!pair.j.subscribed,count:Number(pair.j.count)||0,error:''};
+    updateMatchStartState();
+  }).catch(function(err){
+    if(matchReserve.event_id!==eid) return;
+    matchReserve.busy=false;
+    matchReserve.error=(err&&err.message)||'操作失败，请稍后重试';
+    updateMatchStartState();
+  });
+}
+function updateMatchStartState(){
+  const box=document.getElementById('mres');
+  if(!box) return;
+  const ev=currentMatchEvent();
+  const primary=box.querySelector('#match-primary');
+  const status=box.querySelector('#match-event-status');
+  const hint=box.querySelector('#match-event-hint');
+  const notifyBtn=box.querySelector('#new-event-notify');
+  const notifyState=box.querySelector('#new-event-notify-state');
+  const notifyErr=box.querySelector('#new-event-notify-err');
+  if(primary&&ev){
+    const ready=ev.action==='match';
+    if(ready){
+      primary.disabled=false; primary.textContent='匹配';
+      primary.className='ms-primary'; primary.setAttribute('data-action','match');
+    }else{
+      const sub=matchReserve.event_id===String(ev.event_id||'')&&matchReserve.subscribed;
+      primary.disabled=!!matchReserve.busy;
+      primary.textContent=matchReserve.busy?'处理中…':(sub?'已登记 · 取消预约':'预约');
+      primary.className='ms-primary ms-reserve'+(sub?' is-on':'');
+      primary.setAttribute('data-action','reserve');
+    }
+  }
+  if(status&&ev){
+    const ready=ev.action==='match';
+    status.className='ms-status'+(ready?' is-ready':
+      ((ev.state==='upcoming'||ev.state==='rolling')?' is-updating':' is-waiting'));
+    const txt=status.querySelector('.ms-status-text');
+    if(txt) txt.textContent=_matchStatusText(ev);
+  }
+  if(hint) hint.textContent=_matchHintText(ev);
+  if(notifyBtn){
+    notifyBtn.disabled=!!matchNotify.busy;
+    notifyBtn.setAttribute('aria-pressed',matchNotify.enabled?'true':'false');
+    notifyBtn.className='ms-notify-toggle'+(matchNotify.enabled?' is-on':'');
+  }
+  if(notifyState){
+    notifyState.textContent=matchNotify.busy?'保存中…':(matchNotify.enabled?'已开启':'未开启');
+  }
+  if(notifyErr){
+    notifyErr.textContent=matchNotify.error||'';
+    notifyErr.hidden=!matchNotify.error;
+  }
+}
+function matchStartHtml(){
+  if(eventsError==='login'){
+    const next=location.pathname+location.search;
+    return '<div class="match-start"><div class="match-start-card">'
+      +'<div class="ms-eyebrow">双选会匹配</div>'
+      +'<h1 class="ms-title">先登录，再选场次</h1>'
+      +'<p class="ms-sub">登录后能看到各场双选会的名单状态：有名单就直接匹配，没名单或更新中可以预约。</p>'
+      +'<a class="ms-primary" href="/login.html?next='+e(encodeURIComponent(next))+'">去登录 / 注册</a>'
+      +'</div></div>';
+  }
+  if(eventsError==='net'&&!eventsLoaded){
+    return '<div class="match-start"><div class="match-start-card">'
+      +'<div class="ms-eyebrow">双选会匹配</div><h1 class="ms-title">场次没加载出来</h1>'
+      +'<p class="ms-sub">连不上服务，请稍后重试。</p>'
+      +'<button type="button" id="match-reload" class="ms-primary">重新加载</button>'
+      +'</div></div>';
+  }
+  if(!eventsLoaded){
+    return '<div class="match-start"><div class="match-start-card">'
+      +'<div class="ms-loading">正在加载场次…</div></div></div>';
+  }
+  if(eventsError==='net'){
+    return '<div class="match-start"><div class="match-start-card">'
+      +'<div class="ms-eyebrow">双选会匹配</div><h1 class="ms-title">场次没加载出来</h1>'
+      +'<p class="ms-sub">连不上服务，请稍后重试。</p>'
+      +'<button type="button" id="match-reload" class="ms-primary">重新加载</button>'
+      +'</div></div>';
+  }
+  const evs=window.__fairEvents||[];
+  const notifyStateTxt=matchNotify.busy?'保存中…':(matchNotify.enabled?'已开启':'未开启');
+  const notifyBtnHtml='<button type="button" id="new-event-notify" class="ms-notify-toggle'
+    +(matchNotify.enabled?' is-on':'')+'" aria-pressed="'+(matchNotify.enabled?'true':'false')+'"'
+    +(matchNotify.busy?' disabled':'')+'>'
+    +'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>'
+    +'<span class="ms-notify-label">新增双选会信息通知我</span>'
+    +'<span class="ms-notify-state" id="new-event-notify-state">'+e(notifyStateTxt)+'</span></button>'
+    +'<div class="ms-notify-err" id="new-event-notify-err"'+(matchNotify.error?'':' hidden')+'>'
+    +e(matchNotify.error||'')+'</div>';
+  if(!evs.length){
+    return '<div class="match-start"><div class="match-start-card">'
+      +'<div class="ms-eyebrow">双选会匹配</div><h1 class="ms-title">暂无可选场次</h1>'
+      +'<p class="ms-sub">还没有已登记的双选会；有新场次时会在这里出现。</p>'
+      +notifyBtnHtml
+      +'<p class="ms-footnote">只在新出双选会信息时提醒，不会频繁打扰。</p>'
+      +'</div></div>';
+  }
+  const ev=currentMatchEvent();
+  const cur=ev?String(ev.event_id||''):'';
+  const opts=evs.map(function(it){
+    const id=String(it.event_id||'');
+    const label=_eventTitle(it)+' · '+_eventStatusLabel(it);
+    return '<option value="'+e(id)+'"'+(id===cur?' selected':'')+'>'+e(label)+'</option>';
+  }).join('');
+  const ready=!!(ev&&ev.action==='match');
+  const sub=!!(ev&&matchReserve.event_id===cur&&matchReserve.subscribed);
+  const statusCls=ready?' is-ready':
+    ((ev&&(ev.state==='upcoming'||ev.state==='rolling'))?' is-updating':' is-waiting');
+  const primaryTxt=ready?'匹配':(matchReserve.busy?'处理中…':(sub?'已登记 · 取消预约':'预约'));
+  const primaryCls='ms-primary'+(ready?'':' ms-reserve'+(sub?' is-on':''));
+  return '<div class="match-start"><div class="match-start-card">'
+    +'<div class="ms-eyebrow">双选会匹配</div>'
+    +'<h1 class="ms-title">选择场次，开始匹配</h1>'
+    +'<p class="ms-sub">按你在本场的画像，生成企业榜单和现场问句。</p>'
+    +'<label class="ms-field-label" for="event-pick">双选会场次</label>'
+    +'<div class="ms-select-wrap"><select id="event-pick" class="ms-select" aria-label="选择双选会场次">'
+    +opts+'</select></div>'
+    +'<div class="ms-status'+statusCls+'" id="match-event-status" role="status">'
+    +'<span class="ms-dot" aria-hidden="true"></span>'
+    +'<span class="ms-status-text">'+e(_matchStatusText(ev))+'</span></div>'
+    +'<button type="button" id="match-primary" class="'+primaryCls+'" data-action="'
+    +(ready?'match':'reserve')+'"'+((!ready&&matchReserve.busy)?' disabled':'')+'>'
+    +e(primaryTxt)+'</button>'
+    +'<div class="ms-hint" id="match-event-hint">'+e(_matchHintText(ev))+'</div>'
+    +'<div class="ms-divider" aria-hidden="true"></div>'
+    +notifyBtnHtml
+    +'<p class="ms-footnote">只在新出双选会信息时提醒，不会频繁打扰。</p>'
+    +'</div></div>';
+}
+function bindMatchStart(box){
+  const sel=box.querySelector('#event-pick');
+  if(sel&&!sel.__bound){
+    sel.__bound=1;
+    sel.onchange=function(){
+      const v=sel.value||'';
+      try{ if(v) localStorage.setItem('fair_event_id',v); }catch(err){}
+      _syncMatchEventChoice(v);
+      matchReserve={event_id:v,loaded:false,busy:false,subscribed:false,count:0,error:''};
+      render();
+      loadReserveState(v,true);
+    };
+  }
+  const primary=box.querySelector('#match-primary');
+  if(primary&&!primary.__bound){
+    primary.__bound=1;
+    primary.onclick=function(){
+      const ev=currentMatchEvent();
+      if(!ev) return;
+      if(ev.action==='match'){ enterMatchRanking(); return; }
+      toggleReserve(ev);
+    };
+  }
+  const notifyBtn=box.querySelector('#new-event-notify');
+  if(notifyBtn&&!notifyBtn.__bound){
+    notifyBtn.__bound=1; notifyBtn.onclick=toggleNotifyPref;
+  }
+  const reload=box.querySelector('#match-reload');
+  if(reload&&!reload.__bound){
+    reload.__bound=1;
+    reload.onclick=function(){ eventsLoaded=false; eventsError=''; render(); loadEvents(); };
+  }
+}
+function enterMatchRanking(){
+  const ev=currentMatchEvent();
+  if(!ev||ev.action!=='match') return;
+  const eid=String(ev.event_id||'');
+  matchEntered=true; matchPreparing=true; listPage=1;
+  const q=new URLSearchParams(location.search);
+  if(eid) q.set('event_id',eid); else q.delete('event_id');
+  q.set('enter','1');
+  q.delete('detail'); q.delete('name'); q.delete('from'); q.delete('report'); q.delete('page');
+  const qs=q.toString();
+  try{ history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash); }catch(err){}
+  render();
+  refreshFromServer();
+}
+function exitMatchRanking(){
+  matchEntered=false; matchPreparing=false; COMPUTE_STATE='idle'; hideComputing();
+  listPage=1;
+  const q=new URLSearchParams(location.search);
+  q.delete('enter'); q.delete('detail'); q.delete('name'); q.delete('from'); q.delete('page');
+  const qs=q.toString();
+  try{ history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash); }catch(err){}
+  render();
+  const ev=currentMatchEvent();
+  if(ev) loadReserveState(String(ev.event_id||''),true);
+  loadNotifyPref();
+}
+function matchHeaderEventHtml(){
+  if(!isMatchView()) return eventPickerHtml();
+  const ev=currentMatchEvent();
+  if(!ev) return '';
+  const ready=ev.action==='match';
+  return '<div class="match-event-bar">'
+    +'<div class="match-event-where">'
+    +'<span class="match-event-name">'+e(_eventTitle(ev))+'</span>'
+    +'<span class="match-event-pill'+(ready?' is-ready':'')+'">'+e(_eventStatusLabel(ev))+'</span>'
+    +'</div>'
+    +'<button type="button" class="match-switch" id="match-switch">切换场次</button></div>';
+}
 function loadEvents(){
   if(!/^https?:$/.test(location.protocol)||!isReportView()) return;
   fetch('/api/auth/me',{cache:'no-store'}).then(function(r){
+    if(r.status===401){ const er=new Error('login'); er.code='login'; throw er; }
     if(!r.ok) throw new Error('HTTP '+r.status);
     return r.json();
   }).then(function(j){
-    if(j&&j.ok&&Array.isArray(j.events)&&j.events.length){
-      window.__fairEvents=j.events;
-      window.__fairMyProfiles=j.profiles||[];
-      render();
+    if(!(j&&j.ok)){ const er=new Error('login'); er.code='login'; throw er; }
+    window.__fairMaint=!!j.maintainer;
+    const evs=Array.isArray(j.events)?j.events:[];
+    window.__fairEvents=evs;
+    window.__fairMyProfiles=j.profiles||[];
+    eventsLoaded=true; eventsError='';
+    if(isMatchView()){
+      let cur=(typeof fairEventId==='function')?fairEventId():'';
+      const has=evs.some(function(it){ return String(it.event_id||'')===cur; });
+      if(!has&&evs.length){
+        cur=String(_pickDefaultEvent(evs).event_id||'');
+        try{ if(cur) localStorage.setItem('fair_event_id',cur); }catch(err){}
+        _syncMatchEventChoice(cur);
+      }
+      if(isMatchStart()&&cur) loadReserveState(cur,true);
+      if(isMatchStart()) loadNotifyPref();
     }
-  }).catch(function(){ /* 未登录 / 断网：不显示场次选择器 */ });
+    render();
+  }).catch(function(err){
+    eventsLoaded=true; window.__fairEvents=[];
+    eventsError=(err&&err.code==='login')?'login':'net';
+    render();
+  });
 }
 
 /* ---------- 用户级「已去 / 已投递」标记 ----------
@@ -490,7 +896,29 @@ function saveHideMarks(){
     if(hideMarks.applied) a.push('applied');
     if(hideMarks.visited) a.push('visited');
     localStorage.setItem(HIDE_MARKS_KEY, JSON.stringify(a));
-  }catch(err){}
+  }catch(err){ console.warn('榜单筛选偏好未保存',err.name); }
+}
+function offRank(r){
+  return r.biz_fit && r.biz_fit.fit==='no' && !r.state_recalc;
+}
+function filterReportRows(allRows, filter, hideMarks, detail){
+  // 先限定筛选范围，再应用个人标记。只统计本来能上榜的企业。
+  const hidden=new Set();
+  const rows=allRows.filter(function(r){
+    if(filter==='gap' && !(r.gaps||[]).length) return false;
+    if(filter==='infer' && r.state!=='inferred') return false;
+    if(!detail && ((hideMarks.applied && markOn(r.name,'applied')) ||
+                   (hideMarks.visited && markOn(r.name,'visited')))){
+      if(!offRank(r)) hidden.add(r.name);
+      return false;
+    }
+    return true;
+  });
+  return {rows:rows, hiddenCount:hidden.size};
+}
+function boothLabel(value){
+  const booth=String(value||'').trim();
+  return !booth || /^[-–—]+$/.test(booth) ? '展位未提供' : '展位 '+booth;
 }
 function loadMarks(){
   if(!/^https?:$/.test(location.protocol||'')){
@@ -696,53 +1124,455 @@ function _verdictLine(r){
   return st + _xcTag;
 }
 
-/* 好评强调块（2026-12-11 用户口径）：51 家点评里 45 家综合评分 ≥4.0，
-   好评是事实、可以肯定地说；负面转问句，不在这里定性。
-   正面部分取结论句里第一个「；但 / ；少数 / ；不过」之前的片段，
-   没有转折时退回括号标签里带「好评」的维度名。 */
+/* 岗位/城市/薪资/来源口径的统一读取：页面只读现有 payload 与 COMPANIES，
+   不写死任何示例企业、岗位、价格或日期。 */
+function _f1(n){ return Number(n||0).toFixed(1); }
+function _urlIsHttp(s){ return /^https?:\/\//i.test(String(s||'').trim()); }
+function _hostOf(u){ try{ return new URL(String(u)).hostname.replace(/^www\./,''); }catch(err){ return ''; } }
+function _platformOfUrl(u){
+  const h=_hostOf(u);
+  if(!h) return '';
+  if(/zhaopin/.test(h)) return '智联招聘';
+  if(/zhipin/.test(h)) return 'BOSS直聘';
+  if(/51job/.test(h)) return '前程无忧';
+  if(/liepin/.test(h)) return '猎聘';
+  if(/58\.com/.test(h)) return '58同城';
+  if(/kanzhun/.test(h)) return '看准网';
+  return h;
+}
+function _zqPlatform(u){
+  const h=_hostOf(u);
+  if(/zhaopin/.test(h)) return '职Q';
+  return _platformOfUrl(u)||'点评平台';
+}
+function _isPlatformUrl(u){
+  const h=_hostOf(u);
+  return /zhaopin|zhipin|51job|liepin|58\.com|kanzhun/.test(h);
+}
+function _companyOf(r){
+  try{
+    if(typeof COMPANIES!=='undefined' && COMPANIES && r && r.name){
+      return COMPANIES.filter(function(x){return x.name===r.name;})[0]||null;
+    }
+  }catch(err){}
+  return null;
+}
+function _cluesMatching(r, re){
+  return ((r&&r.clues)||[]).filter(function(c){
+    return c && re.test(String(c.field||'')) && String(c.value||'').trim();
+  });
+}
+function _srcText(ev){
+  const s=String((ev&&ev.source)||'').trim();
+  if(!s) return '';
+  if(_urlIsHttp(s)) return _hostOf(s);
+  return s;
+}
+function _srcLink(url, label){
+  if(!url) return '';
+  return '<a class="src-link" href="'+e(url)+'" target="_blank" rel="noopener">'+e(label||'查看来源')+' ↗</a>';
+}
+function _clueLink(c){
+  if(!c||!c.url) return '';
+  return _srcLink(c.url,'出处');
+}
+function _hasClearUnit(txt){
+  const s=String(txt||'');
+  return /\d/.test(s) && /(元|万|[Kk]|[Ww]|薪|年|月)/.test(s);
+}
+function _jobCitiesFromReq(req){
+  const s=String(req||'');
+  let m=/(?:工作地点|工作地址|上班地点|工作城市)\s*[:：]?\s*([^；;|\n]+)/.exec(s);
+  if(!m) return [];
+  const seg=m[1].split(/(?:学历要求|专业要求|岗位职责|任职要求|薪资待遇|招聘人数|要求)/)[0];
+  return seg.split(/[、,，\/]/).map(function(x){
+    return String(x).replace(/[（(].*$/,'').replace(/^[\s：:]+|[\s。.]+$/g,'').trim();
+  }).filter(function(x){
+    return x && x.length<=12 && !/未知|若干|多地|见简章|面议|待定|全国|不限|等/.test(x);
+  }).filter(function(x,i,a){return a.indexOf(x)===i;});
+}
+function _companyCities(r, co){
+  let arr=[];
+  const v=(r&&r.v42)||{};
+  if(Array.isArray(v.work_cities) && v.work_cities.length) arr=v.work_cities.slice();
+  if(!arr.length && co){
+    if(Array.isArray(co.work_cities) && co.work_cities.length) arr=co.work_cities.slice();
+    if(!arr.length){
+      const c=((co.clues||[]).filter(function(x){return x&&x.field==='work_cities'&&String(x.value||'').trim();})[0]);
+      if(c) arr=String(c.value).split(/[、,，\/]/);
+    }
+  }
+  if(!arr.length){
+    const c=_clue(r,['work_cities']);
+    if(c) arr=String(c.value).split(/[、,，\/]/);
+  }
+  return arr.map(function(x){return String(x||'').trim();}).filter(Boolean)
+    .filter(function(x,i,a){return a.indexOf(x)===i;});
+}
+function _jobCities(j, co, r){
+  let arr=[];
+  if(j){
+    ['work_cities','cities'].forEach(function(k){
+      if(!arr.length && Array.isArray(j[k])) arr=j[k].slice();
+    });
+    if(!arr.length) arr=_jobCitiesFromReq(j.requirements);
+  }
+  arr=arr.map(function(x){return String(x||'').trim();}).filter(Boolean);
+  if(arr.length) return {cities:arr, level:'job'};
+  const cc=_companyCities(r,co);
+  return {cities:cc, level:cc.length?'company':'none'};
+}
+function _titleMatch(a,b){
+  a=String(a||'').trim(); b=String(b||'').trim();
+  if(!a||!b) return false;
+  if(a===b) return true;
+  return a.indexOf(b)>=0 || b.indexOf(a)>=0;
+}
+function _primaryJob(r, co){
+  const cands=[];
+  const add=function(t){ t=String(t||'').trim(); if(t&&cands.indexOf(t)<0) cands.push(t); };
+  (r.hits||[]).forEach(add);
+  (r.matched_jobs||[]).forEach(function(x){ add(typeof x==='string'?x:((x&&x.title)||'')); });
+  (r.intent_matches||[]).forEach(function(m){ if(m&&m.job) add(m.job); });
+  (r.job_titles||[]).forEach(function(t){ if(cands.length<6) add(t); });
+  const jobs=(co&&co.jobs)||[];
+  const baseOf=function(t){
+    const m=String(t||'').trim().match(/^([^（(]+)/);
+    return m?m[1].trim():String(t||'').trim();
+  };
+  const jobScore=function(j,t){
+    const title=String(j.title||'').trim();
+    let score=0;
+    if(title===t) score+=2;
+    if(/[（(]/.test(title)) score+=1;
+    if(_degTokens(j.salary).length) score+=2;
+    if(/\d/.test(String(j.salary||''))) score+=1;
+    if(String(j.requirements||'').length>20) score+=1;
+    return score;
+  };
+  for(let i=0;i<cands.length;i++){
+    const t=cands[i], base=baseOf(t);
+    let pool=jobs.filter(function(j){
+      const title=String(j.title||'').trim();
+      if(!title) return false;
+      if(title===t) return true;
+      if(base && title.indexOf(base+'（')===0) return true;
+      return false;
+    });
+    if(!pool.length){
+      pool=jobs.filter(function(x){ return _titleMatch(x.title,t); });
+    }
+    if(!pool.length) continue;
+    let best=-1, picked=pool[0];
+    pool.forEach(function(j){
+      const sc=jobScore(j,t);
+      if(sc>best){ best=sc; picked=j; }
+    });
+    return {title:String(picked.title||t).trim(), rec:picked};
+  }
+  return {title:cands[0]||'', rec:null};
+}
+function _normDeg(s){
+  s=String(s||'');
+  if(/博士/.test(s)) return '博士';
+  if(/硕士|研究生/.test(s)) return '硕士';
+  if(/本科/.test(s)) return '本科';
+  if(/大专|专科/.test(s)) return '大专';
+  return '';
+}
+function _degLevel(d){ return ({'博士':4,'硕士':3,'本科':2,'大专':1})[d]||0; }
+function _degTokens(txt){
+  const s=String(txt||''), out=[];
+  const re=/博士|硕士|研究生|本科|大专|专科/g; let m;
+  while((m=re.exec(s))){
+    const d=_normDeg(m[0]);
+    if(d && out.indexOf(d)<0) out.push(d);
+  }
+  return out;
+}
+function _studentDeg(P){
+  return _normDeg((P&&(P.degree||(P.profile&&P.profile.degree)))||'');
+}
+function _applicableSegment(seg, studentDeg){
+  const tokens=_degTokens(seg);
+  if(!tokens.length) return {ok:true, text:seg, note:''};
+  if(!studentDeg) return {ok:false, text:seg, note:'公告按学历分档；你的学历未填写，先不按某一档显示'};
+  if(tokens.indexOf(studentDeg)>=0) return {ok:true, text:seg, note:'按你的学历 '+studentDeg+' 档'};
+  if(/及以上|以上/.test(seg)){
+    let min=99; tokens.forEach(function(d){ min=Math.min(min,_degLevel(d)); });
+    if(min<99 && _degLevel(studentDeg)>=min) return {ok:true, text:seg, note:'按你的学历 '+studentDeg+' 适用'};
+  }
+  return {ok:false, text:seg, note:'公告列的是 '+tokens.join('/')+' 档，你填的是 '+studentDeg};
+}
+function _salaryDegree(entryText, studentDeg){
+  let segs=String(entryText||'').split(/[；;\n]+/).map(function(x){return x.trim();}).filter(Boolean);
+  if(segs.length===1 && _degTokens(segs[0]).length>1){
+    const alt=segs[0].split(/[、,，]+/).map(function(x){return x.trim();}).filter(Boolean);
+    if(alt.length>1 && alt.every(function(x){ return _degTokens(x).length>0; })) segs=alt;
+  }
+  if(!segs.length) return {ok:false, text:'', note:'未写薪资'};
+  const results=segs.map(function(seg){ return _applicableSegment(seg, studentDeg); });
+  const hit=results.filter(function(x){return x.ok;})[0];
+  if(hit) return hit;
+  const needs=results.filter(function(x){return /学历未填写/.test(x.note);})[0];
+  return needs||results[0];
+}
+function _salaryEntries(r, co, P){
+  const deg=_studentDeg(P);
+  const pj=_primaryJob(r,co);
+  const targetTitles=[];
+  const addT=function(t){ t=String(t||'').trim(); if(t&&targetTitles.indexOf(t)<0) targetTitles.push(t); };
+  addT(pj.title);
+  (r.hits||[]).forEach(addT);
+  (r.matched_jobs||[]).forEach(function(x){ addT(typeof x==='string'?x:((x&&x.title)||'')); });
+  if(!targetTitles.length) (r.job_titles||[]).slice(0,3).forEach(addT);
+  const isTarget=function(t){
+    if(!targetTitles.length) return true;
+    t=String(t||'').trim();
+    if(!t) return false;
+    return targetTitles.some(function(x){ return _titleMatch(t,x); });
+  };
+  const entries=[], seen={};
+  const push=function(ent){
+    if(!ent || !String(ent.raw||'').trim()) return;
+    const key=String(ent.raw).replace(/\s+/g,'').slice(0,80)+'|'+String(ent.url||'')+'|'+String(ent.source||'');
+    if(seen[key]) return; seen[key]=1;
+    const app=ent.degreeFree ? {ok:true,text:ent.raw,note:''} : _salaryDegree(ent.raw, deg);
+    ent.ok=app.ok; ent.applyText=app.text||ent.raw; ent.note=app.note||'';
+    ent.clearUnit=_hasClearUnit(ent.applyText||ent.raw);
+    entries.push(ent);
+  };
+  (publishedSalary[r.name]||[]).forEach(function(x){
+    if(!isTarget(x.job||'')) return;
+    const txt=fbAmount(x);
+    push({kind:'published', raw:txt, job:String(x.job||''),
+          source:'现场已核实 · '+(x.event_date||'')+' · 展位口述 · 学生转述',
+          level:'现场已核实', url:'', priority:1, degreeFree:true});
+  });
+  const jobs=(co&&co.jobs)||[];
+  let officialJobs=jobs.filter(function(j){
+    return pj.title && String(j.title||'').trim()===pj.title;
+  });
+  if(!officialJobs.length && pj.rec) officialJobs=[pj.rec];
+  if(!officialJobs.length){
+    officialJobs=jobs.filter(function(j){
+      return String(j.title||'').trim() && isTarget(j.title);
+    });
+  }
+  officialJobs.forEach(function(j){
+    const sal=String(j.salary||'').trim();
+    if(!sal || !/\d/.test(sal)) return;
+    const url=j.salary_source_url||j.source_url||'';
+    const plat=_isPlatformUrl(url);
+    push({kind:'job', raw:sal, job:String(j.title||''),
+          source:(j.salary_source||(plat?'招聘平台在招岗（平台参考价）':'校招公告原文'))+(j.title?' · '+j.title:''),
+          level:plat?'平台参考价':'招聘来源', url:url, priority:plat?4:2, isPlatform:plat});
+  });
+  (r.salary_jobs||[]).forEach(function(j){
+    if(!j) return;
+    const t=String(j.title||j.job||'').trim();
+    const sal=String(j.salary||'').trim();
+    if(!sal || !/\d/.test(sal)) return;
+    if(pj.title && t && !_titleMatch(t,pj.title)) return;
+    if(!pj.title && t && targetTitles.length && !isTarget(t)) return;
+    const url=j.salary_source_url||j.url||j.source_url||'';
+    push({kind:'online', raw:sal, job:t,
+          source:(_platformOfUrl(url)||j.platform||j.source||'招聘平台')+'在招薪资（平台参考价，非校招官方口径）',
+          level:'平台参考价', url:url, priority:4, isPlatform:true});
+  });
+  const clueFields=/学历定薪|逐岗薪资|岗位薪资|校招薪资|薪酬概况|^薪酬$|^薪资$|^工资$/;
+  (r.clues||[]).forEach(function(c){
+    if(!c || !clueFields.test(String(c.field||''))) return;
+    const txt=String(c.value||'').trim();
+    if(!txt || !/\d/.test(txt)) return;
+    const field=String(c.field||'');
+    if(/学历定薪/.test(field)){
+      push({kind:'degree', raw:txt, job:'', source:'校招公告 · 学历定薪', level:'招聘来源', url:c.url||'', priority:3});
+      return;
+    }
+    let segs=txt.split(/[；;\n]+/).map(function(x){return x.trim();}).filter(Boolean);
+    if(pj.title){
+      const pbase=String(pj.title).replace(/[（(].*$/, '').trim();
+      const esc=function(x){ return String(x).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); };
+      const segRe=pbase?new RegExp('(^|[；;、，,\\s|])'+esc(pbase)+'(?=[：:\\s|\\d])'):null;
+      segs=segs.filter(function(seg){
+        return seg.indexOf(pj.title)>=0 || (segRe && segRe.test(seg));
+      });
+    }
+    if(!segs.length) return;
+    segs.forEach(function(seg){
+      push({kind:'clue', raw:seg, job:'', source:'网上资料 · '+field, level:'招聘来源', url:c.url||'', priority:5});
+    });
+  });
+  entries.sort(function(a,b){ return (a.priority-b.priority) || (a.ok===b.ok?0:(a.ok?-1:1)); });
+  return entries;
+}
+function _salaryInfo(r, co, P){
+  const entries=_salaryEntries(r,co,P);
+  const top=entries[0]||null;
+  const degreeBlocked=!!(top && !top.ok && /学历未填写|你填的是/.test(top.note||''));
+  const primary=degreeBlocked?null:entries.filter(function(x){ return x.ok && x.clearUnit; })[0];
+  const applicable=degreeBlocked?null:entries.filter(function(x){ return x.ok; })[0];
+  let text='', note='', src='', url='', level='';
+  if(primary){
+    text=primary.applyText||primary.raw; src=primary.source; url=primary.url;
+    level=primary.level; note=primary.note||'';
+  }else if(degreeBlocked){
+    text='本岗薪资待现场确认';
+    note=top.note; src=top.source; url=top.url; level=top.level;
+  }else if(applicable){
+    text='本岗薪资待现场确认';
+    note='查到「'+short(applicable.raw,36)+'」，但没写清单位或学历口径，现场确认';
+    src=applicable.source; url=applicable.url; level=applicable.level;
+  }else if(entries.length){
+    text='本岗薪资待现场确认';
+    const dnote=entries.map(function(x){return x.note;}).filter(Boolean)[0]||'公告薪资口径不适用于当前学历填写';
+    note=dnote; src=entries[0].source; url=entries[0].url; level=entries[0].level;
+  }else{
+    text='本岗薪资待现场确认'; note='公告与网上资料里还没查到明确数字'; level='待确认';
+  }
+  return {text:text, note:note, source:src, url:url, level:level, entries:entries, primary:primary||null};
+}
+function _benefitLabelText(c){
+  const f=String(c.field||'');
+  const v=String(c.value||'').trim();
+  if(/^福利标签/.test(f)){
+    const m=f.match(/[（(]([^）)]+)[）)]/);
+    return {label:(m&&m[1])||'福利', text:v};
+  }
+  return {label:'福利', text:v};
+}
+function _treatmentData(r){
+  const clues=(r&&r.clues)||[];
+  const norm=function(s){return String(s||'').replace(/\s+/g,'').replace(/[，,、；;。]/g,'|');};
+  const seen={};
+  const benefits=[];
+  clues.forEach(function(c){
+    const f=String((c&&c.field)||''), v=String((c&&c.value)||'').trim();
+    if(!v || !c.url) return;
+    if(!(/^福利$|^福利待遇$|^福利标签/.test(f))) return;
+    const item=_benefitLabelText(c);
+    const key=norm(item.text);
+    if(!key || seen[key]) return;
+    seen[key]=1;
+    benefits.push({label:item.label, text:v, url:c.url||'', field:f});
+  });
+  const grow=[], settle=[], schedule=[];
+  clues.forEach(function(c){
+    const f=String((c&&c.field)||''), v=String((c&&c.value)||'').trim();
+    if(!v || !c.url) return;
+    if(/培养与晋升|带教培训|晋升调薪/.test(f)){
+      const key='grow|'+norm(v);
+      if(seen[key]) return; seen[key]=1;
+      grow.push({field:f, text:v, url:c.url});
+    }
+    if(/住宿与通勤|落户与补贴|餐补房补交通/.test(f)){
+      const key='settle|'+norm(v);
+      if(seen[key]) return; seen[key]=1;
+      settle.push({field:f, text:v, url:c.url});
+    }
+    if(/工作强度|加班|双休作息/.test(f)
+       || (/^福利$|^福利待遇$/.test(f) && /双休|不加班|大小周|八小时|965|995|倒班|轮班|加班/.test(v))){
+      const key='sched|'+norm(v);
+      if(seen[key]) return; seen[key]=1;
+      schedule.push({field:f, text:v, url:c.url});
+    }
+  });
+  return {benefits:benefits, grow:grow, settle:settle, schedule:schedule};
+}
+function _firstQuestionForTopic(r, P, topic){
+  const qs=questionList(r,P);
+  const hit=qs.filter(function(x){ return x.topic===topic; })[0];
+  return hit?hit.text:'';
+}
+
+/* 口径：综合评分照实显示，点评总条数不是某项好评人数；好评摘要只摘录原句里
+   可核实的正面片段，保留“部分/少数”等范围词，含否定、转折或含混的片段一律不收。
+   没有可复算的主题统计，统一写“有员工提到”，不写“主要集中/普遍”。 */
+const _GOOD_VAGUE=/^(?:[\u4e00-\u9fff]{0,6})?(?:头部|大厂|大平台|平台大|大厂平台)$/;
+const _GOOD_SCOPE=/(?:部分|少数|个别|有的|一些|多数|某些|某[\u4e00-\u9fff]{1,4}|本地|海外|驻外|行业内)/;
+const _GOOD_NEG=/差评|中评|较差|偏低|低下|低廉|差(?!距|旅|补|额)|晋升难|涨薪难|发展难|提升难|难晋升|困难|很难|太难|机会少|福利少|奖金少|加薪少|涨薪少|休息少|假期少|底薪低|工资低|薪资低|待遇低|薪酬低|收入低|水平低|低薪|混乱|管理乱|压抑|僵化|军事化|歧视|排挤|拉帮|裙带|靠关系|拖欠|降薪|停滞|有限|分化|两极|负面|严重|拖沓|偏远|常年在外|末尾淘汰|流动性大|加班多|加班长|加班文化|加班严重|无偿加班|无薪|无补偿|压力大|强度大|工作量大|倒班重|强制倒班|靠提成|差异|苛刻|紧张|疲惫/;
+const _GOOD_POS=/好|不错|优厚|优秀|较优|较好|优|完善|齐全|融洽|友好|简单|轻松|活跃|年轻|人性化|合理|及时|准时|稳定|高于|中上|丰富|免费|包吃住|包住|双休|五险一金|公积金|补贴|加班费|调休|弹性|干净|整洁|锻炼|学东西|积累|经验|带教|导师|培训|晋升|福利|待遇|氛围|发薪|机会|空间|规范|正规|透明|足额|按时/;
+function _goodSummaryFromReview(raw){
+  let text=String(raw||'').trim();
+  if(!text) return '';
+  const tagM=text.match(/（[^（）]*）\s*$/);
+  if(tagM) text=text.slice(0,tagM.index).trim();
+  if(!text) return '';
+  const picked=[];
+  const sentences=text.split(/[；;。]+/);
+  for(let si=0;si<sentences.length && picked.length<2;si++){
+    const sides=sentences[si].split(/(?=但是|但|不过|然而|可是|只是|却)/);
+    for(let pi=0;pi<sides.length && picked.length<2;pi++){
+      const clauses=sides[pi].split(/[，,、]+/).map(function(x){return x.trim();}).filter(Boolean);
+      let scope='';
+      let sideHasScoped=false;
+      const sideStart=picked.length;
+      for(let ci=0;ci<clauses.length && picked.length<2;ci++){
+        const c=clauses[ci];
+        const sm=c.match(_GOOD_SCOPE);
+        if(sm) scope=sm[0];
+        let t=String(c).replace(/^(?:但是|但|不过|然而|可是|只是|却)\s*/,'').trim();
+        if(!t || t.length>50) continue;
+        if(_GOOD_VAGUE.test(t)) continue;
+        if(/评价分化|两极分化|分化明显|仅供参考|因人而异/.test(t)) continue;
+        const probe=t.replace(/不错/g,'良好');
+        if(/[不没无未]/.test(probe) || _GOOD_NEG.test(probe)) continue;
+        if(!_GOOD_POS.test(t)) continue;
+        let hasScope=!!(t.match(_GOOD_SCOPE));
+        if(!hasScope && scope && !sideHasScoped && picked.length===sideStart){
+          t=scope+t; hasScope=true;
+        }
+        if(hasScope) sideHasScoped=true;
+        if(picked.some(function(x){return x.text===t;})) continue;
+        picked.push({text:t, scope:hasScope});
+      }
+    }
+  }
+  if(!picked.length) return '';
+  return '有员工提到，'+picked.map(function(x){return x.text;}).join('，')+'。';
+}
+
+/* 口碑：保留原文限定词与分歧，不把员工体验裁成全公司好评；
+   有评分就展示分母、样本量与平台，并给原文出处。 */
 function goodHTML(r){
   const cs=(r&&r.clues)||[];
   const v=cs.filter(function(c){return c&&c.field==='员工口碑好评差评';})[0];
   const s=cs.filter(function(c){return c&&c.field==='职Q综合评分';})[0];
   if(!v && !s) return '';
-  let good='', score='';
-  if(v){
-    const txt=String(v.value||'');
-    /* 结论句里的好评可能在转折前（「氛围好…；但…」），也可能在转折后
-       （「加班重…；少数岗位环境好…」），不能固定取前半。按分句挑含正向词的。 */
-    const lead=txt.split(/（[^）]*）/)[0];
-    const POS=/好|佳|齐全|完善|准时|融洽|轻松|友好|年轻|规范|稳定|锻炼|成长|福利|补贴|包吃|包住|双休|调休|弹性|晋升机会|前景|平台大|待遇高|高于同行|中上|及时|透明|干净|凝聚力/;
-    const NEG=/差|低|少|重|难|混乱|裙带|拖欠|压抑|无薪|无补偿|扣款|歧视|拉帮结派|排挤|偏远|流动|内耗|拖|强制|冷|灌水/;
-    const parts=lead.split(/[；;]/).map(function(x){return x.trim();}).filter(Boolean);
-    const goodParts=[];
-    parts.forEach(function(p){
-      /* 一个分句里可能好坏各半（「氛围活跃，人际关系好，制度不规范」），
-         按顿号/逗号再切，逐词判定，只留正向短语。 */
-      const words=p.split(/[、，,]/).map(function(x){return x.trim();}).filter(Boolean);
-      words.forEach(function(w){
-        /* 「少数岗位环境好」这类：数量词不是负面，剥掉再判；
-           「福利少」「氛围差」这类才是真负面，保留剔除。 */
-        const body=w.replace(/[。．.]$/,'').replace(/^(少数岗位|部分岗位|部分分院|个别|有些)/,'');
-        if(POS.test(body)&&!NEG.test(body)&&goodParts.indexOf(body)<0) goodParts.push(body);
-      });
-    });
-    good=goodParts.slice(0,8).join('、');
-    if(!good){
-      const tags=(txt.match(/（([^）]*)）/)||[])[1]||'';
-      good=tags.split(' · ').filter(function(t){return /好评/.test(t);})
-             .map(function(t){return t.replace(/好评/,'');}).join('、');
+  let scoreHtml='', sampleHtml='', platform='', sUrl='';
+  if(s){
+    const val=String(s.value||'').trim();
+    sUrl=String(s.url||'').trim();
+    platform=_zqPlatform(sUrl);
+    const m=val.match(/([\d.]+)\s*\/\s*5[（(]\s*(\d+)\s*条点评(?:[、,，]\s*(\d+)\s*条工资样本)?/);
+    if(m && _urlIsHttp(sUrl)){
+      const pct=Math.max(0,Math.min(100,parseFloat(m[1])/5*100));
+      scoreHtml='<span class="gb-score-row"><span class="gb-k">综合评分</span>'
+        +'<b class="gb-score">'+e(m[1])+'<small> / 5</small></b>'
+        +'<i class="gb-bar" aria-hidden="true"><em style="width:'+pct.toFixed(0)+'%"></em></i></span>';
+      sampleHtml='<span class="gb-sample">'+e(m[2])+' 条点评'
+        +(m[3]?' · '+e(m[3])+' 条工资样本':'')+'</span>'
+        +(platform?'<span class="gb-plat">'+e(platform)+'</span>':'');
+    }else if(!m && val && _urlIsHttp(sUrl)){
+      scoreHtml='<span class="gb-score-row"><span class="gb-k">综合评分</span>'
+        +'<b class="gb-score">'+e(short(val,40))+'</b></span>';
     }
   }
-  if(s){
-    const m=String(s.value||'').match(/([\d.]+)\/5[（(](\d+)\s*条点评/);
-    if(m) score='职Q '+m[1]+'/5 · '+m[2]+' 条点评';
+  let vUrl='', summary='';
+  if(v){
+    vUrl=String(v.url||'').trim();
+    summary=_goodSummaryFromReview(v.value);
   }
-  if(!good && !score) return '';
-  const url=(v&&v.url)||(s&&s.url)||'';
+  const url=vUrl||sUrl||'';
+  if(!scoreHtml && !summary) return '';
+  if(!_urlIsHttp(url)) return '';
   return '<div class="goodbox">'
-    + (score?'<div class="gb-h">'+e(score)+'</div>':'')
-    + (good?'<div class="gb-s">好评主要集中在：'+e(short(good,88))+'</div>':'')
-    + (url?'<a class="gb-a" href="'+e(url)+'" target="_blank" rel="noopener">点评原文 ↗</a>':'')
+    + '<div class="gb-title"><b>职Q 员工点评</b>'
+      + '<a class="gb-a" href="'+e(url)+'" target="_blank" rel="noopener noreferrer">查看点评 ↗</a></div>'
+    + ((scoreHtml||sampleHtml)?'<div class="gb-h">'+(scoreHtml||'')+(sampleHtml||'')+'</div>':'')
+    + (summary?'<div class="gb-sum"><b>员工好评摘要</b><p>'+e(summary)+'</p></div>':'')
+    + '<div class="gb-foot"><span class="gb-note">员工评价只代表点评者体验，不等同全公司政策；具体到岗位和团队现场确认。</span></div>'
     + '</div>';
 }
 function coreBlockHTML(r, P){
@@ -752,60 +1582,105 @@ function coreBlockHTML(r, P){
     return '<button type="button" class="fchip' + (on ? ' on' : '') + '" data-focus-toggle="' + k
       + '" aria-pressed="' + on + '">' + FIELD_LABEL[k] + '</button>';
   }).join('');
+  const co=_companyOf(r);
+  const pj=_primaryJob(r,co);
+  const sal=_salaryInfo(r,co,P);
+  const td=_treatmentData(r);
+  const qSalary=_firstQuestionForTopic(r,P,'salary');
+  const qSchedule=_firstQuestionForTopic(r,P,'schedule');
 
-  const salary = _coreSalary(r);
-  const rows = [];
-  // 薪资是学生第一个找的东西：单独放大、加深。福利行删掉——它在「网上信息」里本来就有，
-  // 首屏重复一遍只是把薪资挤小（2026-12-11 用户口径）。
-  rows.push({label: '本岗薪资', text: salary.text, state: salary.state,
-             tone: salary.tone, sub: salary.job && salary.state === '招聘来源' ? ('· ' + salary.job) : '',
-             big: true});
+  let salaryBlock='<div class="pay-block">'
+    + '<div class="pay-label">本岗薪资'+(pj.title?' · '+e(short(pj.title,22)):'')+'</div>'
+    + '<div class="pay-big">'+e(sal.text)+'</div>'
+    + ((sal.source||sal.url)?'<div class="pay-src">'+e(sal.source||'')
+        +(sal.url?_srcLink(sal.url,'查看来源'):'')+'</div>':'')
+    + (sal.note?'<div class="pay-note">'+e(sal.note)+'</div>':'')
+    + (sal.entries.length?'<details class="more salary-more"><summary>'+sal.entries.length+' 条薪资来源与口径</summary>'
+        + sal.entries.map(function(x){
+            const label=x.ok?(x.applyText||x.raw):((x.applyText||x.raw)+'（'+x.note+'）');
+            return '<div class="sal-row"><span class="sal-raw">'+e(label)+'</span>'
+              + '<span class="sal-meta">'+e(x.source||'')+(x.job?' · '+e(x.job):'')+'</span>'
+              + (x.isPlatform?'<span class="tag-plat">平台参考价</span>':'')
+              + (x.url?_srcLink(x.url,'出处'):'')+'</div>';
+          }).join('')
+        + '<div class="pay-note">不同来源、不同学历口径的区间分开列，不拼成一个数；平台在招薪资只作参考。</div>'
+        + '</details>':'')
+    + (!sal.entries.length && qSalary ? '<div class="pay-q">现场可问：'+e(qSalary)+'</div>':'')
+    + '</div>';
 
-  const grow = _clue(r, ['培养与晋升']);
-  rows.push({label: '培养', text: grow ? short(grow.value, 58) : '没查到培养与晋升通道',
-             state: grow ? '原文' : '待现场确认', tone: grow ? 'ok' : 'ask'});
+  const clueRow=function(label, text, url){
+    return '<div class="pay-row"><b>'+e(label)+'</b><span>'+e(short(text,110))+'</span>'
+      + (url?_srcLink(url,'出处'):'')+'</div>';
+  };
+  const seenText={};
+  const takeUniq=function(list){
+    return list.filter(function(x){
+      const k=String(x.text||x.value||'').replace(/\s+/g,'').slice(0,70);
+      if(!k || seenText[k]) return false; seenText[k]=1; return true;
+    });
+  };
+  const growItems=takeUniq(td.grow.concat(td.benefits.filter(function(b){
+    return /带教|培训|导师|晋升|调薪/.test(b.text) && !/^带教培训$/.test(b.label);
+  })).map(function(x){ return {text:x.text||x.value, url:x.url, field:x.field||'培养与晋升'}; }));
+  let trainHtml='';
+  if(growItems.length){
+    /* 带教/培训 与 晋升/调薪 原样分开列；「暂无晋升制度」绝不改写成「晋升差」。 */
+    trainHtml=growItems.map(function(x){ return clueRow(x.field, x.text, x.url); }).join('');
+  }else{
+    /* 没有培养/晋升原文时只在问句里出现，不硬造“暂无晋升制度”。 */
+    trainHtml='';
+  }
+  const settleItems=takeUniq(td.settle.map(function(x){ return {text:x.text, url:x.url, field:x.field}; }));
+  let settleHtml=settleItems.map(function(x){ return clueRow(x.field, x.text, x.url); }).join('');
+  const schedItems=takeUniq(td.schedule.map(function(x){ return {text:x.text, url:x.url, field:x.field}; }));
+  let schedHtml='';
+  if(schedItems.length){
+    schedHtml=schedItems.map(function(x){ return clueRow(/^福利$|^福利待遇$/.test(x.field)?'作息线索':'作息', x.text, x.url); }).join('');
+  }else if(qSchedule){
+    schedHtml='<div class="pay-row"><b>作息</b><span>'+e(qSchedule)+'</span><i class="pay-ask">现场问</i></div>';
+  }
 
-  // 作息常显：双休/加班是学生第二关心的事。原来读「口碑·工作强度」的词频行
-  // （"员工评价中提及次数：加班73/偶休12"），学生看不出好坏——改成读首屏那条
-  // 好评差评结论里的「加班X评」，没有结论就留白让人现场问（2026-12-11 用户口径）。
-  const _vrow=(r.clues||[]).filter(function(c){return c&&c.field==='员工口碑好评差评';})[0];
-  const _intensity=_vrow ? (String(_vrow.value).match(/加班(好评|差评|中评)/)||[])[1] : null;
-  rows.push({label: '作息',
-             text: '加班与休息怎么安排',
-             state: '现场问',
-             tone: 'ask'});
+  /* 福利：只恢复带出处、并与其它行不重复的条目；福利标签不再整类屏蔽。 */
+  const benItems=takeUniq(td.benefits.map(function(x){ return {text:x.text, url:x.url, label:x.label||'福利'}; }));
+  const benHtml=benItems.length
+    ? '<div class="pay-block pay-benefit"><div class="pay-label">福利与补贴</div>'
+      + benItems.map(function(x){
+          return '<div class="pay-row"><b>'+e(x.label||'福利')+'</b>'
+            + '<span>'+e(String(x.text||''))+'</span>'+(x.url?_srcLink(x.url,'出处'):'')+'</div>';
+        }).join('')
+      + '</div>'
+    : '';
 
-  const rowHTMLs = rows.map(function(x){
-    return '<div class="core-row' + (x.big ? ' money' : '') + '"><b>' + e(x.label) + '</b>'
-      + '<span>' + e(x.text)
-      + (x.sub ? ' <em>' + e(x.sub) + '</em>' : '') + '</span>'
-      + '<i class="' + (x.tone || '') + '">' + e(x.state) + '</i></div>';
-  }).join('');
+  let payCore='<div class="core">'
+    + '<div class="core-h"><b>这家给什么</b><span class="focus-chips">'+chips+'</span>'
+    +   '<button type="button" class="fbtn" data-fb-open="'+e(r.name)+'">记录现场</button>'
+    +   '<button type="button" class="fbtn" data-site-open="'+e(r.name)+'">拍照记录</button></div>'
+    + salaryBlock
+    + (trainHtml?'<div class="pay-block"><div class="pay-label">带教、培养与晋升</div>'+trainHtml+'</div>':'')
+    + (schedHtml?'<div class="pay-block"><div class="pay-label">作息</div>'+schedHtml+'</div>':'')
+    + (settleHtml?'<div class="pay-block"><div class="pay-label">住宿、通勤与补贴</div>'+settleHtml+'</div>':'')
+    + benHtml;
 
-  /* 口碑提问已并入 rowHTML 的「现场问这几句」（2026-12-11 用户口径），
-     两处问句合并、按主题去重、不再在首屏重复一块。 */
   const recs = (publishedSalary[r.name] || []);
-  const clueTotal = (r.clues || []).length;
-  return goodHTML(r)
-   + '<div class="core">'
-   + '<div class="core-h"><b>这家给什么</b><span class="focus-chips">' + chips + '</span>'
-   +   '<button type="button" class="fbtn" data-fb-open="' + e(r.name) + '">记录现场</button>'
-   +   '<button type="button" class="fbtn" data-site-open="' + e(r.name) + '">拍照记录</button></div>'
-   + rowHTMLs
-   + (recs.length ? '<div class="focus-recs"><div class="focus-sub">已审核的现场薪酬 · '
-       + recs.length + ' 条</div>' + recs.map(function(x){
-         return '<div class="frec"><b>' + e(fbAmount(x)) + '</b><span>' + e(fbScope(x)) + '</span>'
-           + '<i>' + e(x.event_date) + ' · 展位口述 · 学生转述</i></div>';
-       }).join('') + '</div>' : '')
-   + salaryFormHTML(r)
-   + '<form class="fform" data-site-form hidden data-company="' + e(r.name) + '">'
-   +   '<div class="frow"><label>现场原文<input name="raw_text" maxlength="200" '
-   +     'placeholder="如：薪资 9000–11000、双休"></label>'
-   +     '<label>照片<input name="photo" type="file" accept="image/*" capture="environment"></label></div>'
-   +   '<div class="frow fsub"><button type="submit">保存</button>'
-   +     '<button type="button" data-site-close>取消</button></div>'
-   + '</form>'
-   + '</div>';
+  if(recs.length){
+    payCore += '<div class="focus-recs"><div class="focus-sub">已审核的现场薪酬 · '+recs.length+' 条</div>'
+      + recs.map(function(x){
+          return '<div class="frec"><b>'+e(fbAmount(x))+'</b><span>'+e(fbScope(x))+'</span>'
+            + '<i>'+e(x.event_date||'')+' · 展位口述 · 学生转述</i></div>';
+        }).join('') + '</div>';
+  }
+  payCore += salaryFormHTML(r)
+    + '<form class="fform" data-site-form hidden data-company="'+e(r.name)+'">'
+    +   '<div class="frow"><label>现场原文<input name="raw_text" maxlength="200" '
+    +     'placeholder="如：薪资 9000–11000、双休"></label>'
+    +     '<label>照片<input name="photo" type="file" accept="image/*" capture="environment"></label></div>'
+    +   '<div class="job-req" style="margin:2px 0 0">拍照前请避开人脸、电话和二维码，只记录企业公开信息。</div>'
+    +   '<div class="frow fsub"><button type="submit">保存</button>'
+    +     '<button type="button" data-site-close>取消</button></div>'
+    + '</form>'
+    + '</div>'
+    + goodHTML(r);
+  return payCore;
 }
 
 function loadPublishedSalary(){
@@ -873,6 +1748,7 @@ function siteMsg(form,txt){
 }
 
 function siteSubmit(form){
+  if(form.__siteBusy) return;
   const fd=new FormData(form);
   const photo=fd.get('photo');
   const txt=String(fd.get('raw_text')||'').trim();
@@ -882,17 +1758,27 @@ function siteSubmit(form){
   fd.append('company',form.getAttribute('data-company')||'');
   fd.append('event_id',(typeof fairEventId==='function'?fairEventId():'')||'');
   const btn=form.querySelector('button[type=submit]');
+  form.__siteBusy=1;
   if(btn) btn.disabled=true;
   siteMsg(form,'保存中…');
   fetch('/api/fair/site-record',{method:'POST',body:fd})
-   .then(function(res){ return res.json().then(function(j){ return {ok:res.ok,j:j}; }); })
+   .then(function(res){
+     return res.json().catch(function(){
+       return {ok:false,error:'保存失败（HTTP '+res.status+'），未保存。'};
+     }).then(function(j){ return {ok:res.ok,j:j}; });
+   })
    .then(function(r){
+     delete form.__siteBusy;
      if(btn) btn.disabled=false;
-     if(!r.ok||!r.j||!r.j.ok){ siteMsg(form,(r.j&&r.j.error)||'保存失败，请重试。'); return; }
+     if(!r.ok||!r.j||!r.j.ok){ siteMsg(form,(r.j&&r.j.error)||'保存失败，未保存。'); return; }
      form.reset(); form.hidden=true;
      siteMsg(form,'已记录，赛后审核。');
    })
-   .catch(function(){ if(btn) btn.disabled=false; siteMsg(form,'网络不通，未保存。'); });
+   .catch(function(){
+     delete form.__siteBusy;
+     if(btn) btn.disabled=false;
+     siteMsg(form,'网络不通，未保存。');
+   });
 }
 
 function bindFieldUI(){
@@ -1043,8 +1929,18 @@ function getProfile(){
   let w=a.tri_weights;
   if(!w||!Object.keys(w).length) w=W0;
   if(wOverride) w=wOverride;
+  const _localFp=(a.field_priorities&&Array.isArray(a.field_priorities))
+    ? a.field_priorities : (D.profile.field_priorities||[]);
   return {
     major:id.major||D.profile.major||'管理科学与工程',
+    degree:id.degree||(p&&p.degree)||D.profile.degree||'',
+    grade:id.grade||(p&&p.grade)||D.profile.grade||'',
+    experiences:id.experiences||(p&&p.experiences)||D.profile.experiences||[],
+    profile:D.profile||{},
+    values:(a.values&&typeof a.values==='object')?a.values:(D.profile.values||{}),
+    tri_weights:a.tri_weights||D.profile.tri_weights||{},
+    home_selected:(a.home_selected!=null)?!!a.home_selected:!!D.profile.home_selected,
+    region_explicit:p?!!String(a.region||'').trim():!!D.profile.region_explicit,
     intended_jobs:(a.intended_jobs&&a.intended_jobs.length)?a.intended_jobs:(D.profile.intended_jobs||[]),
     /* 2026-11-29：去掉 ||'南京' 兜底。后端 profile_from 已改空就是空，前端若还在这里
        补「南京」，换画像请求体（下方 fair.home_city）会把空家乡送成南京，南京企业照样
@@ -1052,7 +1948,7 @@ function getProfile(){
     home_city:f.home_city||a.home_city||D.profile.home_city||'',
     region:a.region||D.profile.region||'',
     weights:w,
-    field_priorities:(Array.isArray(a.field_priorities)?a.field_priorities:[]),
+    field_priorities:_localFp,
     city_rank:a.city_rank||RULES.city_rank_def,
     company_type_rank:a.company_type_rank||RULES.ct_rank_def,
     industry_rank:a.industry_rank||RULES.ind_rank_def,
@@ -1127,8 +2023,7 @@ function recompute(P){
         x.infer_matches=pv.infer_matches||[];
         x.level_blocked=pv.level_blocked||[]; x.ask_jobs=pv.ask_jobs||[];
         x.score=pv.score; x.parts=pv.parts||[];
-        x.questions=(pv.questions||[]).filter(function(q){return q.kind!=='verify';}).slice(0,2)
-          .concat((pv.questions||[]).filter(function(q){return q.kind==='verify';}));
+        x.questions=(pv.questions||[]).slice();
         x.reason=pv.reason; x.infer_notice=pv.infer_notice;
         x.state_recalc=true;
         if(pv.check_notes) x.check_notes=pv.check_notes;
@@ -1164,7 +2059,12 @@ function recompute(P){
     r.rank=i+1;
     r.next=rows[i+1]?rows[i+1].name:'';
     // 与后端 rank_reason 同口径：先说复检分层，再给分数。
-    const _st=({hit:'明确命中（有真实 JD）',inferred:'推断命中，待现场核实',miss:'无对口岗位'})[r.state];
+    const _rosterOnly=!!r.roster_evidence;
+    const _rosterJobs=(r.matched_jobs||[]).filter(Boolean);
+    const _st=(_rosterOnly&&r.state==='hit')
+      ? ('本场列有'+(_rosterJobs.length?'「'+_rosterJobs.join('、')+'」岗':'岗位')
+         +'（名单仅列岗位名称，未核实 JD/学历/待遇）')
+      : ({hit:'明确命中（有真实 JD）',inferred:'推断命中，待现场核实',miss:'无对口岗位'})[r.state];
     const _t=fitTier(r);
     const _tier=_t===1 ? ({
         code_edge:'复核备注：只放通用职能岗，不算确定对口',
@@ -1314,8 +2214,159 @@ function _gapCovered(r, kind){
         || hasValue(/周末双休|双休|不加班|八小时工作制|965|995/);
   }
   if(kind==='薪资') return hasField(/薪资|薪酬|月薪|年薪|工资/);
-  if(kind==='城市') return hasField(/^work_cities$/);
+  /* 企业级 work_cities 只回答「这次在哪些城市招」，不能替岗位级
+     「这个岗在徐州招吗 / 会被分到哪个城市」作答；岗位级城市是否已答由后端判断。 */
+  if(kind==='城市') return false;
   return false;
+}
+
+/* ---------- 问句合并/排序/去重（列表首句与详情首句共用同一入口） ----------
+   后端 fair_bridge._merge_questions 已经按主题合并并保留最多 3 条；前端展示层
+   再做一次同规则稳定排序与去重，避免旧 payload / 多来源问句重复。
+   规则与后端一致：硬门槛、方向与卡边问题前置；学生明确关注（薪资/作息）
+   其次；城市与一般问题随后；职责/人数靠后；待核实 verify 最后。
+   不依赖 q 文本反查类别，只用 q.kind / q.tag / q.infer 字段。 */
+const _Q_TOPIC_BY_KIND={'岗位':'direction','行业':'direction','职责':'duty',
+  '薪资':'salary','作息':'schedule','城市':'city','人数':'headcount',
+  '学历':'degree','专业':'major','性质':'nature','阶段':'stage','证据':'evidence'};
+const _Q_TOPIC_BY_TAG={'专业卡边':'major','经历卡边':'experience','经验卡边':'experience',
+  '方向选择':'direction','岗位泛化':'duty','培养路径':'path','招聘量':'headcount',
+  '用工形式':'employment'};
+function _qTopicOf(q){
+  q=q||{};
+  if(q.infer) return 'direction';
+  if(q.kind==='edge') return 'edge';
+  if(q.kind==='verify') return 'verify';
+  if(q.kind && _Q_TOPIC_BY_KIND[q.kind]) return _Q_TOPIC_BY_KIND[q.kind];
+  if(q.tag && _Q_TOPIC_BY_TAG[q.tag]) return _Q_TOPIC_BY_TAG[q.tag];
+  return String(q.kind||q.tag||'other');
+}
+function _qTierOf(q, fps){
+  const topic=_qTopicOf(q), kind=String((q&&q.kind)||''), tag=String((q&&q.tag)||'');
+  if(q && q.infer) return 0;
+  if(topic==='edge' || /^(专业卡边|经历卡边|经验卡边|方向选择|用工形式)$/.test(tag)
+     || kind==='专业' || kind==='学历') return 0;
+  if((topic==='salary' && fps.indexOf('salary')>=0)
+     || (topic==='schedule' && fps.indexOf('schedule')>=0)) return 1;
+  if(topic==='verify') return 9;
+  if(topic==='duty' || topic==='headcount' || tag==='招聘量') return 3;
+  return 2;
+}
+function _qLabelOf(q){
+  const topic=_qTopicOf(q), kind=String((q&&q.kind)||''), tag=String((q&&q.tag)||'');
+  if(q && q.infer) return '推断';
+  if(topic==='edge') return '有限对口';
+  if(topic==='verify') return '核实';
+  if(topic==='salary') return '薪资';
+  if(topic==='schedule') return '作息';
+  if(topic==='city') return '工作地点';
+  if(topic==='duty') return '工作内容';
+  if(topic==='headcount') return '招聘名额';
+  if(topic==='major'||kind==='专业') return '专业要求';
+  if(topic==='degree'||kind==='学历') return '学历要求';
+  if(topic==='experience') return '经历要求';
+  if(topic==='direction') return '岗位方向';
+  if(topic==='nature') return '企业性质';
+  if(topic==='stage') return '招聘阶段';
+  if(topic==='evidence') return '招聘证据';
+  if(topic==='path') return '培养路径';
+  if(topic==='employment') return '用工形式';
+  if(topic==='advice'||tag) return '交流建议';
+  return '待确认';
+}
+function _qNormText(q){
+  const s=typeof q==='string'?q:String((q&&(q.q||q.text))||'');
+  return s.replace(/[\s，。、；：！？「」『』（）()"'“”‘’]+/g,'');
+}
+function questionList(r,P){
+  const fps=(function(){
+    try{ return fieldPriorities(P||{}); }catch(err){ return []; }
+  })();
+  const raw=((r&&r.questions)||[]).filter(function(q){
+    if(!q||typeof q!=='object'||!String(q.q||'').trim()) return false;
+    if(!q.infer && q.kind!=='verify' && q.kind!=='edge' && q.kind!=='advice'){
+      if(_gapCovered(r,q.kind||'')) return false;
+    }
+    return true;
+  });
+  const indexed=raw.map(function(q,i){
+    return {q:q,i:i,tier:_qTierOf(q,fps),topic:_qTopicOf(q),pri:Number(q.priority)||0};
+  });
+  indexed.sort(function(a,b){
+    return (a.tier-b.tier)||(b.pri-a.pri)||(a.i-b.i);
+  });
+  const seenTopic={}, seenText={}, out=[];
+  indexed.forEach(function(x){
+    const qt=x.q, text=String(qt.q||'').trim(), norm=_qNormText(qt);
+    if(!norm) return;
+    if(x.topic==='verify'){
+      if(seenText[norm]) return;
+    }else{
+      if(seenTopic[x.topic]||seenText[norm]) return;
+    }
+    seenTopic[x.topic]=1; seenText[norm]=1;
+    out.push({text:text,kind:String(qt.kind||''),tag:String(qt.tag||''),infer:!!qt.infer,
+              topic:x.topic,tier:x.tier,priority:x.pri,why:String(qt.why||''),
+              label:_qLabelOf(qt),raw:qt});
+  });
+  return out;
+}
+function _qTopicKey(t){
+  const k=String(t||'').trim();
+  const alias={'薪资':'salary','薪酬':'salary','薪资口径':'salary','作息':'schedule',
+    '作息与加班':'schedule','加班':'schedule','培养与晋升':'path','晋升':'path',
+    '福利与补贴':'benefits','招聘流程':'process','经营与 HC':'headcount',
+    '稳定与试用':'probation','城市':'city','工作地点':'city','工作内容':'duty',
+    '招聘名额':'headcount'};
+  return alias[k]||k||'other';
+}
+/* 列表首问与详情首问共用这一份「现场问」清单：后端合并后的 questions 在前，
+   职Q口碑转问、已查到线索的追问、上场面谈、大类岗确认依次补入，同主题/同文去重。
+   只展示，不参与评分、权重、企业顺序与命中集合。 */
+function questionItems(r,P){
+  const out=[], seenTopic={}, seenText={};
+  const push=function(it){
+    const topic=_qTopicKey(it.topic);
+    const norm=_qNormText(it.text);
+    if(!norm) return;
+    if(topic!=='verify' && seenTopic[topic]) return;
+    if(seenText[norm]) return;
+    seenTopic[topic]=1; seenText[norm]=1;
+    out.push(Object.assign({topic:topic}, it));
+  };
+  questionList(r,P).forEach(function(q){
+    let kind='缺口', label='缺口·'+(q.kind||'信息'), color='#c0392b', sub='证据不足';
+    if(q.infer){ kind='推断'; label='推断'; color='#b7791f'; sub='非招聘公告'; }
+    else if(q.kind==='edge'){ kind='有限'; label='有限对口'; color='#B24A33'; sub='行业不同线'; }
+    else if(q.kind==='advice'){ kind='建议'; label='交流建议'; color='#17293B'; sub=q.tag||'按画像'; }
+    else if(q.kind==='verify'){ kind='核实'; label='核实'; color='#185FA5'; sub='模型给出'; }
+    else if(q.label){ label=q.label; }
+    push({kind:kind, label:label, color:color, text:q.text,
+          topic:q.topic, tag:q.tag, infer:q.infer, sub:sub, why:q.why||'', src:''});
+  });
+  zqQuestions(r).forEach(function(z){
+    push({kind:'可问', label:'现场可问', color:'#0F6E56', text:z.q,
+          topic:_qTopicKey(z.topic), sub:'', why:'', src:z.url||''});
+  });
+  followUps(r).forEach(function(f){
+    push({kind:'追问', label:'追问·'+f.topic, color:'#0F6E56', text:f.q,
+          topic:_qTopicKey(f.topic), sub:'已查到线索', why:f.field||'', src:''});
+  });
+  const _hq=historyQuestion(r,P);
+  if(_hq){
+    push({kind:'历史', label:'上场面谈', color:'#0F6E56', text:_hq.q,
+          topic:'history', sub:_hq.src||'', why:'', src:''});
+  }
+  (r.ask_jobs||[]).forEach(function(a){
+    push({kind:'大类', label:'大类岗', color:'#6b5b95',
+          text:'问一句：「'+a.job+'」是这个方向吗', topic:'direction',
+          sub:'名字不带方向', why:a.why||'', src:''});
+  });
+  return out;
+}
+function firstQuestion(r,P){
+  const qs=questionItems(r,P);
+  return qs.length?qs[0].text:'';
 }
 /* 加法：基于已有线索生成「值得当面确认」的追问。
    句式固定为「补充信息查到了 X（见出处），能确认下 Y 吗」——已知与待确认分开，
@@ -1363,7 +2414,9 @@ function historyQuestion(r,P){
   const q=(home && cities.indexOf(home)>=0)
     ? ('上次（'+when+'）记录的工作地是 '+cities.join('、')+'，这次能直接定 '+home+' 吗？')
     : ('上次（'+when+'）记录的工作地是 '+cities.join('、')+'，这次还一样吗？');
-  return {q:q, src:'来源：'+when+(h.event_name?(' '+h.event_name):'')};
+  const _hs=String(h.source||'').trim()
+    || [h.event_date,h.event_name].filter(Boolean).join(' ');
+  return {q:q, src:_hs?('来源：'+_hs):''};
 }
 /* 负面 → 现场问句（2026-12-11 用户口径，按「掩耳盗铃」四条门槛写）：
    只问事实、有明确维度（班制/差别/年限/次数/比例）、HR 无法用「看情况」打发、
@@ -1501,46 +2554,86 @@ function _topDims(parts, k){
     .slice(0, k || 3)
     .map(function(p){ return { name: _dimName(p.name), w: Number(p.weight || 0), v: _pct(p) }; });
 }
+function _partHasData(p){
+  if(!p || p.id==='home') return false;
+  const txt=String(p.basis||'')+' '+String(p.name||'');
+  return !/无[^，。；]*数据|无有效|无法计算|没有可用|未查到|暂无|未收录|缺[^，。；]*数据|未找到|不适用|无成长性|未填/.test(txt);
+}
+function _basisText(p){
+  let b=String(p&&p.basis||'').trim();
+  if(!b) return '';
+  const map=[
+    [/行业地位\s*national_leader/,'行业地位：全国级行业龙头'],
+    [/行业地位\s*niche/,'行业地位：细分/区域级有榜单'],
+    [/行业地位\s*china500/,'行业地位：中国500强'],
+    [/行业地位\s*world500/,'行业地位：世界500强'],
+    [/行业地位\s*global_leader/,'行业地位：全球级龙头'],
+    [/成长性\s*rising_star/,'成长性：高速成长（有明确成长证据）'],
+    [/成长性\s*note_only/,'成长性：仅有成长备注（弱证据）'],
+    [/成长性\s*none/,'成长性：未查到'],
+    [/\bnational_leader\b/g,'全国级行业龙头'],
+    [/\bniche\b/g,'细分/区域级'],
+    [/\bnote_only\b/g,'仅有成长备注（弱证据）'],
+    [/\brising_star\b/g,'高速成长'],
+    [/\bself_claim\b/g,'企业自述'],
+    [/\bunknown\b/g,'未查到'],
+    [/\bnone\b/g,'未查到']
+  ];
+  map.forEach(function(x){ b=b.replace(x[0],x[1]); });
+  return b;
+}
+function _partState(p){
+  const w=Number(p&&p.weight||0);
+  const has=_partHasData(p);
+  const basis=_basisText(p);
+  if(!w) return {cls:'zero', tag:'权重 0', text:'权重 0，本次不计分', basis:basis};
+  if(!has) return {cls:'miss', tag:'缺数据', text:'缺少评分数据，本次按 0 计', basis:basis};
+  return {cls:'ok', tag:'计分',
+          text:'权重 '+w+' × 档位 '+_pct(p)+'% = +'+_f1(p.contribution), basis:basis};
+}
+function _radarParts(parts){
+  return (parts||[]).filter(function(p){ return p && p.name && p.id!=='home' && _partHasData(p); });
+}
 function radarSVG(parts){
-  var items = (parts || []).filter(function(p){ return p && p.name; });
-  if (items.length < 3) return '';
-  var W = 360, H = 252, cx = 180, cy = 124, R = 84, n = items.length;
-  var pt = function(i, r){
-    var a = -Math.PI / 2 + i * 2 * Math.PI / n;
-    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+  var items=_radarParts(parts);
+  if(items.length<3) return '';
+  var W=340, H=252, cx=170, cy=124, R=74, n=items.length;
+  var pt=function(i,r){
+    var a=-Math.PI/2+i*2*Math.PI/n;
+    return [cx+Math.cos(a)*r, cy+Math.sin(a)*r];
   };
-  var poly = function(vals){
-    return vals.map(function(v, i){
-      var q = pt(i, R * Math.max(0, Math.min(100, v)) / 100);
-      return q[0].toFixed(1) + ',' + q[1].toFixed(1);
+  var poly=function(vals){
+    return vals.map(function(v,i){
+      var q=pt(i,R*Math.max(0,Math.min(100,v))/100);
+      return q[0].toFixed(1)+','+q[1].toFixed(1);
     }).join(' ');
   };
-  var rings = [25, 50, 75, 100].map(function(r){
-    return '<polygon points="' + poly(items.map(function(){ return r; }))
-      + '" fill="none" stroke="#e9ecf1" stroke-width="1"/>';
+  var rings=[25,50,75,100].map(function(r){
+    return '<polygon points="'+poly(items.map(function(){return r;}))
+      +'" fill="none" stroke="#e3ece8" stroke-width="1"/>';
   }).join('');
-  var spokes = items.map(function(p, i){
-    var q = pt(i, R);
-    return '<line x1="' + cx + '" y1="' + cy + '" x2="' + q[0].toFixed(1)
-      + '" y2="' + q[1].toFixed(1) + '" stroke="#f1f3f7" stroke-width="1"/>';
+  var spokes=items.map(function(p,i){
+    var q=pt(i,R);
+    return '<line x1="'+cx+'" y1="'+cy+'" x2="'+q[0].toFixed(1)
+      +'" y2="'+q[1].toFixed(1)+'" stroke="#e3ece8" stroke-width="1"/>';
   }).join('');
-  var vals = items.map(_pct);
-  var wts = items.map(function(p){ return Number(p.weight || 0); });
-  var dots = items.map(function(p, i){
-    var q = pt(i, R * vals[i] / 100);
-    return '<circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="2.3" fill="#1f7a4d"/>';
+  var vals=items.map(_pct);
+  var dots=items.map(function(p,i){
+    var q=pt(i,R*vals[i]/100);
+    return '<circle cx="'+q[0].toFixed(1)+'" cy="'+q[1].toFixed(1)+'" r="3" fill="#07775e"/>';
   }).join('');
-  var labels = items.map(function(p, i){
-    var q = pt(i, R + 15);
-    var anchor = q[0] > cx + 6 ? 'start' : (q[0] < cx - 6 ? 'end' : 'middle');
-    return '<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 3).toFixed(1) + '" text-anchor="'
-      + anchor + '" font-size="10.5" fill="#6b7280">' + e(_dimName(p.name)) + '</text>';
+  var labels=items.map(function(p,i){
+    var q=pt(i,R+18);
+    var anchor=q[0]>cx+6?'start':(q[0]<cx-6?'end':'middle');
+    return '<text x="'+q[0].toFixed(1)+'" y="'+(q[1]-1).toFixed(1)+'" text-anchor="'
+      +anchor+'" font-size="11" fill="#3d5a54">'+e(_dimName(p.name))+'</text>'
+      +'<text x="'+q[0].toFixed(1)+'" y="'+(q[1]+11).toFixed(1)+'" text-anchor="'
+      +anchor+'" font-size="10.5" font-weight="600" fill="#07775e">'+vals[i]+'</text>';
   }).join('');
-  return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H
-    + '" role="img" aria-label="七维档位雷达图">'
+  return '<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H
+    +'" role="img" aria-label="有数据的企业条件雷达图">'
     + rings + spokes
-    + '<polygon points="' + poly(wts) + '" fill="none" stroke="#9aa1ad" stroke-width="1.2" stroke-dasharray="4 3"/>'
-    + '<polygon points="' + poly(vals) + '" fill="rgba(31,122,77,.14)" stroke="#1f7a4d" stroke-width="1.6"/>'
+    + '<polygon points="'+poly(vals)+'" fill="rgba(7,119,94,.13)" stroke="#07775e" stroke-width="1.8"/>'
     + dots + labels + '</svg>';
 }
 
@@ -1558,465 +2651,444 @@ function scoreDimHTML(r,P){
   const dim=function(label,val,on){
     return val?('<span class="dim'+(on?' on':'')+'">'+label+' <b>'+e(val)+'</b></span>'):'';
   };
-  return '<b class="booth">展位 '+e(r.booth||'—')+'</b>'
+  return '<b class="booth">'+e(boothLabel(r.booth))+'</b>'
     + dim('行业',r.industry,picked.industry)
     + dim('城市',short(r.city,12),picked.city)
     + dim('性质',r.nature,picked.nature)
     + dim('规模',r.scale_tier,picked.scale)
     + '<span>'+r.job_count+' 岗</span>';
 }
-function rowHTML(r,idx,P){
-  const ev=r.evidence, parts=r.parts||[];
-  /* 减法（2026-11-28）：线索层已给出答案的维度，不再列入现场提问。
-     coveredGaps 收集被覆盖的缺口，下面单独留痕，避免"凭空少了一条"的错觉。 */
-  const coveredGaps=(r.gaps||[]).filter(function(g){ return _gapCovered(r,g.kind); });
-  const _coveredWhy=coveredGaps.map(function(g){ return g.why; });
-  const partRows=parts.map(function(p){
-    // 档位值原来是 0.7 这种小数，表格里读不出量级；统一成 0–100 与雷达图同刻度。
-    return '<tr><td>'+e(_dimName(p.name))+'</td><td>'+p.weight+'</td><td>'+_pct(p)+'</td>'
-      +'<td>+'+f1(p.contribution)+'</td><td>'+e(short(p.basis,34))+'</td></tr>';
-  }).join('')||'<tr><td colspan="5">该企业没有可计算维度</td></tr>';
+function _reasonBlock(r, P){
+  if(!r.reason) return '';
+  const ind=r.ind_name||'';
+  const raw=String(r.reason).trim();
+  if(!/^本家岗位名与你的意向岗位同名$/.test(raw)){
+    return '<div class="reason-box"><b>推荐理由</b><p>'
+      +e(shortAt(raw,180))+(/[。！？]$/.test(raw)?'':'。')+'</p>'
+      +(ind?'<div class="fine">主营：'+e(ind)+'</div>':'')+'</div>';
+  }
+  const it=(P&&P.intended_jobs&&P.intended_jobs[0])||'';
+  const job=(r.hits&&r.hits[0])||'';
+  const major=(P&&(P.major||(P.profile&&P.profile.major)))||'';
+  const segs=[];
+  if(ind) segs.push('这家做的是「'+ind+'」');
+  if(job) segs.push('公告里有「'+job+'」这个岗位名');
+  if(it) segs.push('与你选的「'+it+'」同一条线');
+  if(major) segs.push('你学的是'+major);
+  return '<div class="reason-box"><b>推荐理由</b><p>'+e(segs.join('，')||raw)+'</p></div>';
+}
 
-  /* 2026-11-29：现场要确认的——五类同归一个区块、统一格式、每条自带类型标签。
-     类型即事实性质：缺口=我方没查到；推断=按主营推定非公告；核实=模型给的已知待验证；
-     追问=查到线索再确认细节；大类=岗位名不带方向。颜色只提示性质，不参与打分。
-     过去分散成「建议现场问 / 值得当面确认 / 大类岗位名 / 信息缺口清单 / 事实校验」
-     五个小标题，同一种"证据不够"被摆成五件事，主开发者都看不清——现合并。 */
-  const confirm=[];
-  const _push=function(kind,label,color,text,sub,why){
-    confirm.push({kind:kind,label:label,color:color,text:text,sub:sub||'',why:why||''});
-  };
-  /* ① 推断说明（infer=true）：不是问句，是"这个岗怎么来的"，显著提示 */
-  (r.questions||[]).filter(function(q){return q.infer;}).forEach(function(q){
-    _push('推断','推断','#b7791f',q.q,'非招聘公告','按主营业务推定');
-  });
-  /* ①.5 有限对口（kind=edge）：行业码 / 主营远段判「有限对口」的命中。
-     它不是「证据不足」，而是「这家主行业与你的方向不是一条线，但岗位名写了你的
-     方向」——单独一档，用砖红，别混进红色缺口里（2026-12-10 用户要求）。 */
-  (r.questions||[]).filter(function(q){return q.kind==='edge';}).forEach(function(q){
-    _push('有限','有限对口','#B24A33',q.q,'行业不同线',q.why||'');
-  });
-  /* ①.6 交流建议（kind=advice）：按「这个学生的专业/经历 × 这家的 JD 写法」算出来的
-     「该不该投、会不会被专业或实习卡」——不是信息缺口，单独一档（2026-12-10）。 */
-  (r.questions||[]).filter(function(q){return q.kind==='advice';}).forEach(function(q){
-    _push('建议','交流建议','#17293B',q.q,q.tag||'按画像',q.why||'');
-  });
-  /* ② 缺口问句：我方没查到的基础项，线索已覆盖的不再列（减法） */
-  (r.questions||[]).filter(function(q){return !q.infer && q.kind!=='verify'
-      && q.kind!=='edge' && q.kind!=='advice' && !(_gapCovered(r,q.kind||''));}).forEach(function(q){
-    _push('缺口','缺口·'+(q.kind||'信息'), '#c0392b',q.q,'证据不足',q.why||'');
-  });
-  /* ③ 核实句：模型给出的待确认问句，性质是"验证已知"，不占缺口名额 */
-  (r.questions||[]).filter(function(q){return q.kind==='verify';}).forEach(function(q){
-    _push('核实','核实','#185FA5',q.q,'模型给出',q.why||'');
-  });
-  /* ④ 现场问句合并（2026-12-11 用户口径）：职Q口碑问句 + 线索追问，
-     按主题去重——同一件事（薪资/加班/晋升/氛围）只问一遍。负面转成的
-     事实型问句排在前面，不带来源前缀，学生照着问就行。 */
-  const _zq=zqQuestions(r);
-  const _usedTopic={};
-  _zq.forEach(function(z){
-    /* 不加来源前缀（2026-12-11 用户口径）：问句就是问句，不引用第三方、不替差评背书。 */
-    _push('可问','现场可问','#0F6E56',z.q,'',z.url||'');
-    _usedTopic[z.topic]=1;
-  });
-  followUps(r).forEach(function(f){
-    if(/薪资/.test(f.topic)&&_usedTopic['薪资']) return;
-    if(/作息|加班/.test(f.topic)&&(_usedTopic['加班']||_usedTopic['作息'])) return;
-    if(/培养|晋升/.test(f.topic)&&_usedTopic['晋升']) return;
-    _push('追问','追问·'+f.topic,'#0F6E56',f.q,'已查到线索',f.field);
-  });
-  /* 跨场历史：上一场审核过的字段 → 这次带着日期问一遍，不参与缺口覆盖过滤。 */
-  const _hq=historyQuestion(r,P);
-  if(_hq) _push('历史','上场面谈','#0F6E56',_hq.q,_hq.src,'');
-  /* ⑤ 大类岗位名：名字不带方向，不能当对口证据 */
-  (r.ask_jobs||[]).forEach(function(a){
-    _push('大类','大类岗','#6b5b95','问一句：「'+a.job+'」是这个方向吗',
-          '名字不带方向',a.why||'');
-  });
-  /* 2026-12-11：sub（非招聘公告/证据不足/模型给出/名字不带方向）是系统自证，
-     学生看的是问句本身，标签与出处一并下沉，不在问句行里摆。 */
-  const confirmRows=confirm.slice(3).map(function(x,i){
-    return '<div class="job"><div class="job-h"><b>'
-      +'<span style="color:'+x.color+'">['+e(x.label)+']</span> '
-      +(x.sub&&/^根据职Q口碑/.test(x.sub)?'<em class="ask-src">'+e(x.sub)+'</em>':'')
-      +e(x.text)+'</b></div></div>';
+function _allJobsHTML(r, co, pj){
+  const jobs=((co&&co.jobs)||[]).filter(function(j){ return j&&String(j.title||'').trim(); });
+  const list=jobs.length?jobs:(r.job_titles||[]).map(function(t){ return {title:t}; });
+  if(!list.length) return '';
+  const cur=String((pj&&pj.title)||'');
+  return '<details class="more d-fold d-jobs"><summary>全部在招岗位（'+list.length+' 个）</summary>'
+    + '<div class="jobs-list">' + list.map(function(j){
+        const title=String(j.title||'').trim();
+        const sal=String(j.salary||'').trim();
+        const locs=_jobCitiesFromReq(j.requirements).join('、');
+        const edu=_eduOf(j.requirements||'');
+        const hc=(j.headcount!=null&&String(j.headcount)!=='')?('招 '+j.headcount+' 人'):'';
+        const url=j.salary_source_url||j.source_url||'';
+        return '<div class="job-item'+(title===cur?' is-cur':'')+'">'
+          + '<div class="ji-title"><b>'+e(title)+'</b>'
+          + (title===cur?'<span class="ji-cur">当前查看</span>':'')+'</div>'
+          + '<div class="ji-meta">'
+          +   (sal?'<span>'+e(sal)+'</span>':'<span>薪资未写明</span>')
+          +   (edu?'<span>'+e(edu)+'</span>':'')
+          +   (hc?'<span>'+e(hc)+'</span>':'')
+          +   (locs?'<span>'+e(locs)+'</span>':'')
+          + '</div>'
+          + (url?'<div class="ji-src">'+_srcLink(url,'岗位来源')+'</div>':'')
+          + '</div>';
+      }).join('') + '</div></details>';
+}
+
+function _rankTierText(t){
+  const map={global_leader:'全球级龙头',world500:'世界500强',china500:'中国500强',
+    province100:'省100强',national_leader:'全国级行业龙头',niche:'细分/区域级'};
+  return map[String(t||'')]||'';
+}
+function _groupScopeText(gs){
+  const s=String(gs||'');
+  if(s==='group'||/集团/.test(s)) return '集团口径 · 非本主体';
+  if(s==='本主体'||!s) return '本场招聘主体';
+  return s;
+}
+function _rankHitsHTML(r){
+  const hits=((r.v42||{}).rank_hits)||[];
+  if(!hits.length) return '<div class="fine">没有可核对的榜单条目。</div>';
+  return hits.map(function(h){
+    const tier=_rankTierText(h.rank_tier);
+    const rankTxt=String(h.rank==null?'':h.rank).trim();
+    return '<div class="rank-hit">'
+      + '<div class="rh-main"><b>'+e(h.list||'榜单')+'</b>'
+      +   (h.year?' <span>'+e(h.year)+'</span>':'')
+      +   (rankTxt?' <span>第 '+e(rankTxt)+' 名</span>':'')
+      +   (!rankTxt?' <span>具体名次原文未列</span>':'')+'</div>'
+      + '<div class="rh-meta">'+e(h.rank_dim==='industry'?'行业榜单':'综合规模榜单')
+      +   (tier?' · '+e(tier):'')+' · '+e(_groupScopeText(h.group_scope))+'</div>'
+      + (h.source_url?'<div class="rh-src">'+_srcLink(h.source_url,'榜单出处')+'</div>':'')
+      + '</div>';
   }).join('');
-  /* 缺口覆盖说明整句去掉（2026-12-11）：那是替系统解释「为什么少了一条」，
-     学生看不到缺口清单，也就不需要这层交代。 */
-  const coveredNote='';
-  /* 事实校验说明（check_notes）不是"要问的话"，是决策依据，原样留在事实校验块 */
-  const notes=(r.check_notes||[]).map(function(n){return '<div class="job-req">· '+e(n)+'</div>';}).join('');
-  const notice=r.infer_notice
-    ? '<div style="margin:8px 0;padding:8px 10px;background:#fdecea;border-left:3px solid #c0392b;'
-      +'color:#c0392b;font-size:13px;font-weight:650;border-radius:0 5px 5px 0">⚠ '
-      +e(r.infer_notice)+'</div>' : '';
-  /* 语义命中的判定理由原来是整句塞进括号（「（大模型判定：后端语义对齐：与「X」同类
-     （真实岗位名证据））」），一对就占两行。现在只留一个短标签，完整理由进 title，
-     鼠标停上去能看全，扫的时候不挡路（2026-12-11）。 */
-  const _tagOf=function(m){
-    if(m.via==='literal') return '字面近似';
-    if(m.via==='llm-verify') return '同类可投';
-    if(m.via==='rule') return '规则';
-    return '同类';
-  };
-  const intentLine=(r.intent_matches&&r.intent_matches.length)
-    ? '<span class="hits">岗位语义命中 '+r.intent_matches.length+' 对：'
-      + r.intent_matches.slice(0,3).map(function(m){
-          return '<span title="'+e(m.reason||'')+'">'+e(m.job+' ↔ 你选的「'+m.intent+'」')
-            +'</span><i style="font-style:normal;color:#8b94a3">（'+_tagOf(m)+'）</i>';
-        }).join('；')
-      + (r.intent_matches.length>3?' 等 '+r.intent_matches.length+' 对':'')+'</span>'
-    : ((r.intent_hit&&r.intent_hit.length)
-        ? '<span class="hits">你勾选的岗位命中：'+e(r.intent_hit.join('、'))+'</span>' : '');
-  /* 推断命中：与真实命中同一箭头格式，但显式标「推断」、用橙色调区分——
-     这些岗位名来自大模型按主营业务的推断（业务链 / 画像补全），不是招聘
-     公告原文。学生拿着这对去现场核实；本场核实结果不改排名。 */
-  const inferLine=(r.infer_matches&&r.infer_matches.length)
-    ? '<span class="hits" style="color:#b7791f">推断命中：'
-      +e(r.infer_matches.slice(0,2).map(function(m){
-        return m.job+' ↔ 你选的「'+m.intent+'」'
-          +(m.weak?'（复核后排序靠后）':'');
-      }).join('；'))+(r.infer_matches.length>2?' 等 '+r.infer_matches.length+' 对':'')
-      +'（大模型按主营业务推断，非企业公告，现场核实）</span>'
-    : '';
-  /* 画像×主营复核展示（2026-11-17 用户要求）：完整报告里明示这层复核做过、
-     结论如何——不是黑箱。结论优先读 payload 的 biz_recheck：后端 diagnose
-     已经把「为什么没有方向词」分成 岗位名自带方向 / 主营缺失 / 词表未覆盖 /
-     证据太薄 / 别的行业 五类，前端只负责照说，不再自己重算一套分类。
-     老 payload 没有这个字段时退回本地判定（强词一票制）。 */
-  const _bk=r.biz_recheck||null;
-  /* 复核判定「不对口」的行：复核说明 + 对口理由一起折进 <details>。
-     这类行本来就是「岗位名对上了、但行业线不对，已撤为现场待问」，
-     把红字和鼓励句一起铺在主行上既占地方又自相矛盾（一边说同名、
-     一边说不通过）。结论留一行可点开的摘要，原因收进去。 */
-  const _neg=!!(_bk&&(_bk.code==='code_out'||_bk.code==='biz_other'));
-  let _rkFold='';
-  const _fold=function(title,detail,cnt,extra){
-    return '<details class="rkfold" style="margin:6px 0"><summary style="cursor:pointer;font-size:13px">'
-      +'<span class="hits" style="color:#c0392b">'+e(title)+(cnt||'')+'</span></summary>'
-      +'<div class="line" style="color:#c0392b;font-size:12.5px">'+detail+'</div>'
-      +(extra||'')+'</details>';
-  };
-  /* 对口理由：一句话说清「这家做什么（细分行业）+ 对上了哪个岗位 + 你学什么 +
-     你勾了什么」，末尾给一句鼓励。兜底句以前只有「本家岗位名与你的意向岗位同名」，
-     学生看了等于没说，还带股机器腔。撤下的行不写鼓励——理由进折叠，跟复核放一起。 */
-  const _majorNow=(P&&((P.profile&&P.profile.major)||P.major))||'';
-  const _intentsNow=(P&&P.intended_jobs)||[];
-  const _ENC=['这条线值得走一趟，问的时候直接报专业就行。',
-              '同一条线，放心去问，顺带确认一句岗位归属。',
-              '别跳过这家，聊三分钟比看十张海报管用。'];
-  const _encOf=function(r){
-    const k=(String(r.name||'').length+String(r.booth||'').length)%_ENC.length;
-    return _ENC[k];
-  };
-  /* 鼓励只在「公告原文命中、且理由里没有存疑」时给。
-     睿创微纳那条理由写的是「尚未找到明确对口证据，建议现场确认」，
-     再补一句「别跳过这家」就是自相矛盾——先看结论，再决定要不要鼓励。 */
-  const _strong=function(r){
-    if(r.state!=='hit') return false;
-    return !/推断|尚未找到|未查到|建议现场确认|暂无|待核实/.test(String(r.reason||''));
-  };
-  const reasonLine=function(r){
-    if(!r.reason) return '';
-    const ind=r.ind_name||'';
-    const jobs=(r.hits&&r.hits.length)?r.hits:(r.intent_hit||[]);
-    // 意向要取**这条命中对应的那个**，不能拿画像里第一个意向顶包
-    // （菲沃泰对上的是「材料研发工程师」，写成「化学检验工程师」就成了错配）。
-    const _im=(r.intent_matches&&r.intent_matches.length)?r.intent_matches[0]:null;
-    const job=(_im&&_im.job)||jobs[0]||'';
-    const it=(_im&&_im.intent)||(_intentsNow[0]||'');
-    const terse=/^本家岗位名与你的意向岗位同名$/.test(String(r.reason).trim());
-    if(!terse){
-      // 模型/规则已经写清依据的（多对、方向细分），保留原话，只补主语和落点
-      return '<span class="line">对口理由：'+(ind?e('这家做的是「'+ind+'」；'):'')
-        +e(shortAt(r.reason,150))+(/。$/.test(r.reason)?'':'。')+(_strong(r)?e(_encOf(r)):'')+'</span>';
-    }
-    const parts=[];
-    if(ind) parts.push('这家做的是「'+ind+'」');
-    if(job&&it&&job===it) parts.push('公告里就有「'+job+'」这个岗位名，正是你勾的那个，属于公告原文、不是推断');
-    else if(job) parts.push('公告里写明了「'+job+'」，和你勾的「'+it+'」是同一条线');
-    else if(it) parts.push('和你的意向「'+it+'」是同一条线');
-    if(_majorNow) parts.push('你学的是'+_majorNow+'，方向对得上');
-    if(!parts.length) return '<span class="line">对口理由：'+e(short(r.reason,90))+'</span>';
-    return '<span class="line">对口理由：'+e(parts.join('，')+'。')+(_strong(r)?e(_encOf(r)):'')+'</span>';
-  };
-  const _reasonFold=function(r){
-    if(!r.reason) return '';
-    return '<div class="line" style="color:#7b8492;font-size:12.5px">撤下原因：'
-      +e(shortAt(r.reason,110))+'</div>';
-  };
-  /* 主营「沾边但没有任何命中/推断」的行：这类企业唯一的入口是轮岗类岗位
-     （管培生 / 储备干部），需要在主行把它写出来，见下面的 _rotLine。 */
-  let _nearOnly=false;
-  const _rk=(function(){
-    const mj=(P&&((P.profile&&P.profile.major)||P.major))||'';
-    /* 主营复核行只吃服务端 biz_recheck 结论
-       （payload 行必带；老 payload 缺失时不显示这一行，不本地重算冒充）。 */
-    if(!_bk) return '';   // 恒走服务端 biz_recheck 结论，无本地重算
-    const _d=(_bk&&_bk.detail)?e(_bk.detail):'';
-    const _cnt=(_bk&&(_bk.n_watch||_bk.n_blocked))
-      ? '（'+(_bk.n_watch?('暂留待补 '+_bk.n_watch+' 对'):'')
-        +((_bk.n_watch&&_bk.n_blocked)?'、':'')
-        +(_bk.n_blocked?('撤下 '+_bk.n_blocked+' 对'):'')+'）'
-      : '';
-    const _code=_bk&&_bk.code;
-    if(_code==='exp_bypass')
-      return '<span class="hits" style="color:#1a6b4f">'+e(_bk.label||'经历岗放行')+'——'+_d+'</span>';
-    if(_code==='name_dir')
-      return '<span class="hits" style="color:#1a6b4f">'+e(_bk.label||'公告自证')+'——'+_d+'</span>';
-    if(_code==='biz_missing')
-      return '<span class="hits" style="color:#b7791f">主营复核：暂无法判定（待补数据）——'+_d
-        +'；按公告岗位暂留，补齐主营后再复检'+_cnt+'</span>';
-    if(_code==='biz_no_word')
-      return '<span class="hits" style="color:#b7791f">主营复核：词表未覆盖（待补词表）——'+_d+_cnt+'</span>';
-    if(_code==='biz_weak')
-      return '<span class="hits" style="color:#b7791f">主营复核：证据太薄（待人工核）——'+_d+_cnt+'</span>';
-    if(_code==='biz_other'){
-      _rkFold=_fold('主营复核：不通过', _d+'；无方向的同名命中已撤为现场待问', _cnt, _reasonFold(r));
-      return '';
-    }
-    /* 查表判据的三种结论（2026-11-17）：码是枚举，说清「这家是什么行业、
-       为什么对/不对口」，比再念一遍主营文本好懂。 */
-    if(_code==='code_out'){
-      _rkFold=_fold('行业码复核：不通过', _d+'；这条命中已撤为现场待问', _cnt, _reasonFold(r));
-      return '';
-    }
-    if(_code==='code_edge')
-      return '<span class="hits" style="color:#b7791f">复核备注：仅通用职能岗——'+_d
-        +_cnt+'</span>';
-    if(_code==='code_core')
-      return '<span class="hits" style="color:#1a6b4f">行业码复核：对口——'+_d+'</span>';
-  })();
-  /* 轮岗入口（2026-11-17 用户要求）：管培生 / 储备干部这类只写大类、不写方向的
-     岗位，是「方向沾边」的企业最现实的一条路。以前只在复核那句的括号里带一句
-     「（管培生/储备干部培养方向）」，学生看不到具体该问什么。现在用与命中同一套
-     箭头格式写出来，括号里明说「培养方向待核实」，排在所有箭头对的最后——
-     它不是命中，是现场要问的那一句。有真实轮岗岗名就问那个岗名；公告里连岗名
-     都没有（0 岗企业）时，写通用问法并注明「这家公告没写」。 */
-  const _rotLine=(function(){
-    if(r.state==='hit') return '';
-    /* 政府机关、事业单位、学校不办「管培生」：这类单位走考试 / 编制招录，
-       套一句「管培生培养方向待核实」是把企业话术按到体制内头上，纯误导。
-       （呼市行政审批局、人事考试中心、水文地质大队、精英中学都在推断层里。） */
-    const _rotOff=/政府|事业|科研/.test(String(r.ind_name||''))
-      || /(中学|小学|大学|学院|学校|教育局|考试中心|政务|管理局|研究所|研究院|大队|人才服务中心)/.test(String(r.name||''));
-    if(_rotOff) return '';
-    const _dft=(_intentsNow[0]||'');
-    const rot=(r.ask_jobs||[]).filter(function(a){
-      return /管培|储备干部|培训生|轮岗/.test(String((a&&a.job)||''));
-    });
-    if(rot.length){
-      return '<span class="hits" style="color:#b7791f">轮岗入口：'
-        +e(rot.slice(0,2).map(function(a){
-            return a.job+'（培养方向待核实）→ 你选的「'+(a.intent||_dft)+'」';
-          }).join('；'))+'</span>';
-    }
-    if(!_nearOnly||!_dft) return '';
-    return '<span class="hits" style="color:#b7791f">轮岗入口：'
-      +e('管培生 / 储备干部（这家公告没写，培养方向待核实）→ 你选的「'+_dft+'」')
-      +'</span>';
-  })();
-  /* 层级提示：同一职能但写着主管 / 资深 / 经理的岗位，校招投不进这一档。
-     不假装对口、也不说人家不招——企业照常留榜，给学生一句现场可问的话。 */
-  const lvb=(r.level_blocked||[]);
-  const levelLine=lvb.length
-    ? '<span class="line" style="color:#8a6d3b">层级提示：'+e(lvb.slice(0,2).map(function(x){
-        return '「'+x.job+'」属'+x.level+'档，与你选的「'+x.intent+'」不同档，校招投不进';
-      }).join('；'))+(lvb.length>2?' 等 '+lvb.length+' 个岗位':'')
-      +' · 企业照常留榜，可现场问是否按应届招</span>'
-    : '';
+}
 
-  /* v4.2 企业画像：行业地位(多榜) / 成长 / 细分领域 / 4 列岗位来源。
-     复用现有 .job-req 样式，只往折叠区追加内容，不改页面骨架与布局。 */
-  const v=r.v42||{};
-  const vhits=(v.rank_hits||[]).map(function(h){
-    return '<div class="job-req">· '+e(h.list||'')+(h.year?'（'+e(h.year)+'）':'')
-      +' 第 '+e(h.rank==null?'—':h.rank)+' 名 · '
-      +e(h.rank_dim==='industry'?'行业榜':'综合规模榜')
-      +(h.rank_tier?' / '+e(h.rank_tier):'')
-      +(h.group_scope==='group'?' · 集团口径（非本主体）':'')
-      +(h.source_url?' · <a href="'+e(h.source_url)+'" target="_blank" rel="noopener">来源</a>':'')
-      +'</div>';
-  }).join('');
-  const vjs=v.job_sources||{};
-  const srcLine='校招官网 '+((vjs.official||[]).length)
-    +' / 招聘软件 '+((vjs.platform||[]).length)
-    +' / 联网兜底 '+((vjs.websearch||[]).length)
-    +' / 并集 '+((vjs.total||[]).length);
-  /* 企业画像改成两列键值网格（2026-12-11）：原来是六行「标签：值」，
-     占地方且每行都要从头读到尾；网格让四类事实一眼扫完，榜单条目照旧列在下。 */
-  const v42Block=Object.keys(v).length
-    ? '<div class="job-req"><b>企业画像</b>'
-      +'<span style="color:#8a6d3b">行业地位、成长性参与打分；其余只作参考</span></div>'
-      +'<div class="d-kv">'
-      +  '<div><b>行业地位</b><span>'+e(v.industry_rank_label||'未查')
-           +(v.rank_tier?' / '+e(v.rank_tier)+'（'
-             +((RULES.industry_status_tiers||{})[v.rank_tier]!=null
-               ? '本项得 '+RULES.industry_status_tiers[v.rank_tier] : '—')+'）':'')
-           +(v.industry_rank_label==='不适用（非企业主体）'?' · 不参与打分':'')+'</span></div>'
-      +  '<div><b>成长性</b><span>'+e(v.growth_tier||'—')
-           +(v.growth_tier==='unknown'?'（未查到，记 0）':'')+'</span></div>'
-      +  '<div><b>细分领域</b><span>'+e(short(v.segment||'—',38))
-           +(v.segment_leader?' · 领先'+((v.segment_leader==='self_claim')?'（自述）':''):'')+'</span></div>'
-      +  (srcLine.indexOf('并集 0')>=0?'':'<div><b>岗位来源</b><span>'+e(srcLine)+'</span></div>')
-      +'</div>'
-      +((v.growth_note||r.growth_flag)
-        ? '<div class="job-req">'+e(short(v.growth_note||'',70))
-          +(r.growth_flag?'<span style="color:#b3261e"> ⚠ '+e(r.growth_flag)+'</span>':'')+'</div>' : '')
-      + (vhits||'<div class="job-req">· 无榜单条目</div>')
-    : '';
+function _opsEntity(field, value){
+  const v=String(value||'');
+  const m=v.match(/^([\u4e00-\u9fffA-Za-z0-9（）()·]{2,32}(?:有限公司|集团|股份|公司|厂|研究院|中心))[：:，,\s]/);
+  if(m) return m[1];
+  const all=(String(field||'')+' '+v).match(/([\u4e00-\u9fffA-Za-z0-9（）()·]{2,32}(?:有限公司|集团|股份|公司|厂))/);
+  return all?all[1]:'原文未注明';
+}
+function _opsYear(text){
+  const s=String(text||'');
+  let m=s.match(/(20\d{2})\s*年/);
+  if(m) return m[1]+' 年';
+  m=s.match(/(20\d{2})\s*年?(?:上半年|Q[1-4]|上半年末)/i);
+  if(m) return m[1]+' 年';
+  m=s.match(/(20\d{2})[-/.]\d{1,2}/);
+  if(m) return m[1]+' 年';
+  return '年份未注明';
+}
+function _opsFactsHTML(r){
+  const seen={}, items=[];
+  ((r&&r.clues)||[]).forEach(function(c){
+    const f=String((c&&c.field)||''), v=String((c&&c.value)||'').trim();
+    if(!c.url||!v) return;
+    if(!/经营健康度|经营效益|财务风险|修复预期|营收|净利|负债|现金流|回款|盈利能力|亏损|裁员信号|财务指标/.test(f)) return;
+    const k=f+'|'+v.replace(/\s+/g,'').slice(0,60);
+    if(seen[k]) return; seen[k]=1;
+    items.push({field:f, value:v, url:c.url,
+      entity:_opsEntity(f,v), year:_opsYear(f+' '+v)});
+  });
+  if(!items.length) return '';
+  return '<div class="ops-block"><div class="sub-h">经营与财务原始信息</div>'
+    + items.slice(0,12).map(function(x){
+        return '<div class="ops-item">'
+          + '<div class="ops-main"><b>'+e(x.field)+'</b><span>'+e(short(x.value,180))+'</span></div>'
+          + '<div class="ops-meta">实体：'+e(x.entity)+' · '+e(x.year)
+          +   (x.url?' · '+_srcLink(x.url,'出处'):'')+'</div>'
+          + '</div>';
+      }).join('')
+    + '<p class="fine">以上为公开经营/财务资料原文与口径，不直接等同于裁员、欠薪或岗位风险；旧资料需现场再核实。</p>'
+    + '</div>';
+}
 
-  /* 补充信息 · 原文与出处：公共函数 cluesHTML() 见 rowHTML 上方，
-     完整报告与「榜外企业档案页」共用同一套渲染。 */
-  const clueBlock=cluesHTML(r);
-
-  /* 2026-12-04：来源、推断说明、岗位情况、学历概览、大模型判断依据统一收进折叠区。
-     卡片第一屏只留「这家给什么」和「为什么排在这」，这些是核对用的，不是决策用的。 */
-  /* 2026-12-05：判定过程（语义命中、行业码复核、对口理由、未对口示例）原文收进折叠。
-     卡片顶部只留一句人话结论——学生要的是「这家对不对口、为什么」，不是判定日志。 */
-  const judgeLines=
-      '<span class="line">'+e(_flatParen(r.rank_reason))+'</span>'
-   +  (r.hits.length?'<span class="hits">命中岗位：'+e(r.hits.join('、'))
-        +((r.hit_total||r.hits.length)>r.hits.length?' 等 '+r.hit_total+' 个（仅列前 '+r.hits.length+' 个）':'')
-        +'</span>':'')
-   +  intentLine
-   +  inferLine
-   +  _rotLine
-   +  _rk
-   +  (r.misses.length?'<span class="misses">未对口'
-        +((r.miss_total||r.misses.length)>r.misses.length?'（示例 '+r.misses.length+'/'+r.miss_total+' 个）':'')
-        +'：'+e(short(r.misses.join('、'),70))
-        +'</span>':'')
-   +  (_neg?'':reasonLine(r));
-
-  const evLines=
-      '<span class="line">来源 '+e(short(ev.source,54))+' · '+e(ev.date)+' · 岗位来源 '+e(ev.jobSource)+'</span>'
-   +  (r.inferred_job_notice?'<span class="line" style="color:#8a6d3b">'+e(r.inferred_job_notice)
-        +(r.inferred_jobs&&r.inferred_jobs.length?'：'+e(r.inferred_jobs.slice(0,6).join('、')):'')+'</span>':'')
-   +  (r.job_brief?'<span class="line" style="color:#8a6d3b">岗位情况：'+e(short(r.job_brief,160))+'</span>':'')
-   +  (function(){
-        let co=null;
-        try{ if(typeof COMPANIES!=='undefined'&&COMPANIES) co=COMPANIES.filter(function(x){return x.name===r.name;})[0]||null; }catch(err){}
-        if(!co||!co.jobs) return '';
-        const m={};
-        (co.jobs||[]).forEach(function(j){ const d=_eduOf(j.requirements); if(d) m[d]=(m[d]||0)+1; });
-        const ks=Object.keys(m).sort(function(a,b){return m[b]-m[a];});
-        if(!ks.length) return '';
-        return '<span class="line">岗位学历要求（原文）：'+e(ks.slice(0,4).map(function(k){return k+' '+m[k]+' 岗';}).join(' · '))+'</span>';
-      })()
-   +  (r.llm_basis?'<span class="line" style="color:#1a6b4f">'+e(short(r.llm_basis,240))+'</span>':'');
-
-  /* ---------- 完整报告（2026-12-11 用户定稿口径）----------
-     学生站在这家展位前只想解决三件事：这家对不对口、现场问什么、差在哪一项。
-     「为什么这个岗对上那个岗」「行业码复核」「证据溯源」这类判定过程是系统常识，
-     学生不需要看——后端照算、照写 payload，前端不再展示（不矛盾，是分工）。
-     依据层只保留学生真会追问的一种：薪资/福利这些数字从哪来（每条带出处链接）。 */
-  const _td=_topDims(parts,3);
-  const _radar=(parts.length>=3)
-    ? '<div class="d-sec"><div class="d-sec-h">差在哪一项 <em>你的权重 vs 这家给的档位</em></div>'
-      + '<div class="rd">'+radarSVG(parts)
-      +   '<div class="lg">'
-      +     '<div><i style="background:#1f7a4d"></i>实线 档位 0–100　'
-      +       '<i style="background:#9aa1ad;margin-left:8px"></i>虚线 你的权重（合计 100）</div>'
-      +     (_td.length?'<div style="color:#1f2a3d">你最看重 '+_td.map(function(x){return x.name+' '+x.w;}).join(' / ')
-             +'，这家给到 '+_td.map(function(x){return x.v;}).join(' / ')+'</div>':'')
-      +   '</div></div></div>'
-    : '';
-  const _askTop=confirm.slice(0,3).map(function(x){
-    return '<div class="ask"><span class="tag" style="color:'+x.color+'">['+e(x.label)+']</span>'
-      +'<span>'+(x.sub&&/^根据职Q口碑/.test(x.sub)?'<em class="ask-src">'+e(x.sub)+'</em>':'')+e(x.text)+'</span></div>';
-  }).join('')||'<div class="ask-empty">没有要提前准备的问句，见面报专业就行。</div>';
-  const _nearby=(r.nearby&&r.nearby.length)
-    ? '<div class="job-req"><b>顺路</b>：展位相邻 '+e(r.nearby.join('、'))+'，路过可一起问</div>' : '';
-  /* 企业底子：只留学生认得的三个事实（规模 / 细分 / 榜单名次），
-     不再写「档位值」「行业地位 niche」这类内部枚举。 */
-  const _sizeOf=function(){
-    const p=(parts||[]).filter(function(x){return x.id==='scale';})[0];
-    return p?String(p.basis||'').replace(/^规模档\s*/,'').split('（')[0]:'';
+function _enterpriseHTML(r, co, P, cities, pj){
+  const v=r.v42||{}, ev=r.evidence||{};
+  const companyCities=_companyCities(r,co);
+  const jobCityText=cities.level==='job'
+    ? cities.cities.join('、')
+    : (cities.level==='company'
+        ? ('公告未逐岗写明；企业招聘城市：'+(cities.cities.join('、')||'未写明'))
+        : '公告未写明');
+  const facts=[];
+  facts.push(['企业所在地',[r.province,r.city].filter(Boolean).join(' · ')||'未写明']);
+  facts.push(['企业招聘城市',companyCities.length?companyCities.join('、'):'未写明']);
+  facts.push(['该岗位工作城市',jobCityText]);
+  facts.push(['企业性质',r.nature||'未写明']);
+  facts.push(['所属行业',(r.industry||'未写明')+(r.ind_name?' · '+r.ind_name:'')]);
+  facts.push(['规模档',r.scale_tier||'未写明']);
+  if(v.segment) facts.push(['细分领域',v.segment]);
+  facts.push(['本次招聘主体',r.name]);
+  facts.push(['资料时间',(ev.date||'日期未注明')+(ev.jobSource?' · '+ev.jobSource:'')+(_srcText(ev)?' · '+_srcText(ev):'')]);
+  const links=[], seenU={};
+  const addLink=function(u,label){
+    if(!u||!_urlIsHttp(u)||seenU[u]) return;
+    seenU[u]=1; links.push({u:u,label:label});
   };
-  const _rankOf=function(){
-    const h=(((r.v42||{}).rank_hits)||[])[0];
-    if(!h) return '';
-    return (h.list||'')+(h.year?' '+h.year:'')+(h.rank!=null?' 第 '+h.rank+' 名':'');
-  };
-  const _segOf=short(((r.v42||{}).segment)||'',30);
-  const _kv=[[_sizeOf()?'规模':'' ,_sizeOf()],
-             [_segOf?'细分':'', _segOf],
-             [_rankOf()?'榜单':'', _rankOf()]]
-            .filter(function(x){return x[0];});
-  const _moreFold='<details class="d-fold"><summary>企业底子与网上信息<em>规模 · 榜单 · 薪资福利原文</em></summary>'
-    + (_kv.length?'<div class="d-kv">'+_kv.map(function(x){
-        return '<div><b>'+x[0]+'</b><span>'+e(x[1])+'</span></div>';
+  addLink(ev.source,'招聘来源');
+  if(v.work_cities_url) addLink(v.work_cities_url,'工作城市出处');
+  if(v.nature_url) addLink(v.nature_url,'企业性质出处');
+  if(v.industry_url) addLink(v.industry_url,'所属行业出处');
+  if(v.scale_tier_url) addLink(v.scale_tier_url,'规模出处');
+  if(v.growth_evidence_url) addLink(v.growth_evidence_url,'成长性依据');
+  if(co&&co.field_urls){
+    Object.keys(co.field_urls).forEach(function(k){ addLink(co.field_urls[k],'招聘资料'); });
+  }
+  const growthMap={rising_star:'高速成长（有明确成长证据）',note_only:'仅有成长备注（弱证据）',
+    unknown:'未查到',none:'未查到'};
+  const growth=growthMap[String(v.growth_tier||'')]||'';
+  const originBits=[];
+  if(v.industry_rank_label) originBits.push(['行业地位',v.industry_rank_label]);
+  if(growth) originBits.push(['成长性',growth+(v.growth_note?'：'+short(v.growth_note,90):'')]);
+  return '<section class="paper d-card" id="sec-ent">'
+    + '<div class="card-head"><span class="eyebrow">企业概况</span>'
+    +   '<span class="fine">实体与口径分开看</span></div>'
+    + '<dl class="facts">' + facts.map(function(x){
+        return '<div><dt>'+e(x[0])+'</dt><dd>'+e(x[1])+'</dd></div>';
+      }).join('') + '</dl>'
+    + (originBits.length?'<div class="kv-lines">'+originBits.map(function(x){
+        return '<div class="kv-line"><b>'+e(x[0])+'</b><span>'+e(x[1])+'</span></div>';
       }).join('')+'</div>':'')
-    + (clueBlock||'<div class="job-req">这家没有可引用的原文线索</div>')
-    + _nearby
-    + '</details>';
-  /* 分数怎么来的：只给四列（维度/权重/档位/贡献），依据列删掉——
-     「城市 上海 命中一线」对当事人是废话，真正会问的只有「为什么某项是 0」。 */
-  const _zeroDims=(parts||[]).filter(function(p){return !Number(p.value||0);})
-    .map(function(p){return _dimName(p.name);});
-  const _calcFold='<details class="d-fold"><summary>分数怎么来的<em>权重 × 档位 = 贡献</em></summary>'
-    + '<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:2px">'
-    + '<tr style="color:#7b8492"><td>维度</td><td>权重</td><td>档位</td><td>贡献</td></tr>'
+    + '<div class="sub-block"><div class="sub-h">榜单记录与归属</div>'
+    +   _rankHitsHTML(r)
+    +   '<p class="fine">榜单按条目标注本场招聘主体或集团口径；集团旗下其他主体的数据不自动算作本主体承诺。</p>'
+    + '</div>'
+    + _opsFactsHTML(r)
+    + (links.length?'<div class="src-links"><b>可核对来源</b>'
+        + links.slice(0,8).map(function(x){ return _srcLink(x.u,x.label); }).join('')+'</div>':'')
+    + '</section>';
+}
+
+function _scoringHTML(r, P, parts){
+  parts=parts||[];
+  const radarList=_radarParts(parts);
+  const radar=radarList.length>=3
+    ? '<div class="radar-box">'+radarSVG(parts)+'</div>'
+      + '<div class="radar-note">图中为有数据的 '+radarList.length+' 项，刻度 0–100；权重另列，不叠加在图上。</div>'
+    : '<div class="radar-note">有数据的企业条件只有 '+radarList.length+' 项，不足 3 项不画雷达图，下面按文字列示。</div>';
+  const top=parts.filter(function(p){ return _partHasData(p)&&Number(p.weight||0)>0; })
+    .sort(function(a,b){ return Number(b.contribution||0)-Number(a.contribution||0); })[0];
+  const notes=[];
+  if(top) notes.push('贡献最多：'+_dimName(top.name)+' +'+_f1(top.contribution)+'。');
+  parts.forEach(function(p){
+    if(!_partHasData(p) && Number(p.weight||0)>0){
+      notes.push(_dimName(p.name)+'缺少评分数据，本次没有加分。');
+    }
+  });
+  const rows=parts.map(function(p){
+    const st=_partState(p);
+    return '<div class="score-row '+st.cls+'">'
+      + '<div class="sr-head"><b>'+e(_dimName(p.name))+'</b>'
+      +   '<span class="sr-contrib">+'+_f1(p.contribution)+'</span></div>'
+      + '<div class="sr-calc">'+e(st.text)+' <span class="sr-tag">'+e(st.tag)+'</span></div>'
+      + (st.basis?'<div class="sr-basis">'+e(st.basis)+'</div>':'')
+      + '</div>';
+  }).join('');
+  const wSum=parts.reduce(function(n,p){ return n+Number(p.weight||0); },0);
+  const table='<details class="more d-fold"><summary>权重与算式（权重 × 档位 = 贡献）</summary>'
+    + '<table class="calc-table"><tr><th>维度</th><th>权重</th><th>档位</th><th>贡献</th></tr>'
     + parts.map(function(p){
-        return '<tr><td>'+e(_dimName(p.name))+'</td><td>'+p.weight+'</td><td>'+_pct(p)+'</td>'
-          +'<td>+'+f1(p.contribution)+'</td></tr>';
+        return '<tr><td>'+e(_dimName(p.name))+'</td><td>'+e(String(p.weight==null?'':p.weight))+'</td>'
+          + '<td>'+_pct(p)+'</td><td>+'+_f1(p.contribution)+'</td></tr>';
       }).join('')
     + '</table>'
-    + (_zeroDims.length
-        ? '<div class="job-req">'+e(_zeroDims.join('、'))+' 这 ' + _zeroDims.length
-          + ' 项没有可用数据，按 0 计。</div>'
-        : '')
-    + '<div class="job-req" style="color:#9aa1ad;font-size:11px">权重合计 100。</div>'
+    + '<div class="fine">权重合计 '+e(String(wSum))+'。权重 0、缺数据、有数据但档位低是三种不同情况：分别标在下面的条目里，不改后端排序分与名次规则。</div>'
     + '</details>';
+  return '<section class="paper d-card" id="sec-score">'
+    + '<div class="card-head"><span class="eyebrow">评分依据</span>'
+    +   '<span class="fine">只解释，不改分</span></div>'
+    + '<div class="score-total"><div><span>排序分</span><b>'+e(String(r.score==null?'':r.score))+'</b></div>'
+    +   '<p class="fine">排序分由下列维度按「权重 × 档位」相加；同层比较才用排序分，名次还看对口实据分层。</p></div>'
+    + radar
+    + (notes.length?'<div class="score-note">'+notes.map(function(n){return '<div>'+e(n)+'</div>';}).join('')+'</div>':'')
+    + '<div class="score-rows">'+rows+'</div>'
+    + table
+    + (r.rank_reason?'<p class="fine">'+e(_flatParen(r.rank_reason))+'</p>':'')
+    + '</section>';
+}
 
-  /* 上一场现场记录：只展示赛后审核过的字段，不参与本次打分与排名。
-     本场记录不算「上一场」——匿名演示 payload 是全局面板，这里按当前场次再挡一次。 */
+function detailPageHTML(r, position, total, prevT, nextT, P, infoHtml, pageOf){
+  const ev=r.evidence||{}, parts=r.parts||[], v=r.v42||{};
+  const co=_companyOf(r);
+  const pj=_primaryJob(r,co);
+  const cities=_jobCities(pj.rec,co,r);
+  const sal=_salaryInfo(r,co,P);
+  const items=questionItems(r,P);
+  const directQ=items.slice(0,3), moreQ=items.slice(3);
+  const allCities=cities.cities||[];
+  const companyCities=_companyCities(r,co);
+  const wanted=(P&&P.region_explicit&&String(P.region||'').trim())?String(P.region).trim():'';
+  const backHref=reportHref();
+  const nextHref=nextT?reportHref(nextT.name, typeof pageOf==='function'?pageOf(position+1):undefined):'';
+  const prevHref=prevT?reportHref(prevT.name, typeof pageOf==='function'?pageOf(position-1):undefined):'';
+  const metaBits=[r.industry,r.nature,r.scale_tier,short(v.segment||'',18)].filter(Boolean);
+  const ticket='<section class="pass">'
+    + '<div class="pass-top"><div class="pass-co"><h1>'+e(r.name)+'</h1>'
+    +   (metaBits.length?'<p class="pass-meta">'+e(metaBits.join(' · '))+'</p>':'')+'</div>'
+    +   '<div class="pass-right"><div class="pass-booth">'+e(boothLabel(r.booth))+'</div>'
+    +   '<a class="pass-score" href="#sec-score">排序分 <b>'+e(String(r.score==null?'—':r.score))+'</b></a></div>'
+    + '</div>'
+    + '<div class="pass-foot"><span>'+(position>=0?('第 '+(position+1)+' / '+total+' 家'):'榜外档案')+'</span>'
+    +   '<span>资料 '+e(ev.date||'日期未注明')+(ev.jobSource?' · '+e(ev.jobSource):'')+'</span></div>'
+    + '<span class="pass-mark" aria-hidden="true">'+(r.state==='hit'?'公告对口':'待核实')+'</span>'
+    + '</section>';
+  const placeChips=function(list){
+    return (list||[]).map(function(c){
+      const on=!!(wanted&&c===wanted);
+      return '<span class="place'+(on?' wanted':'')+'">'+e(c)+(on?' <em>你的意向</em>':'')+'</span>';
+    }).join('');
+  };
+  let cityHtml='', sheetNote='', sheetTitle='';
+  if(cities.level==='job' && allCities.length){
+    sheetTitle='该岗位工作地点';
+    sheetNote='以上 '+allCities.length+' 城来自该岗位招聘原文；'
+      + (companyCities.length?'企业招聘资料还提到：'+companyCities.join('、')+'。':'')
+      + (wanted?(allCities.indexOf(wanted)>=0?'你的明确意向城市在列表里。':'你的明确意向城市 '+wanted+' 不在列表里。'):'未填写明确意向城市，这里不做偏好判断。');
+    cityHtml='<div class="city-block"><div class="city-lbl">该岗位工作城市</div>'
+      + '<div class="places">'+placeChips(allCities)+'</div>'
+      + '<button type="button" class="city-more" data-city-open>查看 '+allCities.length+' 城 ›</button>'
+      + '<div class="city-note">来自岗位原文'
+      +   (companyCities.length?'；企业招聘资料还提到：'+e(companyCities.join('、')):'')
+      +   (wanted?(allCities.indexOf(wanted)>=0?'；你的意向城市在列表里':'；你的意向城市 '+e(wanted)+' 不在列表里'):'；未填写明确意向城市，不做偏好判断')
+      + '</div></div>';
+  }else if(cities.level==='company' && allCities.length){
+    sheetTitle='企业招聘资料提及的城市';
+    sheetNote='以上 '+allCities.length+' 城来自企业招聘资料；本场名单与岗位公告未逐岗列出城市，具体工作地以现场岗位为准。';
+    cityHtml='<div class="city-block"><div class="city-lbl">企业招聘城市</div>'
+      + '<div class="places">'+placeChips(allCities)+'</div>'
+      + '<button type="button" class="city-more" data-city-open>查看 '+allCities.length+' 城 ›</button>'
+      + '<div class="city-note">该岗位公告未逐岗写明工作城市；以上为企业招聘资料提及城市，不等于本岗工作地点。'
+      +   (wanted?(allCities.indexOf(wanted)>=0?' 你的明确意向城市在企业招聘城市列表里。':' 你的明确意向城市 '+e(wanted)+' 不在企业招聘城市列表里。'):'')
+      + '</div></div>';
+  }else{
+    cityHtml='<div class="city-block"><div class="city-lbl">工作城市</div>'
+      + '<span class="city-none">公告未写明，现场确认</span></div>';
+  }
+  const sheetHtml=allCities.length
+    ? '<div class="dshade" data-city-close hidden></div>'
+      + '<section class="dsheet" role="dialog" aria-modal="true" aria-labelledby="city-sheet-title" hidden>'
+      + '<div class="dsheet-h"><h3 id="city-sheet-title">'+e(sheetTitle)+'</h3>'
+      + '<button type="button" class="dsheet-x" data-city-close aria-label="关闭">'
+      + '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
+      + '</button></div>'
+      + '<div class="places">'+placeChips(allCities)+'</div>'
+      + '<p class="fine">'+e(sheetNote)+'</p>'
+      + (v.work_cities_url||ev.source
+          ? '<div class="dsheet-src">'+_srcLink(v.work_cities_url||ev.source,'查看招聘资料')+'</div>':'')
+      + '</section>'
+    : '';
+  const degreeTxt=pj.rec?(_eduOf(pj.rec.requirements)||'原文未写学历要求'):'公告未写学历要求';
+  const hc=(pj.rec&&pj.rec.headcount!=null&&String(pj.rec.headcount)!=='')
+    ? pj.rec.headcount : r.headcount;
+  const reqRaw=String((pj.rec&&pj.rec.requirements)||'').replace(/\s+/g,' ').trim();
+  const hardRows=[];
+  hardRows.push(['学历门槛',degreeTxt]);
+  if(r.level_blocked&&r.level_blocked.length){
+    hardRows.push(['层级提示',r.level_blocked.slice(0,2).map(function(x){
+      return '「'+x.job+'」属'+x.level+'档，校招投不进';
+    }).join('；')]);
+  }
+  if(r.misses&&r.misses.length){
+    hardRows.push(['未对口岗位',short(r.misses.join('、'),60)]);
+  }
+  if(reqRaw) hardRows.push(['岗位原文',short(reqRaw,170)]);
+  const salaryHero='<div class="job-salary">'
+    + '<div class="js-main">'+e(sal.text)+'</div>'
+    + ((sal.source||sal.url)?'<div class="js-meta">'+e(sal.source||'')
+        +(sal.url?_srcLink(sal.url,'查看来源'):'')+'</div>':'')
+    + (sal.note?'<div class="js-note">'+e(sal.note)+'</div>':'')
+    + '</div>';
+  const notice=r.infer_notice
+    ? '<div class="notice-box">'+e(r.infer_notice)+'</div>' : '';
+  const jobCard='<section class="paper d-card" id="sec-job">'
+    + '<div class="card-head"><span class="eyebrow">在招岗位</span>'+fitBadgeHTML(r)+'</div>'
+    + '<h2 class="job-title">'+e(pj.title||(r.hits&&r.hits[0])||'岗位待确认')+'</h2>'
+    + '<div class="verdict-line">'+e(_verdictLine(r))+'</div>'
+    + salaryHero
+    + '<div class="job-tags">'
+    +   '<span class="tag">学历 '+e(degreeTxt)+'</span>'
+    +   (hc!=null&&String(hc)!==''?'<span class="tag">招 '+e(String(hc))+' 人</span>':'')
+    +   '<span class="tag">'+e(boothLabel(r.booth))+'</span>'
+    + '</div>'
+    + cityHtml
+    + '<div class="hard-box">'+hardRows.map(function(x){
+        return '<div class="hard-row"><b>'+e(x[0])+'</b><span>'+e(x[1])+'</span></div>';
+      }).join('')+'</div>'
+    + _reasonBlock(r,P)
+    + notice
+    + _allJobsHTML(r,co,pj)
+    + '<div class="job-source"><b>来源</b> '
+    +   e(_srcText(ev)||'未提供')+' · '+e(ev.date||'日期未注明')
+    +   (ev.jobSource?' · '+e(ev.jobSource):'')
+    +   (ev.source?' '+_srcLink(ev.source,'查看来源'):'')
+    + '</div>'
+    + '</section>';
+  const qRow=function(x,i){
+    const src=(x.src&&_urlIsHttp(x.src))?'<div class="q-src">'+_srcLink(x.src,'出处')+'</div>':'';
+    const sub=(x.kind==='历史'&&x.sub)?'<span class="q-sub">'+e(x.sub)+'</span>':'';
+    return '<div class="qrow"><span class="qnum">'+(i+1<10?'0':'')+(i+1)+'</span>'
+      + '<div class="qbody"><div class="qtopic">'+e(x.label||'待确认')+sub+'</div>'
+      + '<p class="qtext">'+e(x.text)+'</p>'+src+'</div></div>';
+  };
+  const qCard=items.length
+    ? '<section class="paper d-card" id="sec-questions">'
+      + '<div class="card-head"><span class="eyebrow">现场这样问</span>'
+      +   '<span class="fine">共 '+items.length+' 句</span></div>'
+      + directQ.map(function(x,i){ return qRow(x,i); }).join('')
+      + (moreQ.length
+          ? '<details class="more q-more"><summary>再看 '+moreQ.length+' 句</summary>'
+            + moreQ.map(function(x,j){ return qRow(x,directQ.length+j); }).join('')+'</details>'
+          : '')
+      + '</section>'
+    : '';
+  const nextLink=nextT
+    ? '<a class="btn btn-g" rel="next" href="'+e(nextHref)+'">下一家：'+e(short(nextT.name,14))+'</a>'
+    : '';
+  const nearbyHtml=(r.nearby&&r.nearby.length)
+    ? '<div class="nearby-line"><b>附近展位</b> '+e(r.nearby.join('、'))+'</div>' : '';
+  const actionsCard='<div class="paper d-card d-actions">'
+    + '<div class="act-row">'+nextLink
+    +   '<button type="button" class="btn btn-p" data-name="'+e(r.name)+'" data-done="'+position+'">聊完了</button>'
+    + '</div>'
+    + nearbyHtml
+    + (prevT||nextT
+        ? '<div class="dneighbors">'
+          + (prevT?'<a rel="prev" href="'+e(prevHref)+'">‹ 上一家</a>':'<span></span>')
+          + (nextT?'<a rel="next" href="'+e(nextHref)+'">下一家 ›</a>':'')
+          + '</div>'
+        : '')
+    + '</div>';
+  const payCard='<section class="paper d-card" id="sec-pay">'
+    + '<div class="card-head"><span class="eyebrow">待遇与口碑</span>'
+    +   '<span class="fine">每条保留口径与出处</span></div>'
+    + coreBlockHTML(r,P)
+    + '</section>';
+  const entCard=_enterpriseHTML(r,co,P,cities,pj);
+  const scoreCard=_scoringHTML(r,P,parts);
+  const infoFold=infoHtml
+    ? '<details class="more d-info"><summary>本页完整信息（统计 / 权重微调 / 筛选 / 现场进度）</summary>'
+      + infoHtml+'</details>'
+    : '';
+  const topbar='<header class="dhead">'
+    + '<a class="dback" href="'+e(backHref)+'" data-back-list aria-label="返回榜单">'
+    +   '<span class="chevron-left" aria-hidden="true"></span></a>'
+    + '<div class="dtitle">完整报告</div>'
+    + '<span class="dpos">'+(position>=0?('第 '+(position+1)+' / '+total+' 家'):'榜外档案')+'</span>'
+    + '</header>';
+  const navHtml='<nav class="dnav" aria-label="报告章节">'
+    + '<a href="#sec-job" class="is">岗位与提问</a>'
+    + '<a href="#sec-pay">待遇与口碑</a>'
+    + '<a href="#sec-ent">企业概况</a>'
+    + '<a href="#sec-score">评分依据</a>'
+    + '</nav>';
+  const barHtml='<div class="dbar" role="group" aria-label="现场标记">'
+    + markBtnHtml(r.name,'visited')+markBtnHtml(r.name,'applied')+'</div>';
+  /* 上一场现场记录：只展示审核过的字段/值/来源，不参与本次打分与排名。
+     本场记录不算「上一场」——按当前场次再挡一次。 */
   const _curFair=(typeof fairEventId==='function'?fairEventId():'')||'';
   const _hv=(Array.isArray(r.history)?r.history:[]).filter(function(h){
     return !_curFair||!h.event_id||h.event_id!==_curFair;
   });
+  const _histSource=function(h){
+    const src=String(h.source||'').trim();
+    if(src) return src;
+    return [h.event_date,h.event_name].filter(Boolean).join(' ')
+      || String(h.event_id||'');
+  };
   const _hist=_hv.length
-    ? '<div class="d-sec"><div class="d-sec-h">上一场现场记录 <em>'
-      +e(_hv[0].event_date||'')+'</em></div>'
+    ? '<div class="paper d-card hist-card"><div class="card-head"><span class="eyebrow">上一场已审核资料</span>'
+      + '<span class="fine">'+e('共 '+_hv.length+' 条 · 经项目组审核')+'</span></div>'
       + _hv.slice(0,4).map(function(h){
+          const src=_histSource(h);
           return '<div class="job-req">· <b>'+e(h.field)+'</b>：'+e(h.value)
-            +' <span style="color:#8b94a3">'+e(h.event_name||h.event_id||'')+'</span></div>';
+            + (src?' <span style="color:#8b94a3">'+e(src)+'</span>':'')+'</div>';
         }).join('')
       + '</div>'
     : '';
-
-  return '<div class="row" id="tri-'+idx+'"'+(visitedSet[r.name]?' style="opacity:.45"':'')+'>'
-   + '<div class="rowhead"><div class="nm"><b>'+e(r.name)+'</b> '
-   +   '<span class="meta">'+scoreDimHTML(r,P)+'</span>'
-   +   '<span class="hits">'+e(_verdictLine(r))+'</span>'
-   + '</div><div class="sc">'+r.score+'<em>排序分</em></div></div>'
-   + notice
-   + coreBlockHTML(r,P)
-   + _radar
-   + '<div class="d-sec"><div class="d-sec-h">现场问这几句 <em>共 '+confirm.length+' 项</em></div>'
-   +   _askTop
-   +   (confirm.length>3
-        ? '<details class="d-more"><summary>另外 '+(confirm.length-3)+' 项</summary>'+confirmRows+'</details>'
-        : '')
-   +   coveredNote
-   + '</div>'
-   + '<div class="btns" style="margin-top:10px">'
-   +   markBtnHtml(r.name,'visited')
-   +   markBtnHtml(r.name,'applied')
-   +   (r.next?'<button type="button" class="btn btn-g" data-name="'+e(r.name)+'" data-next="'+e(r.next)+'">下一家：'+e(short(r.next,14))+'</button>':'')
-   +   '<button type="button" class="btn btn-p" data-name="'+e(r.name)+'" data-done="'+idx+'">聊完了</button>'
-   + '</div>'
-   + _hist
-   + _moreFold
-   + _calcFold
-   + '</div>';
+  const finalHtml='<div class="detail-page">'+topbar+navHtml
+    + '<main class="ddetails">'
+    +   '<div class="dcol-main">'+ticket+jobCard+qCard+actionsCard+'</div>'
+    +   '<div class="dcol-side">'+payCard+_hist+entCard+scoreCard+infoFold+'</div>'
+    + '</main>'
+    + barHtml+sheetHtml+'</div>';
+  return finalHtml;
 }
 
-/* 榜单行卡：名次 + 企业名 + 对口标签（服务端口径）+ 展位/一个岗位 + 标记按钮 + 分数。
-   完整细节仍走详情页，不在这里堆解释。 */
-function reportHref(detail){
+/* 榜单行卡：名次 + 企业名 + 对口标签 + 岗位 + 首句现场问 + 标记按钮 + 分数。 */
+function reportHref(detail, pageOverride){
   const q=new URLSearchParams(location.search);
   if(detail){
     q.set('detail',detail);
@@ -2025,16 +3097,56 @@ function reportHref(detail){
   }
   q.delete('report');
   if(sortMode!=='hit') q.set('sort',sortMode); else q.delete('sort');
+  const _pg=(pageOverride!=null)?pageOverride:listPage;
+  if(_pg>1) q.set('page',String(_pg)); else q.delete('page');
   return location.pathname+(q.toString()?'?'+q.toString():'')+location.hash;
 }
-function rowBrief(r, idx, byBooth){
+function syncListPageUrl(){
+  try{
+    const q=new URLSearchParams(location.search);
+    if(listPage>1) q.set('page',String(listPage)); else q.delete('page');
+    const qs=q.toString();
+    history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);
+  }catch(err){}
+}
+function pageSeq(cur,total){
+  if(total<=7){ const a=[]; for(let i=1;i<=total;i++) a.push(i); return a; }
+  const out=[1];
+  let start=Math.max(2,cur-1), end=Math.min(total-1,cur+1);
+  if(cur<=3){ start=2; end=4; }
+  if(cur>=total-2){ start=total-3; end=total-1; }
+  if(start>2) out.push('…');
+  for(let i=start;i<=end;i++) out.push(i);
+  if(end<total-1) out.push('…');
+  out.push(total);
+  return out;
+}
+function pagerHtml(totalPages,total,bottom){
+  if(totalPages<=1) return '';
+  const from=(listPage-1)*PAGE_SIZE+1;
+  const to=Math.min(listPage*PAGE_SIZE,total);
+  const nums=pageSeq(listPage,totalPages).map(function(p){
+    if(p==='…') return '<span class="pager-gap" aria-hidden="true">…</span>';
+    const on=p===listPage;
+    return '<button type="button" class="pager-num'+(on?' on':'')+'" data-page="'+p+'"'
+      +(on?' aria-current="page"':'')+' aria-label="第 '+p+' 页">'+p+'</button>';
+  }).join('');
+  return '<nav class="rank-pager'+(bottom?' rank-pager-bottom':'')+'" aria-label="榜单翻页">'
+    + '<button type="button" class="pager-btn pager-prev" data-page="'+(listPage-1)+'"'+(listPage<=1?' disabled':'')+' aria-label="上一页">← 上一页</button>'
+    + '<div class="pager-nums">'+nums+'</div>'
+    + '<button type="button" class="pager-btn pager-next" data-page="'+(listPage+1)+'"'+(listPage>=totalPages?' disabled':'')+' aria-label="下一页">下一页 →</button>'
+    + '<span class="pager-info">第 '+from+'–'+to+' 家 · 共 '+total+' 家</span>'
+    + '</nav>';
+}
+function rowBrief(r, idx, byBooth, P){
   const rank=idx+1;
   const rankClass=rank<=3?' rank-top rank-'+rank:' rank-standard';
   const _jobs=[];
   ((r.hits&&r.hits.length)?r.hits:(r.intent_matches||[]).map(function(m){return m.job;}))
     .forEach(function(j){ if(j&&_jobs.indexOf(j)<0) _jobs.push(j); });
   const jobLine=_jobs.length?(_jobs[0]+(_jobs.length>1?' 等 '+_jobs.length+' 个岗位':'')):'';
-  const meta=[r.booth?'展位 '+r.booth:'展位待定',jobLine].filter(Boolean).join(' · ');
+  const meta=[boothLabel(r.booth),jobLine].filter(Boolean).join(' · ');
+  const _first=firstQuestion(r,P||getProfile());
   return '<a class="row'+rankClass+'" id="tri-'+idx+'" data-detail="'+e(r.name)+'"'
     + ' href="'+e(reportHref(r.name))+'">'
     + '<div class="rowhead">'
@@ -2046,7 +3158,9 @@ function rowBrief(r, idx, byBooth){
     + '</div>'
     + '<div class="sc">'+r.score+'</div>'
     + '<span class="rank-chevron" aria-hidden="true"></span>'
-    + '</div></a>';
+    + '</div>'
+    + (_first?'<div class="question"><b>现场问</b><span>'+e(_first)+'</span></div>':'')
+    + '</a>';
 }
 
 /* ---------- v12 硬约束：条件必须可见 ---------- */
@@ -2107,15 +3221,19 @@ function fmtGen(t){
   t=String(t||'');
   return t? t.replace('T',' ').slice(0,19) : '未知';
 }
+function canSeeTestRecords(){ return !!window.__fairMaint; }
 function endSessionBar(){
+  var testLink = canSeeTestRecords()
+    ? '<a href="/tests.html" target="_blank" style="font-size:12px;color:#0f7c63">'
+      + '查看测试记录 →</a>'
+    : '';
   return '<div style="margin:16px 0 6px;border-top:1px dashed #cfd6e4;padding-top:12px;'
     +'display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
     + '<button type="button" class="btn btn-p" data-end-session '
     +   'style="font-size:13px;padding:8px 18px">结束使用</button>'
     + '<span style="font-size:12px;color:#41506b">点这里把本次填写与排名结果存进测试记录'
     + '（自动记录，不用填标签）</span>'
-    + '<a href="/tests.html" target="_blank" style="font-size:12px;color:#2563eb">'
-    + '查看测试记录 →</a>'
+    + testLink
     + '<span id="end-msg" style="font-size:12px"></span>'
     + '</div>';
 }
@@ -2159,14 +3277,19 @@ function testSaveBox(rows){
   var hfLine=hf.raw_text
     ? '硬约束「'+e(hf.raw_text)+'」已剔除 <b>'+hf.dropped_count+'</b> 家'
     : '未设硬约束';
+  var maint = canSeeTestRecords();
+  var listLink = maint
+    ? ' <a href="/tests.html" target="_blank" style="color:#0f7c63">打开独立测试记录页 →</a>'
+    : '';
   return '<details style="margin:18px 0 0;border-top:1px dashed #cfd6e4;padding-top:10px">'
     + '<summary style="cursor:pointer;font-size:12px;color:#41506b">'
-    + '实验记录：保存本次填写与排序结果 / 查看并删除历史记录</summary>'
+    + (maint ? '实验记录：保存本次填写与排序结果 / 查看并删除历史记录'
+             : '实验记录：保存本次填写与排序结果')+'</summary>'
     + '<div class="note" style="font-size:12px;margin:8px 0">'
     + '当前共 '+rows.length+' 家企业参与排名；'+hfLine
     + '；教培类：'+(hf.accept_no_major?'已纳入':'已剔除')
     + '<br>测试跑出来的记录可逐条删除，只保留真人跑的；删除不影响企业库和画像。'
-    + ' <a href="/tests.html" target="_blank" style="color:#2563eb">打开独立测试记录页 →</a>'
+    + listLink
     + '</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
     + '<input id="tst-tag" placeholder="标签：会场名 / 组别，如 南大场-A组" '
@@ -2176,7 +3299,7 @@ function testSaveBox(rows){
     + '<button type="button" class="btn btn-p" data-test-save>保存到测试库</button>'
     + '<span id="tst-msg" style="font-size:12px;color:#0f9960"></span>'
     + '</div>'
-    + '<div id="tst-list" style="margin-top:10px"></div>'
+    + (maint ? '<div id="tst-list" style="margin-top:10px"></div>' : '')
     + '</details>';
 }
 function bindTestSave(box){
@@ -2277,15 +3400,20 @@ function bindTestSave(box){
 /* 「算不出来就不给看」的占位块。busy 类是等结果，failed 类给重试入口。
    这里绝不渲染任何企业行——旧榜一旦出现就会被当成本次结论。 */
 function blockHtml(kind){
+  var _back=isMatchView()
+    ?'<div style="margin-top:12px"><button type="button" id="block-change-event" '
+      +'style="padding:7px 18px;border:1px solid #cfd6e0;border-radius:8px;background:#fff;'
+      +'color:#33404f;font-size:13px;cursor:pointer">返回选场次 / 预约</button></div>'
+    :'';
   if(kind==='profile-missing'){
     const eid=(typeof fairEventId==='function')?fairEventId():'';
     const href='/fair.html'+(eid?'?event_id='+encodeURIComponent(eid):'');
-    return '<div style="max-width:560px;margin:56px auto;padding:30px 26px;border:1px solid #cfe3ff;'
-      +'border-radius:14px;background:#f5f9ff;text-align:center;font-size:14px;color:#33404f;line-height:1.8">'
-      +'<div style="font-size:17px;font-weight:700;margin-bottom:10px;color:#1f6feb">这个场次还没有你的画像</div>'
+    return '<div style="max-width:560px;margin:56px auto;padding:30px 26px;border:1px solid #bfe0d4;'
+      +'border-radius:14px;background:#f2faf6;text-align:center;font-size:14px;color:#33404f;line-height:1.8">'
+      +'<div style="font-size:17px;font-weight:700;margin-bottom:10px;color:#0f7c63">这个场次还没有你的画像</div>'
       +'<div>先花一分钟填一份，回来就能看到这场的企业排行；上一场的画像不会拿来冒充这一场。</div>'
       +'<a href="'+e(href)+'" style="display:inline-block;margin-top:16px;padding:8px 20px;border-radius:8px;'
-      +'background:#1f6feb;color:#fff;font-size:14px;text-decoration:none">去采集端填这份画像 →</a></div>';
+      +'background:#0f7c63;color:#fff;font-size:14px;text-decoration:none">去采集端填这份画像 →</a>'+_back+'</div>';
   }
   if(kind==='roster-pending'){
     return '<div style="max-width:560px;margin:56px auto;padding:30px 26px;border:1px solid #e3e8ef;'
@@ -2294,32 +3422,34 @@ function blockHtml(kind){
       +'<div>参会企业和展位信息还没导入，所以现在不排榜。名单发布后刷新本页即可看到排行；'
       +'这不是你的画像有问题。</div>'
       +'<button type="button" id="block-retry" style="margin-top:16px;padding:8px 20px;border:1px solid #cfd6e0;'
-      +'border-radius:8px;background:#fff;color:#33404f;font-size:14px;cursor:pointer">刷新看看</button></div>';
+      +'border-radius:8px;background:#fff;color:#33404f;font-size:14px;cursor:pointer">刷新看看</button>'+_back+'</div>';
   }
   if(kind==='no-match'){
     return '<div style="max-width:560px;margin:56px auto;padding:30px 26px;border:1px solid #e3e8ef;'
       +'border-radius:14px;background:#fafbfc;text-align:center;font-size:14px;color:#33404f;line-height:1.8">'
       +'<div style="font-size:17px;font-weight:700;margin-bottom:10px;color:#5c6675">这场没有匹配到合适的企业</div>'
       +'<div>名单已经发布，但按你现在的意向岗位，本轮没有被判为对口的企业。'
-      +'可以回采集端调整意向后再来，或直接去现场和企业聊。</div></div>';
+      +'可以回采集端调整意向后再来，或直接去现场和企业聊。</div>'+_back+'</div>';
   }
   var busy=(kind==='busy'||kind==='preview-busy');
-  var accent=busy?'#1f6feb':'#c0392b';
-  var border=busy?'#cfe3ff':'#ffd7d7';
-  var bg=busy?'#f5f9ff':'#fff8f8';
+  var accent=busy?'#0f7c63':'#c0392b';
+  var border=busy?'#bfe0d4':'#ffd7d7';
+  var bg=busy?'#f2faf6':'#fff8f8';
   var title=busy?'正在按你的画像重算':'这次没算出来';
   var desc=busy
     ? '这轮要重新判定命中 / 排除、复核岗位对口度，通常 1–3 分钟，算完会自动显示排行。'
     : '重算失败、超时或连不上服务，所以这里不显示排行。';
   var btn=busy?''
     :'<button type="button" id="block-retry" style="margin-top:16px;padding:8px 20px;border:0;'
-     +'border-radius:8px;background:#1f6feb;color:#fff;font-size:14px;cursor:pointer">重新算一次</button>';
+     +'border-radius:8px;background:#0f7c63;color:#fff;font-size:14px;cursor:pointer">重新算一次</button>';
   return '<div style="max-width:560px;margin:56px auto;padding:30px 26px;border:1px solid '+border
     +';border-radius:14px;background:'+bg+';text-align:center;font-size:14px;color:#33404f;line-height:1.8">'
     +'<div style="font-size:17px;font-weight:700;margin-bottom:10px;color:'+accent+'">'+title+'</div>'
-    +'<div>'+desc+'</div>'+btn+'</div>';
+    +'<div>'+desc+'</div>'+btn+_back+'</div>';
 }
 function bindBlock(box){
+  var back=box.querySelector('#block-change-event');
+  if(back) back.onclick=exitMatchRanking;
   var b=box.querySelector('#block-retry');
   if(!b) return;
   b.onclick=function(){
@@ -2356,6 +3486,23 @@ function restoreFolds(box,s){
 function render(){
   const box=document.getElementById('mres');
   if(!box) return;
+  const _matchStart=isMatchStart();
+  document.body.classList.toggle('match-landing',
+    isMatchView() && (_matchStart || matchPreparing));
+  document.body.classList.toggle('detail-report', !!DETAIL_NAME);
+  if(_matchStart){
+    box.innerHTML=matchStartHtml();
+    bindMatchStart(box);
+    currentRows=[];
+    return;
+  }
+  if(matchPreparing && isMatchView()){
+    box.innerHTML='<div class="match-start"><div class="match-start-card ms-preparing">'
+      +'<div class="ms-loading">正在准备你的匹配结果…</div>'
+      +'<p class="ms-sub">正在读取本场名单与你的画像，通常几秒内完成。</p></div></div>';
+    currentRows=[];
+    return;
+  }
   /* 报告视图（?report=1 / ?detail=）下，采集流程留下的「导入名单」卡片只剩一个
      白色空壳（标题和输入框都被隐藏了，padding 还留着），首屏看着像没加载完。
      这里按「有没有可见子元素」判断，有内容的卡片不动。 */
@@ -2410,23 +3557,7 @@ function render(){
       return;
     }
   }
-  const rows=allRows.filter(function(r){
-    /* 2026-11-29：删高可信/校验异常两个筛选项——前者读的 r.trust 在
-       MatchDecision 重构后已不存在（永远是 undefined，筛不出东西），后者依赖
-       已删的 confidence。换成真实维度：缺口 / 来源类型。 */
-    if(filter==='gap') return (r.gaps||[]).length>0;
-    if(filter==='infer') return r.state==='inferred';
-    /* 用户主动勾选「把已投递 / 已去去掉」才过滤；只影响列表展示，不改分数与名次。 */
-    if(!DETAIL_NAME){
-      if(hideMarks.applied && markOn(r.name,'applied')) return false;
-      if(hideMarks.visited && markOn(r.name,'visited')) return false;
-    }
-    return true;
-  });
-  /* 与你的方向无关的家数（业务判定 no）：只用于顶部计数，卡片渲染见下方折叠组 */
-  const _noN=rows.filter(function(r){
-    return r.biz_fit && r.biz_fit.fit==='no' && !r.state_recalc;
-  }).length;
+  const {rows,hiddenCount}=filterReportRows(allRows,filter,hideMarks,DETAIL_NAME);
   /* 复检判 no 的**总家数**：后端已撤出榜单、只留在 payload.biz_fit_no 的那批，
      加上换画像后本地才判出 no、还没被撤掉的那几行（去重后相加）。 */
   const _noArch=(D.biz_fit_no&&D.biz_fit_no.items)||[];
@@ -2434,7 +3565,7 @@ function render(){
   _noArch.forEach(function(it){ if(it&&it.name) _noArchNames[it.name]=1; });
   const _noAll=_noArch.length
     + rows.filter(function(r){
-        return r.biz_fit && r.biz_fit.fit==='no' && !r.state_recalc && !_noArchNames[r.name];
+      return offRank(r) && !_noArchNames[r.name];
       }).length;
   if(sortMode==='booth'){
     rows.sort(function(a,b){
@@ -2475,7 +3606,7 @@ function render(){
           return k+'（'+cs[k].why+'）';}).join('；')+'</span>'
         : '；全部与当前代码一致')+'<br>';
   })();
-  const _infoHtml='<div class="note" style="display:block;overflow-x:auto;background:#eff4ff;border:1px solid #d6e4ff;border-radius:8px;'
+  const _infoHtml='<div class="note" style="display:block;overflow-x:auto;background:#eef7f2;border:1px solid #cfe6da;border-radius:8px;'
     +'padding:9px 12px;margin:0 0 14px;font-size:12px;line-height:1.8">'
     +'<b>三端协调报告 · v7 现场回流 / 展位动线</b>　'+live+'<br>'
     +'数据生成于 '+e(fmtGen(D.generated_at))+'<br>'
@@ -2488,7 +3619,7 @@ function render(){
     +'写库：'+(P.saved_to_db
         ? '✓ 本次画像已写入 careersafari.db（'+e(P.db_fair_id)+'），匹配端已按它重建'
         : (P.db_fair_id ? '库内生效画像 '+e(P.db_fair_id)+'；本次会话尚未提交新画像'
-                        : '未连接服务：点下载 JSON 后运行 fair_ingest.py --file 即可入库'))+'<br>'
+                        : '未连接服务：画像仅保存在浏览器本地，未写入数据库'))+'<br>'
     +'采集端：'+e(P.major)+' / 勾选岗位 '+e((P.intended_jobs||[]).join('、')||'—')
       +' / 家乡 '+e(P.home_city)+' / 期望城市 '+e(P.region)
       +' / 权重 '+Object.keys(P.weights).map(function(k){return k+':'+P.weights[k];}).join('、')+'<br>'
@@ -2535,24 +3666,30 @@ function render(){
     + [['all','全部'],['gap','有信息缺口'],['infer','只看推断待核实']]
         .map(function(x){return '<button type="button" class="btn '+(filter===x[0]?'btn-p':'btn-g')
           +'" data-filter="'+x[0]+'">'+x[1]+'</button>';}).join('')
-    + '<button type="button" class="btn btn-g" data-export="1">导出当前队列 JSON</button>'
     + '</div>';
 
   /* v11：列表页默认只给「按排名 / 按展位排行」两个显示选项。
-     原有统计说明、权重微调、筛选、导出一条不删，收进折叠区；
+     原有统计说明、权重微调、筛选不删，收进折叠区；
      点企业卡片进另一个页面看完整报告。 */
   let html='';
   /* 业务判定为「与你的方向无关」（biz_fit.fit='no'）的企业：不进排行，
      收到列表底部一个折叠组里。数据、展位号、导逛路线一律不动 ——
      0 岗 ≠ 不招，这里只是「这次别把排队时间花在那里」。
      换画像后 payload 的判定不再对应当前意向（state_recalc），就不折叠。 */
-  const _noRows = rows.filter(function(r){
-    return r.biz_fit && r.biz_fit.fit==='no' && !r.state_recalc;
-  });
+  const _noRows = rows.filter(offRank);
   const _mainRows = _noRows.length
     ? rows.filter(function(r){ return _noRows.indexOf(r)<0; })
     : rows;
-  _mainRows.forEach(function(r,i){ r.rank=i+1; });
+  /* 导出沿用旧口径：主榜行取当前可见序号，但只写进导出副本，不覆盖原始名次。 */
+  const _visibleRank=new Map();
+  _mainRows.forEach(function(r,i){ _visibleRank.set(r,i+1); });
+  const _totalPages=Math.max(1,Math.ceil(_mainRows.length/PAGE_SIZE));
+  if(listPage>_totalPages) listPage=_totalPages;
+  if(listPage<1) listPage=1;
+  const _pageStart=(listPage-1)*PAGE_SIZE;
+  const _pageRows=_mainRows.slice(_pageStart,_pageStart+PAGE_SIZE);
+  const _pageOf=function(pos){ return Math.floor(pos/PAGE_SIZE)+1; };
+  // 可见序号由 rowBrief 按下标生成，不覆盖匹配时的原始名次。
   if(DETAIL_NAME){
     const t=rows.findIndex(function(r){return r.name===DETAIL_NAME;});
     const position=_mainRows.findIndex(function(r){return r.name===DETAIL_NAME;});
@@ -2561,8 +3698,8 @@ function render(){
     const nav='<nav class="company-report-nav" aria-label="企业详情导航">'
       + '<a class="report-back" href="'+e(reportHref())+'"><span class="chevron-left" aria-hidden="true"></span>返回榜单</a>'
       + (position>=0?'<div class="report-neighbors"><span class="report-position">第 <strong>'+(position+1)+'</strong> / '+_mainRows.length+' 家</span>'
-        + (prevT?'<a rel="prev" href="'+e(reportHref(prevT.name))+'" aria-label="上一家：'+e(prevT.name)+'"><span class="chevron-left" aria-hidden="true"></span><span class="neighbor-label">上一家</span></a>':'')
-        + (nextT?'<a rel="next" href="'+e(reportHref(nextT.name))+'" aria-label="下一家：'+e(nextT.name)+'"><span class="neighbor-label">下一家</span><span class="rank-chevron" aria-hidden="true"></span></a>':'')
+        + (prevT?'<a rel="prev" href="'+e(reportHref(prevT.name,_pageOf(position-1)))+'" aria-label="上一家：'+e(prevT.name)+'"><span class="chevron-left" aria-hidden="true"></span><span class="neighbor-label">上一家</span></a>':'')
+        + (nextT?'<a rel="next" href="'+e(reportHref(nextT.name,_pageOf(position+1)))+'" aria-label="下一家：'+e(nextT.name)+'"><span class="neighbor-label">下一家</span><span class="rank-chevron" aria-hidden="true"></span></a>':'')
         + '</div>':'')
       + '</nav>';
     if(t<0){
@@ -2577,11 +3714,8 @@ function render(){
             + off)
         : ('<div class="note">没找到企业：'+e(DETAIL_NAME)+'。</div>'));
     }else{
-      html=nav
-        + rowHTML(rows[t], position>=0?position:t, P)
-        + '<details style="margin:12px 0"><summary style="cursor:pointer;font-size:12px">'
-        + '本页完整信息（统计 / 权重微调 / 筛选 / 导出 / 现场进度）</summary>'
-        + _infoHtml + '</details>';
+      const _dTotal=position>=0?_mainRows.length:rows.length;
+      html=detailPageHTML(rows[t], position>=0?position:t, _dTotal, prevT, nextT, P, _infoHtml, _pageOf);
     }
   }else{
     /* 2026-12-06：顶部信息条只留学生决策要用的「共几家 / 命中几家 / 我的意向岗位」。
@@ -2593,7 +3727,8 @@ function render(){
     const _rosterPending = !!(D.roster && D.roster.pending && !rows.length);
     html='<header class="rank-heading">'
       + '<div>'
-      + '<div class="rank-title">'+(_rosterPending?'名单还没发布':'推荐 '+_mainRows.length+' 家')+'</div>'
+      + '<div class="rank-title">'+(_rosterPending?'名单还没发布':
+        (hiddenCount && !_mainRows.length?'推荐企业已全部隐藏':'推荐 '+_mainRows.length+' 家'))+'</div>'
       + (_rosterPending?'':('<div class="rank-sorts" role="group" aria-label="榜单排序">'
         + '<button type="button" data-sort="hit" aria-pressed="'+(sortMode==='hit')+'">推荐顺序</button>'
         + '<button type="button" data-sort="booth" aria-pressed="'+(sortMode==='booth')+'">按展位</button>'
@@ -2604,34 +3739,37 @@ function render(){
         + hideMarkBtnHtml('visited')
         + '</div>'))
       + '</header>'
-      + eventPickerHtml();
+      + (hiddenCount?'<div class="rank-hidden" role="status">已隐藏 '+hiddenCount+' 家'
+        + '<button type="button" data-restore-marks>恢复显示</button></div>':'')
+      + matchHeaderEventHtml();
     /* 演示 / 验收入口：默认彻底不出现在学生页面，只有 URL 带 ?demo=1 才显示。 */
     if(/[?&]demo=1/.test(location.search||'')){
       html+='<details style="margin:0 0 12px"><summary style="cursor:pointer;font-size:11.5px;color:#8b94a3">'
-      + '演示设置（画像 · 筛选 · 统计 · 权重 · 导出 · 现场进度）</summary>'
+      + '演示设置（画像 · 筛选 · 统计 · 权重 · 现场进度）</summary>'
       + '<div style="font-size:12px;margin:8px 0 10px">'+live
         + ' · 明确命中 '+_hitN+' / 推断 '+_infN
         + ' · 意向岗位 '+e((P.intended_jobs||[]).join('、')||'—')+'</div>'
       + hardFilterNote(_customNow)
       + '<div style="font-size:12px;margin:8px 0 10px">换个身份看效果：'
       + '<a href="/test_users.html" target="_blank">测试数据（3 套随机画像）</a>'
-      + ' · <a href="/tests.html" target="_blank">测试记录</a></div>'
+      + (canSeeTestRecords() ? ' · <a href="/tests.html" target="_blank">测试记录</a>' : '')+'</div>'
       + _infoHtml
       + testSaveBox(rows) + '</details>';
     }
   }
   // 实验记录已收进「更多设置」折叠，不再常显在榜单上方。
-  let idx=0;
   // 排名模式不再按「命中/推断/不对口」分组渲染——那会把全局分数顺序打乱，
   // 出现第 4 名分数低于第 5 名的情况。现在只有一条连续的榜单，名次即分数序；
   // 岗位状态仍逐条显示在卡片上（展示，不影响名次）。
   const _rosterPendingList = !!(D.roster && D.roster.pending && !rows.length);
   if(!DETAIL_NAME){
     if(_mainRows.length){
+      if(_totalPages>1) html+=pagerHtml(_totalPages,_mainRows.length,false);
       html+='<div class="rank-list">';
-      _mainRows.forEach(function(r){ html+=rowBrief(r,idx++,sortMode==='booth'); });
+      _pageRows.forEach(function(r,i){ html+=rowBrief(r,_pageStart+i,sortMode==='booth',P); });
       html+='</div>';
-    }else if(!_rosterPendingList){
+      if(_totalPages>1) html+=pagerHtml(_totalPages,_mainRows.length,true);
+    }else if(!_rosterPendingList && !hiddenCount){
       html+='<p class="note rank-empty">当前条件下还没有上榜企业。可以调整求职偏好，或补充参会企业名单。</p>';
     }
     /* 复检判「方向不交叉」（no）的企业：**不在榜上**，只在这里留档。
@@ -2696,39 +3834,51 @@ function render(){
       || window.__FORCE_REPORT===1);
     setInterval(function(){
       if(document.hidden) return;
-      fetch(SEM_BASE+'/api/fair/version').then(function(r){return r.json();}).then(function(v){
-        if(v&&v.generated_at&&D.generated_at&&v.generated_at!==D.generated_at
-           &&!window.__verWarn){
-          window.__verWarn=1;
-          const b=document.createElement('div');
-          b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:9999;'
-            +'background:#fff7e6;border-bottom:1px solid #ffe0a3;padding:10px 14px;'
-            +'font-size:13px;color:#b7791f';
-          if(REPORT_VIEW){
-            /* 2026-11-29：这里原来是 location.reload()，是个刷新死循环的隐患——
-               页面是静态文件、内嵌的 payload 永远是构建那一版，reload 后 generated_at
-               照样对不上，于是「3 秒后刷新」-> 又对不上 -> 再刷新，用户看到的就是
-               「匹配端老是不断刷新」。改成直接拉 API 重渲染（不 reload）：
-               refreshFromServer 会同步 D.generated_at，条件自然收敛。 */
-            b.textContent='⚠ 数据已更新（'+fmtGen(v.generated_at)+'），正在载入新版结果……';
-            document.body.appendChild(b);
-            setTimeout(function(){
-              b.remove(); window.__verWarn=0;
-              if(window.__triRefresh) window.__triRefresh(); else location.reload();
-            },1200);
-          }else{
-            /* 采集对话页：不能自动 reload（会把学生填到一半的对话清零），
-               给一个手动「立即载入」按钮，横幅不再 8 秒自动消失。 */
-            b.appendChild(document.createTextNode('ℹ 匹配端数据已更新（'+fmtGen(v.generated_at)+'）；本次不影响当前对话。'));
-            const rb=document.createElement('button');
-            rb.type='button';
-            rb.textContent='立即载入新版（刷新页面）';
-            rb.style.cssText='margin-left:10px;padding:2px 10px;border:1px solid #b7791f;'
-              +'border-radius:4px;background:#fff;color:#b7791f;cursor:pointer;font-size:12px';
-            rb.onclick=function(){ location.reload(); };
-            b.appendChild(rb);
-            document.body.appendChild(b);
-          }
+      if(isMatchStart() || (matchPreparing && isMatchView())) return;
+      var _reqEid=(typeof fairEventId==='function')?fairEventId():'';
+      fetch(SEM_BASE+'/api/fair/version'+(_reqEid?'?event_id='+encodeURIComponent(_reqEid):''))
+       .then(function(r){return r.json();}).then(function(v){
+        if(!v||!v.ok) return;
+        var _nowEid=(typeof fairEventId==='function')?fairEventId():'';
+        if(_nowEid!==_reqEid) return;                 /* 切场丢弃迟到响应 */
+        if(_reqEid && v.fair_id && v.fair_id!==_reqEid) return;
+        var _ver=String(v.version||v.generated_at||'');
+        if(!_ver) return;
+        if(window.__verSeenEid!==_nowEid){
+          window.__verSeenEid=_nowEid; window.__verSeen=_ver; return;
+        }
+        if(_ver===window.__verSeen) return;
+        if(window.__verWarn) return;
+        window.__verWarn=1;
+        window.__verSeen=_ver;   /* 一次变化只自动刷新一次，刷新失败也不循环 */
+        const b=document.createElement('div');
+        b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:9999;'
+          +'background:#fff7e6;border-bottom:1px solid #ffe0a3;padding:10px 14px;'
+          +'font-size:13px;color:#b7791f';
+        if(REPORT_VIEW){
+          /* 2026-11-29：这里原来是 location.reload()，是个刷新死循环的隐患——
+             页面是静态文件、内嵌的 payload 永远是构建那一版，reload 后 generated_at
+             照样对不上，于是「3 秒后刷新」-> 又对不上 -> 再刷新，用户看到的就是
+             「匹配端老是不断刷新」。改成直接拉 API 重渲染（不 reload）：
+             refreshFromServer 会同步 D.generated_at，条件自然收敛。 */
+          b.textContent='⚠ 数据已更新（'+fmtGen(v.generated_at)+'），正在载入新版结果……';
+          document.body.appendChild(b);
+          setTimeout(function(){
+            b.remove(); window.__verWarn=0;
+            if(window.__triRefresh) window.__triRefresh(); else location.reload();
+          },1200);
+        }else{
+          /* 采集对话页：不能自动 reload（会把学生填到一半的对话清零），
+             给一个手动「立即载入」按钮，横幅不再 8 秒自动消失。 */
+          b.appendChild(document.createTextNode('ℹ 匹配端数据已更新（'+fmtGen(v.generated_at)+'）；本次不影响当前对话。'));
+          const rb=document.createElement('button');
+          rb.type='button';
+          rb.textContent='立即载入新版（刷新页面）';
+          rb.style.cssText='margin-left:10px;padding:2px 10px;border:1px solid #b7791f;'
+            +'border-radius:4px;background:#fff;color:#b7791f;cursor:pointer;font-size:12px';
+          rb.onclick=function(){ location.reload(); };
+          b.appendChild(rb);
+          document.body.appendChild(b);
         }
       }).catch(function(){});
     },15000);
@@ -2741,38 +3891,166 @@ function render(){
       wOverride[k]=Math.max(0,(Number(wOverride[k])||0)+d);
       const sum=Object.keys(wOverride).reduce(function(n,x){return n+wOverride[x];},0)||1;
       Object.keys(wOverride).forEach(function(x){ wOverride[x]=+(wOverride[x]/sum*100).toFixed(1); });
+      if(listPage!==1){ listPage=1; syncListPageUrl(); }
       render();
     };
   });
   box.querySelectorAll('[data-wreset]').forEach(function(b){
-    b.onclick=function(){ wOverride=null; render(); };
+    b.onclick=function(){
+      wOverride=null;
+      if(listPage!==1){ listPage=1; syncListPageUrl(); }
+      render();
+    };
   });
   box.querySelectorAll('[data-filter]').forEach(function(b){
-    b.onclick=function(){ filter=b.dataset.filter; render(); };
+    b.onclick=function(){
+      filter=b.dataset.filter;
+      if(listPage!==1){ listPage=1; syncListPageUrl(); }
+      render();
+    };
   });
   box.querySelectorAll('[data-sort]').forEach(function(b){
     b.onclick=function(){
       const next=b.dataset.sort==='booth'?'booth':'hit';
       if(sortMode===next) return;
       sortMode=next;
+      listPage=1;
       try{
         const q=new URLSearchParams(location.search);
         if(sortMode==='booth') q.set('sort','booth'); else q.delete('sort');
+        q.delete('page');
         const qs=q.toString();
         history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);
       }catch(err){}
       render();
     };
   });
-  box.querySelectorAll('[data-hide-mark]').forEach(function(b){
+  box.querySelectorAll('[data-page]').forEach(function(b){
     b.onclick=function(){
-      const k=b.dataset.hideMark;
-      if(k!=='applied'&&k!=='visited') return;
-      hideMarks[k]=!hideMarks[k];
-      saveHideMarks();
+      if(b.disabled) return;
+      const n=parseInt(b.dataset.page,10);
+      if(!n||n===listPage) return;
+      listPage=n;
+      syncListPageUrl();
       render();
+      requestAnimationFrame(function(){
+        const anchor=box.querySelector('.rank-heading')||box;
+        if(anchor&&anchor.scrollIntoView) anchor.scrollIntoView({behavior:'smooth',block:'start'});
+        const fb=box.querySelector('.rank-pager [data-page="'+listPage+'"]:not([disabled])');
+        if(fb) fb.focus({preventScroll:true});
+      });
     };
   });
+  box.querySelectorAll('[data-hide-mark],[data-restore-marks]').forEach(function(b){
+    b.onclick=function(){
+      const k=b.dataset.hideMark;
+      if(b.hasAttribute('data-restore-marks')){
+        hideMarks.applied=hideMarks.visited=false;
+      }else if(k==='applied'||k==='visited'){
+        hideMarks[k]=!hideMarks[k];
+      }else return;
+      saveHideMarks();
+      if(listPage!==1){ listPage=1; syncListPageUrl(); }
+      render();
+      const target=box.querySelector('[data-hide-mark="'+(k||'applied')+'"]');
+      if(target) target.focus({preventScroll:true});
+    };
+  });
+  box.querySelectorAll('[data-detail]').forEach(function(a){
+    a.addEventListener('click', function(){
+      try{
+        sessionStorage.setItem('fair_list_scroll', JSON.stringify({
+          href: location.pathname+location.search,
+          y: window.scrollY||window.pageYOffset||0
+        }));
+      }catch(err){}
+    });
+  });
+  box.querySelectorAll('[data-city-open]').forEach(function(b){
+    b.onclick=function(ev){
+      if(ev&&ev.preventDefault) ev.preventDefault();
+      const page=b.closest('.detail-page')||box;
+      const sh=page.querySelector('.dsheet'), sd=page.querySelector('.dshade');
+      if(!sh) return;
+      sh.hidden=false; if(sd) sd.hidden=false;
+      document.body.classList.add('city-open');
+      const cl=sh.querySelector('[data-city-close]'); if(cl) cl.focus();
+    };
+  });
+  box.querySelectorAll('[data-city-close]').forEach(function(b){
+    b.onclick=function(){
+      const page=b.closest('.detail-page')||box;
+      const sh=page.querySelector('.dsheet'), sd=page.querySelector('.dshade');
+      if(sh) sh.hidden=true; if(sd) sd.hidden=true;
+      document.body.classList.remove('city-open');
+    };
+  });
+  box.querySelectorAll('.dshade').forEach(function(sd){
+    sd.addEventListener('click', function(){
+      const page=sd.closest('.detail-page')||box;
+      const sh=page.querySelector('.dsheet');
+      if(sh) sh.hidden=true; sd.hidden=true;
+      document.body.classList.remove('city-open');
+    });
+  });
+  if(DETAIL_NAME){
+    box.querySelectorAll('.dnav a[href^="#"]').forEach(function(a){
+      a.addEventListener('click', function(ev){
+        const id=a.getAttribute('href').slice(1);
+        const el=id?document.getElementById(id):null;
+        if(!el) return;
+        ev.preventDefault();
+        try{ history.replaceState(null,'', '#'+id); }catch(err){}
+        el.scrollIntoView({behavior:'smooth',block:'start'});
+      });
+    });
+    if(window.__dnavSpy){ window.removeEventListener('scroll', window.__dnavSpy); window.__dnavSpy=null; }
+    const navLinks=Array.prototype.slice.call(box.querySelectorAll('.dnav a[href^="#"]'));
+    const spy=function(){
+      if(!navLinks.length) return;
+      let cur=navLinks[0];
+      const y=(window.scrollY||window.pageYOffset||0)+140;
+      navLinks.forEach(function(a){
+        const id=a.getAttribute('href').slice(1);
+        const el=id?document.getElementById(id):null;
+        if(el && el.getBoundingClientRect().top + (window.scrollY||0) <= y) cur=a;
+      });
+      navLinks.forEach(function(a){ a.classList.toggle('is', a===cur); });
+    };
+    window.__dnavSpy=spy;
+    window.addEventListener('scroll', spy, {passive:true});
+    spy();
+    if(window.__detailShown!==DETAIL_NAME){
+      window.__detailShown=DETAIL_NAME;
+      if(!location.hash) window.scrollTo(0,0);
+    }
+  }else{
+    if(window.__dnavSpy){ window.removeEventListener('scroll', window.__dnavSpy); window.__dnavSpy=null; }
+    window.__detailShown=null;
+    try{
+      const raw=sessionStorage.getItem('fair_list_scroll');
+      if(raw){
+        const st=JSON.parse(raw);
+        if(st && st.href===location.pathname+location.search){
+          sessionStorage.removeItem('fair_list_scroll');
+          if(st.y>0) requestAnimationFrame(function(){ window.scrollTo(0, st.y); });
+        }
+      }
+    }catch(err){}
+  }
+  if(!window.__cityEscBound){
+    window.__cityEscBound=1;
+    document.addEventListener('keydown', function(ev){
+      if(ev.key!=='Escape') return;
+      document.querySelectorAll('.detail-page .dsheet').forEach(function(sh){
+        if(sh.hidden) return;
+        sh.hidden=true;
+        const sd=sh.parentNode?sh.parentNode.querySelector('.dshade'):null;
+        if(sd) sd.hidden=true;
+        document.body.classList.remove('city-open');
+      });
+    });
+  }
   box.querySelectorAll('[data-mark]').forEach(function(b){
     b.onclick=function(ev){
       if(ev&&ev.preventDefault) ev.preventDefault();
@@ -2780,27 +4058,11 @@ function render(){
       toggleMark(b.dataset.company||'', b.dataset.mark||'');
     };
   });
-  box.querySelectorAll('[data-export]').forEach(function(b){
-    b.onclick=function(){
-      const out={generated_at:new Date().toISOString(), fair_id:P.fair_id,
-                 weights:P.weights, sort_mode:sortMode,
-                 rows:currentRows.map(function(r){
-                   return {rank:r.rank,name:r.name,booth:r.booth,state:r.state,
-                           provenance:r.provenance||null,score:r.score,effective_weight:r.effective_weight,
-                           matched_jobs:r.matched_jobs,questions:r.questions};
-                 })};
-      try{
-        const blob=new Blob([JSON.stringify(out,null,1)],{type:'application/json'});
-        const a=document.createElement('a');
-        a.href=URL.createObjectURL(blob); a.download='双选会现场队列.json'; a.click();
-      }catch(err){ console.log('导出数据（当前环境不支持下载）',out); }
-    };
-  });
   box.querySelectorAll('[data-next]').forEach(function(b){
     b.onclick=function(){
       const t=rows.findIndex(function(r){return r.name===b.dataset.next;});
       const el=document.getElementById('tri-'+t);
-      if(el){ el.scrollIntoView({behavior:'smooth',block:'start'}); el.style.outline='2px solid #2563eb'; }
+      if(el){ el.scrollIntoView({behavior:'smooth',block:'start'}); el.style.outline='2px solid #0f7c63'; }
       const cur=b.closest('.row'); if(cur) cur.style.opacity='.45';
       visitedSet[b.dataset.name||'']=1;
       visited++; remainMin=Math.max(0,remainMin-1); render();
@@ -2809,6 +4071,7 @@ function render(){
   box.querySelectorAll('[data-done]').forEach(function(b){
     b.onclick=function(){
       const cur=b.closest('.row'); if(cur) cur.style.opacity='.45';
+      const dp=b.closest('.detail-page'); if(dp) dp.classList.add('is-done');
       visitedSet[b.dataset.name||'']=1;
       visited++; remainMin=Math.max(0,remainMin-8); render();
     };

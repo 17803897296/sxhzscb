@@ -8,6 +8,8 @@ const state = {
   resume: null,
   resumeLLM: false,
   flow: [],
+  flowMode: 'resume',
+  exploreJobs: false,
   runId: 0,
   stepIdx: -1,
   history: [],
@@ -18,7 +20,15 @@ const state = {
   lastDoc: null,
   lastSaved: false,
   save: true,
+  me: null,
+  events: [],
+  eventId: '',
+  profState: 'guest',
+  currentProfDoc: null,
 };
+
+const CAMPUS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 186 115" class="campus" aria-hidden="true"><circle cx="134" cy="39" r="18" fill="#f6d7a3"/><path d="M6 72Q62 30 109 68Q155 35 202 59V116H4Z" fill="#d4ede1"/><path d="M52 42q4-1 7 3 1-5 7-6M83 27q3-1 6 2 1-4 6-5M32 57q3-1 5 2 1-4 5-4" fill="none" stroke="#72a995" stroke-width="1.4" stroke-linecap="round"/><path fill="#b0dccb" d="M8 91 20 79h14V60h14v12h7V52h8v19h62V55h9v-6h6v9h11v13h23v33H8Z"/><path fill="#eefff7" d="M30 72h143v33H30z"/><path d="M30 72h143v4H30zM29 99h144v5H29z" fill="#acd9c5"/><g fill="#79bba3"><rect x="37" y="78" width="5" height="7" rx=".6"/><rect x="37" y="89" width="5" height="7" rx=".6"/><rect x="47" y="78" width="5" height="7" rx=".6"/><rect x="47" y="89" width="5" height="7" rx=".6"/><rect x="57" y="78" width="5" height="7" rx=".6"/><rect x="57" y="89" width="5" height="7" rx=".6"/><rect x="67" y="78" width="5" height="7" rx=".6"/><rect x="67" y="89" width="5" height="7" rx=".6"/><rect x="77" y="78" width="5" height="7" rx=".6"/><rect x="77" y="89" width="5" height="7" rx=".6"/><rect x="87" y="78" width="5" height="7" rx=".6"/><rect x="87" y="89" width="5" height="7" rx=".6"/><rect x="97" y="78" width="5" height="7" rx=".6"/><rect x="97" y="89" width="5" height="7" rx=".6"/><rect x="107" y="78" width="5" height="7" rx=".6"/><rect x="107" y="89" width="5" height="7" rx=".6"/><rect x="117" y="78" width="5" height="7" rx=".6"/><rect x="117" y="89" width="5" height="7" rx=".6"/><rect x="127" y="78" width="5" height="7" rx=".6"/><rect x="127" y="89" width="5" height="7" rx=".6"/><rect x="137" y="78" width="5" height="7" rx=".6"/><rect x="137" y="89" width="5" height="7" rx=".6"/><rect x="147" y="78" width="5" height="7" rx=".6"/><rect x="147" y="89" width="5" height="7" rx=".6"/><rect x="157" y="78" width="5" height="7" rx=".6"/><rect x="157" y="89" width="5" height="7" rx=".6"/></g><path d="M25 72 36 64h123l17 8Z" fill="#409779"/><path d="M28 72h145" stroke="#1a775d" stroke-width="1.6"/><path fill="#e6f7ea" d="M74 57h50v48H74z"/><path fill="#a1d7bc" d="M79 65h40v41H79z"/><path d="M79 99V76q0-12 9-12h22q9 0 9 12v23h-8V78a12 12 0 0 0-24 0v21Z" fill="#c4e7d6"/><path d="M90 104V81a9 9 0 0 1 18 0v23Z" fill="#438b76"/><path fill="none" stroke="#f2fff5" stroke-width="2.4" d="M87 102V80a12 12 0 1 1 24 0v22M78 64v38m42-38v38"/><path d="M66 58q7 0 14-4l6-6h26l6 6q7 4 14 4l-7 3H73Z" fill="#2b846b"/><path fill="#67ac90" d="M82 50 99 39l18 11Z"/><path d="M70 58h58M83 50h32" stroke="#186b59" stroke-width="1.5"/><circle cx="99" cy="56" r="2" fill="#ffe6ac"/><g transform="translate(23 104) scale(1.1)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(36 104) scale(0.68)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(140 104) scale(0.83)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(153 104) scale(1.22)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(165 104) scale(0.89)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(56 104) scale(0.43)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(130 104) scale(0.45)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><path d="M9 106h173M20 109h150M78 112h42" fill="none" stroke="#9ecdb9" stroke-width="1.2" stroke-linecap="round"/><path d="M66 105h66m-62-3h58" stroke="#6da992" stroke-width="2"/></svg>';
+const WING_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" class="wing-logo" aria-hidden="true"><defs><linearGradient id="fairWingEntry" x1=".2" y1="0" x2=".73" y2="1"><stop stop-color="#14B6A6"/><stop offset="1" stop-color="#007165"/></linearGradient></defs><rect width="1000" height="1000" rx="228" fill="url(#fairWingEntry)"/><path fill="#9ce9d6" d="M421 510 401 191Q402 174 416 189L664 425 510 561Z"/><path fill="#c4f5e6" d="M516 600 310 854Q300 864 303 846L362 623Z"/><path fill="#FFFFFF" d="M112 483 Q98 472 118 473L422 478 614 365Q714 290 798 381L827 422 762 465Q736 478 683 558Q590 692 392 652L158 724Q142 728 155 714L276 607Z"/><path fill="#b1eddb" d="M421 477 614 364 504 561Z"/><path fill="#fff" d="M504 561 173 201Q159 185 179 190L494 279Q529 289 550 318L600 374Z"/><path fill="#d6f7ed" d="M503 560 173 201Q159 185 179 190L548 383Z"/><path fill="#FE7B20" d="M789 372 924 420Q938 428 921 434L756 471Z"/><circle cx="734" cy="402" r="22" fill="#075851"/></svg>';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -39,6 +49,7 @@ function blankAnswers() {
     /* 2026-11-29：经历从「一句话」改成表格式，三类分开存；direction_interest
        仍拼成一句话，下游 shim / 报告 / 匹配端读的是它，格式不许变。 */
     internships: [], competitions: [], papers: [],
+    intended_jobs: [],
     skills: [],
     riasec: { R: 0, I: 0, A: 0, S: 0, E: 0, C: 0 },
     mbti: '', mbti_caveat_ack: false,
@@ -90,7 +101,7 @@ async function say(html, opts) {
   scrollBottom();
   await sleep(o.fast ? 120 : 240);
   temp.remove();
-  return appendMsg('bot', html, o.wide ? 'wide' : '');
+  return appendMsg('bot', html, [o.wide ? 'wide' : '', o.cls || ''].filter(Boolean).join(' '));
 }
 
 function note(kind, html) {
@@ -387,86 +398,151 @@ function makeCard(html, wire) {
   });
 }
 
+async function uploadResumeFile(file, useLLM, msgEl, opts) {
+  const o = opts || {};
+  if (!file) return { ok: false, cancelled: true };
+  if (msgEl) {
+    msgEl.innerHTML = '<span class="spin"></span> 正在准备简历…';
+  }
+  if (file.size > Q.fair.max_resume_bytes) {
+    const text = `文件超过 ${Math.round(Q.fair.max_resume_bytes / 1024 / 1024)} MB 上限。`;
+    if (msgEl) msgEl.innerHTML = note('bad', text);
+    return { ok: false, error: text };
+  }
+  // 手机原图动辄 6-10MB，视觉模型对整图 base64 有体积上限，超了直接 400
+  // （2026-12-11 实测 6.9MB 原图必失败、0.5-0.6MB 稳定成功）。上传前压到 900KB 内。
+  // 关键：不能用 new File()——部分 Android WebView 不支持该构造器，抛错后会被
+  // 静默 catch 掉、回落成原图，表现成「压了还是 400」。这里一律用 Blob，
+  // 文件名走 FormData.append 的第三个参数。
+  let fname = file.name || 'resume.jpg';
+  // 只有文档类才跳过压缩。其余一律先试着当图片压——Android 拍照回来的文件
+  // 常常既没有扩展名、type 也是空串，按类型判断会漏掉，结果原图直传被模型 400。
+  const isDoc = /\.(docx|txt|md|html?|pdf)$/i.test(fname);
+  if (!isDoc) {
+    try {
+      if (msgEl) msgEl.innerHTML = '<span class="spin"></span> 正在压缩照片…';
+      const small = await shrinkImage(file, 1600, 0.85, 900 * 1024);
+      if (small && small.blob && small.blob.size < file.size) {
+        file = small.blob; fname = small.name;
+      }
+    } catch (e) {
+      // 压不了就原样上传，绝不在这里拦人：
+      // APK 相机原图已在原生侧压到 1600px，浏览器这层解不开（HEIC/内存不足）
+      // 也不影响上传；服务端读不了会自己说原因。只把体积露出来便于判断。
+      if (msgEl) {
+        msgEl.innerHTML = '<span class="spin"></span> 正在解析简历（'
+          + Math.round(file.size / 1024) + ' KB，未压缩）…';
+      }
+    }
+  }
+  if (msgEl) {
+    msgEl.innerHTML = '<span class="spin"></span> 正在解析简历（'
+      + Math.round(file.size / 1024) + ' KB）…';
+  }
+  const fd = new FormData();
+  fd.append('file', file, fname);
+  let resp;
+  try {
+    resp = await fetch(`/api/fair/resume?use_llm=${useLLM ? 'true' : 'false'}`,
+      { method: 'POST', body: fd });
+  } catch (e) {
+    const text = '网络中断：简历未解析，已填内容不会丢；可以重试、重新选文件，或改用填写专业继续。';
+    if (msgEl) msgEl.innerHTML = note('bad', text);
+    return { ok: false, network: true, error: text };
+  }
+  let r = null;
+  try { r = await resp.json(); } catch (e) {
+    const text = `服务返回异常（HTTP ${resp.status}），请重试或改用填写专业继续。`;
+    if (msgEl) msgEl.innerHTML = note('bad', text);
+    return { ok: false, error: text };
+  }
+  if (!resp.ok || !r || !r.ok) {
+    // 光显示「没读到文字」会让人干瞪眼，把服务端给的原因一并露出来。
+    const why = ((r && r.warnings) || []).filter(Boolean).slice(0, 2).map(esc).join('<br>');
+    const text = esc((r && (r.error || r.detail)) || `解析失败（HTTP ${resp.status}）`) + (why ? '<br>' + why : '');
+    if (msgEl) msgEl.innerHTML = note('bad', text);
+    return { ok: false, error: text };
+  }
+  state.resumeLLM = !!useLLM;
+  state.resume = {
+    uploaded: true, filename: r.filename, chars: r.chars, sha256: r.sha256,
+    method: r.method, model: r.model, fields: r.fields || {}, skills: r.skills || [],
+    experiences: r.experiences || [], competitions: r.competitions || [],
+    papers: r.papers || [], certificates: r.certificates || [],
+    intended_jobs: r.intended_jobs || [],
+    warnings: r.warnings || [], llm: r.llm || {},
+    source_method: r.source_method || r.method || '',
+  };
+  prefillFromResume(r.fields || {});
+  applyResumeTypedToAnswers(state.resume, !!o.mergeOnly);
+  const _jobs = resumeIntendedJobs(state.resume);
+  state.answers.intended_jobs = _jobs;
+  syncAnswers();
+  return { ok: true, result: r };
+}
+
 async function startCard() {
-  const html = `<div class="chat-card">
-    <div class="cc-title">先说说，有没有带简历？</div>
-    <div class="cc-sub">有简历就先抽学校、专业和经历，抽不到的再问。手机拍照也能上传。</div>
-    <div class="cc-actions">
-      <button type="button" class="btn btn-p" data-act="upload">上传简历</button>
-      <button type="button" class="btn btn-g" data-act="manual">没有简历，直接聊</button>
+  const html = `<div class="chat-card entry-card" id="entry-card">
+    <div class="entry-top">
+      <div class="entry-title-wrap">
+        <div class="entry-kicker">求职画像</div>
+        <div class="entry-title">我的专业<br>能做什么？</div>
+      </div>
+      <div class="entry-art">${CAMPUS_SVG}</div>
+    </div>
+    <div class="entry-lead">还没想好岗位？用你的专业和经历找方向。没有实习，也能按专业推荐。</div>
+    <div class="entry-actions">
+      <button type="button" class="btn btn-p entry-upload" data-act="upload">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V5m0 0-4 4m4-4 4 4M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        上传简历</button>
+      <div class="entry-upload-hint">支持 PDF、DOCX、图片等，可拍照上传</div>
+      <button type="button" class="btn entry-manual" data-act="manual">填写专业，看看推荐岗位</button>
     </div>
     <input type="file" id="resume-file" accept=".docx,.pdf,.txt,.md,.markdown,.html,.htm,.jpg,.jpeg,.png,.webp,.bmp" hidden>
-    <label class="check slim"><input type="checkbox" id="use-llm">
-      <span>允许把简历文字发给模型增强抽取（默认本地规则）</span></label>
-    <div id="upload-msg" class="cc-sub"></div>
+    <label class="check slim entry-consent"><input type="checkbox" id="use-llm">
+      <span>允许将简历文字发给云端辅助识别<br><em>可选。不勾选时文字只在本地规则抽取；上传图片会先调用云端识别转写文字，识别结果会先交给你核对。</em></span></label>
+    <div id="upload-msg" class="cc-sub entry-msg" role="status" aria-live="polite"></div>
+    <div class="entry-foot">
+      <button type="button" class="entry-link" data-act="later">稍后再填</button>
+      <button type="button" class="entry-link entry-guided" data-act="guided">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a8 8 0 0 1-8 8H6l-3 2 1-5a8 8 0 1 1 17-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 11h8M8 15h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        一步步引导我</button>
+    </div>
   </div>`;
   return makeCard(html, (root, done) => {
     const fileInput = root.querySelector('#resume-file');
     const useLLM = root.querySelector('#use-llm');
-    root.querySelector('[data-act="upload"]').onclick = () => fileInput.click();
-    root.querySelector('[data-act="manual"]').onclick = () => { state.resumeLLM = false; done('manual'); };
+    const msg = root.querySelector('#upload-msg');
+    const uploadBtn = root.querySelector('[data-act="upload"]');
+    const manualBtn = root.querySelector('[data-act="manual"]');
+    let busy = false;
+    root.querySelector('[data-act="upload"]').onclick = () => { if (!busy) fileInput.click(); };
+    root.querySelector('[data-act="manual"]').onclick = () => {
+      if (busy) return;
+      state.resumeLLM = false;
+      done({ action: 'manual' });
+    };
+    root.querySelector('[data-act="later"]').onclick = () => {
+      if (busy) return;
+      done({ action: 'later' });
+    };
+    root.querySelector('[data-act="guided"]').onclick = () => {
+      if (busy) return;
+      done({ action: 'guided' });
+    };
     fileInput.onchange = async () => {
-      let file = fileInput.files[0];
+      const file = fileInput.files && fileInput.files[0];
       if (!file) return;
-      const msg = root.querySelector('#upload-msg');
-      if (file.size > Q.fair.max_resume_bytes) {
-        msg.innerHTML = note('bad', `文件超过 ${Math.round(Q.fair.max_resume_bytes / 1024 / 1024)} MB 上限。`);
-        return;
+      busy = true;
+      uploadBtn.disabled = true; manualBtn.disabled = true;
+      const res = await uploadResumeFile(file, useLLM.checked, msg, { mergeOnly: false });
+      busy = false;
+      if (res && res.ok) {
+        done({ action: 'uploaded' });
+      } else {
+        uploadBtn.disabled = false; manualBtn.disabled = false;
+        fileInput.value = '';
       }
-      // 手机原图动辄 6-10MB，视觉模型对整图 base64 有体积上限，超了直接 400
-      // （2026-12-11 实测 6.9MB 原图必失败、0.5-0.6MB 稳定成功）。上传前压到 900KB 内。
-      // 关键：不能用 new File()——部分 Android WebView 不支持该构造器，抛错后会被
-      // 静默 catch 掉、回落成原图，表现成「压了还是 400」。这里一律用 Blob，
-      // 文件名走 FormData.append 的第三个参数。
-      let fname = file.name || 'resume.jpg';
-      // 只有文档类才跳过压缩。其余一律先试着当图片压——Android 拍照回来的文件
-      // 常常既没有扩展名、type 也是空串，按类型判断会漏掉，结果原图直传被模型 400。
-      const isDoc = /\.(docx|txt|md|html?|pdf)$/i.test(fname);
-      if (!isDoc) {
-        try {
-          msg.innerHTML = '<span class="spin"></span> 正在压缩照片…';
-          const small = await shrinkImage(file, 1600, 0.85, 900 * 1024);
-          if (small && small.blob && small.blob.size < file.size) {
-            file = small.blob; fname = small.name;
-          }
-        } catch (e) {
-          // 压不了就原样上传，绝不在这里拦人：
-          // APK 相机原图已在原生侧压到 1600px，浏览器这层解不开（HEIC/内存不足）
-          // 也不影响上传；服务端读不了会自己说原因。只把体积露出来便于判断。
-          if (!/^image\//i.test(file.type || '') && !/\.(jpe?g|png|webp|bmp|heic|heif)$/i.test(fname)) {
-            /* 文档类本来就跳过压缩，这里不会走到 */
-          }
-          msg.innerHTML = '<span class="spin"></span> 正在解析简历（'
-            + Math.round(file.size / 1024) + ' KB，未压缩）…';
-        }
-      }
-      msg.innerHTML = '<span class="spin"></span> 正在解析简历（'
-        + Math.round(file.size / 1024) + ' KB）…';
-      const fd = new FormData();
-      fd.append('file', file, fname);
-      let r;
-      try {
-        r = await (await fetch(`/api/fair/resume?use_llm=${useLLM.checked ? 'true' : 'false'}`,
-          { method: 'POST', body: fd })).json();
-      } catch (e) {
-        msg.innerHTML = note('bad', '上传失败，请重试或直接聊。');
-        return;
-      }
-      if (!r.ok) {
-        // 光显示「没读到文字」会让人干瞪眼，把服务端给的原因一并露出来。
-        const why = (r.warnings || []).filter(Boolean).slice(0, 2).map(esc).join('<br>');
-        msg.innerHTML = note('bad', esc(r.error || '解析失败') + (why ? '<br>' + why : ''));
-        return;
-      }
-      state.resumeLLM = useLLM.checked;
-      state.resume = {
-        uploaded: true, filename: r.filename, chars: r.chars, sha256: r.sha256,
-        method: r.method, model: r.model, fields: r.fields, skills: r.skills || [],
-        experiences: r.experiences || [], certificates: r.certificates || [],
-        warnings: r.warnings || [], llm: r.llm || {},
-      };
-      prefillFromResume(r.fields || {});
-      done('uploaded');
     };
   });
 }
@@ -549,6 +625,37 @@ function shrinkImage(file, maxEdge, quality, targetBytes) {
   });
 }
 
+function resumeIntendedJobs(r) {
+  r = r || {};
+  const src = r.intended_jobs || (r.extraction && r.extraction.intended_jobs) || [];
+  const out = [];
+  (Array.isArray(src) ? src : []).forEach(x => {
+    const v = String(x == null ? '' : x).trim();
+    if (v && out.indexOf(v) < 0) out.push(v);
+  });
+  return out.slice(0, 12);
+}
+
+function parseIntendedJobsText(s) {
+  const out = [];
+  String(s || '').split(/[、，,；;｜|\n]+/).forEach(chunk => {
+    chunk = chunk.trim();
+    if (!chunk) return;
+    const segs = chunk.split(/[/／]/).map(x => x.trim()).filter(Boolean);
+    const merged = [];
+    for (let i = 0; i < segs.length; i++) {
+      if (segs[i].length <= 2 && i + 1 < segs.length) {
+        merged.push(segs[i] + '/' + segs[i + 1]);
+        i++;
+      } else {
+        merged.push(segs[i]);
+      }
+    }
+    merged.forEach(x => { if (x && out.indexOf(x) < 0) out.push(x); });
+  });
+  return out.slice(0, 12);
+}
+
 function prefillFromResume(fields) {
   const map = { name: 'name', school: 'school', major: 'major', degree: 'degree',
     grade: 'grade', graduation: 'graduation', phone: 'phone', email: 'email' };
@@ -559,34 +666,352 @@ function prefillFromResume(fields) {
   syncAnswers();
 }
 
+function _itemText(x) {
+  if (x == null) return '';
+  if (typeof x === 'string') return x.trim();
+  return String(x.text || x.title || x.name || '').trim();
+}
+
+/* 简历解析结果 → 实习/竞赛/论文三类独立输入行。
+   解析器把竞赛、论文也平铺进 experiences（带「竞赛：」「论文：」前缀），
+   这里拆回三类；技能只留在技能区，不当作经历。 */
+function resumeTypedBuckets(r) {
+  r = r || {};
+  const exps = (Array.isArray(r.experiences) ? r.experiences : []).map(_itemText).filter(Boolean);
+  const prefComp = [], prefPaper = [], plain = [];
+  exps.forEach(t => {
+    if (/^竞赛[:：]/.test(t)) prefComp.push(t.replace(/^竞赛[:：]\s*/, ''));
+    else if (/^论文[:：]/.test(t)) prefPaper.push(t.replace(/^论文[:：]\s*/, ''));
+    else plain.push(t);
+  });
+  const compList = (Array.isArray(r.competitions) && r.competitions.length)
+    ? r.competitions.map(_itemText).filter(Boolean) : prefComp;
+  const paperList = (Array.isArray(r.papers) && r.papers.length)
+    ? r.papers.map(_itemText).filter(Boolean) : prefPaper;
+  const skills = new Set((Array.isArray(r.skills) ? r.skills : [])
+    .map(x => String((x && x.name) || x || '').trim()).filter(Boolean));
+  const internships = plain.filter(t => !(skills.has(t)
+      && !/[实习|工作|项目|负责|参与|研究|实验|比赛|竞赛|论文]/.test(t)))
+    .map(t => ({ work: t.slice(0, 80) }));
+  return {
+    internships,
+    competitions: compList.map(t => ({ work: t.slice(0, 80) })),
+    papers: paperList.map(t => ({ title: t.slice(0, 80) })),
+  };
+}
+
+function composeExpTextFromAnswers(a) {
+  a = a || state.answers || {};
+  return EXP_SECTIONS.map(sec => (a[sec.key] || []).map(o => expLine(o, sec.key)).filter(Boolean).join('；'))
+    .filter(Boolean).join('；');
+}
+
+function applyResumeTypedToAnswers(r, mergeOnly) {
+  const got = resumeTypedBuckets(r);
+  const a = state.answers;
+  ['internships', 'competitions', 'papers'].forEach(k => {
+    if (!mergeOnly) { a[k] = got[k]; return; }
+    const cur = Array.isArray(a[k]) ? a[k] : [];
+    const seen = new Set(cur.map(o => expLine(o, k)));
+    got[k].forEach(o => {
+      const line = expLine(o, k);
+      if (line && !seen.has(line)) { cur.push(o); seen.add(line); }
+    });
+    a[k] = cur;
+  });
+  a.direction_interest = composeExpTextFromAnswers(a);
+}
+
+function makeExpRow(sec, data) {
+  const row = document.createElement('div');
+  row.className = 'exp-row';
+  data = data || {};
+  row.innerHTML = sec.cols.map(c => {
+    const val = data[c.k] == null ? '' : String(data[c.k]);
+    if (c.type === 'select') {
+      // 首项给「未选」而不是栏名：栏名已在表头出现，重复一遍会让人以为它是选项。
+      return `<select data-k="${c.k}" aria-label="${esc(c.label)}"><option value="">未选</option>`
+        + c.options.map(o => `<option ${val === o ? 'selected' : ''}>${esc(o)}</option>`).join('') + '</select>';
+    }
+    return `<input type="text" data-k="${c.k}" maxlength="80" value="${esc(val)}" placeholder="如：${esc(c.ph)}" aria-label="${esc(c.label)}">`;
+  }).join('') + '<button type="button" class="exp-del" title="删掉这一行" aria-label="删掉这一行">×</button>';
+  return row;
+}
+
+function expSectionsMarkup() {
+  return EXP_SECTIONS.map(sec => `<div class="exp-sec" data-sec="${sec.key}">
+    <div class="exp-hd">${esc(sec.name)}</div>
+    <div class="exp-head">${sec.cols.map(c => `<span>${esc(c.label)}</span>`).join('')}</div>
+    <div class="exp-rows"></div>
+    <button type="button" class="exp-add" data-add="${sec.key}">＋ 添加${esc(sec.unit)}</button>
+  </div>`).join('');
+}
+
+/* 共用经历编辑器：每类至少留一行空行；整块空着即视为没填。 */
+function mountExpEditor(root, initial, opts) {
+  const o = opts || {};
+  const init = initial || {};
+  const syncDel = box => {
+    const rows = box.querySelectorAll('.exp-row');
+    const onlyOne = rows.length <= 1;
+    rows.forEach(r => {
+      const b = r.querySelector('.exp-del');
+      if (!b) return;
+      b.disabled = onlyOne;
+      b.title = onlyOne ? '每类至少留一行，不填可直接留空' : '删掉这一行';
+      b.setAttribute('aria-label', b.title);
+    });
+  };
+  const addRow = (key, data, focus) => {
+    const sec = EXP_SECTIONS.find(s => s.key === key);
+    const box = root.querySelector('.exp-sec[data-sec="' + key + '"] .exp-rows');
+    if (!sec || !box) return null;
+    const row = makeExpRow(sec, data);
+    const del = row.querySelector('.exp-del');
+    if (del) del.onclick = () => { row.remove(); syncDel(box); };
+    box.appendChild(row);
+    syncDel(box);
+    if (focus) {
+      const first = row.querySelector('input,select');
+      if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+      scrollBottom();
+    }
+    return row;
+  };
+  EXP_SECTIONS.forEach(sec => {
+    const rows = Array.isArray(init[sec.key]) ? init[sec.key] : [];
+    if (rows.length) rows.forEach(o2 => addRow(sec.key, o2, false));
+    else if (o.emptyRow !== false) addRow(sec.key, null, false);
+  });
+  root.querySelectorAll('.exp-add').forEach(b => {
+    b.onclick = () => addRow(b.dataset.add, null, true);
+  });
+  return { addRow, collect: () => collectExp(root) };
+}
+
+function expCountsText(got) {
+  got = got || {};
+  const n = (got.internships || []).length, m = (got.competitions || []).length,
+        p = (got.papers || []).length;
+  const parts = [n ? '实习 ' + n + ' 段' : '', m ? '竞赛 ' + m + ' 项' : '', p ? '论文 ' + p + ' 篇' : '']
+    .filter(Boolean);
+  return parts.join(' · ') || '选填，可留空';
+}
+
+function resumeSourceTag(f) {
+  const src = f && f.source;
+  if (!src || src === 'missing') return '';
+  const txt = src === 'resume_llm' ? '模型识别' : src === 'manual_edit' ? '已修改' : '规则识别';
+  return `<span class="rs-tag">${txt}</span>`;
+}
+
 async function resumeSummaryCard() {
-  const r = state.resume;
-  const labels = [['name', '姓名'], ['school', '学校'], ['major', '专业'], ['degree', '学历'],
-    ['grade', '年级'], ['graduation', '毕业时间'], ['phone', '手机'], ['email', '邮箱']];
-  const rows = labels.map(([key, label]) => {
-    const f = (r.fields || {})[key] || {};
-    const val = f.value ? esc(f.value) : '<span class="muted">未识别</span>';
-    const tag = f.source === 'missing' ? '' : `<span class="tag info tiny">${f.source === 'resume_llm' ? '模型' : '规则'}</span>`;
-    return `<div class="kv two"><span class="k">${label}</span><span class="v">${val}</span>${tag}</div>`;
-  }).join('');
+  const r = state.resume || {};
+  const id = state.answers.identity || {};
+  const f = r.fields || {};
+  const jobs = (state.answers.intended_jobs && state.answers.intended_jobs.length)
+    ? state.answers.intended_jobs.slice() : resumeIntendedJobs(r);
+  const expNow = {
+    internships: state.answers.internships || [],
+    competitions: state.answers.competitions || [],
+    papers: state.answers.papers || [],
+  };
+  const degrees = (Q.fair.degrees && Q.fair.degrees.length) ? Q.fair.degrees : ['本科', '硕士', '博士', '大专'];
+  const grades = ['研一', '研二', '研三', '大四', '大三', '大二', '大一'];
+  const degOpts = ['<option value="">未填</option>'].concat(
+    degrees.map(d => `<option ${id.degree === d ? 'selected' : ''}>${esc(d)}</option>`)).join('');
+  const gradeOpts = ['<option value="">未填</option>'].concat(
+    grades.map(d => `<option ${id.grade === d ? 'selected' : ''}>${esc(d)}</option>`)).join('');
   const skills = (r.skills || []).map(s => `<span class="tag ok" title="${esc(s.evidence || '')}">${esc(s.name)}</span>`).join('');
-  const exps = (r.experiences || []).map(x => `<li>${esc(x.text)}</li>`).join('');
-  const warn = (r.warnings || []).length ? note('warn', r.warnings.map(esc).join('<br>')) : '';
-  const html = `<div class="chat-card">
-    <div class="cc-title">从简历里抽到这些</div>
-    <div class="cc-sub">抽不到的不猜，只问缺的项。</div>
-    ${rows}
-    ${skills ? `<div class="sec-t">能力关键词</div><div class="chips">${skills}</div>` : ''}
-    ${exps ? `<div class="sec-t">经历</div><ul class="explist">${exps}</ul>` : ''}
+  const warn = (r.warnings || []).length
+    ? `<details class="rs-more rs-warn"><summary>识别提示（${(r.warnings || []).length}）</summary><div class="rs-warn-body">${r.warnings.map(esc).join('<br>')}</div></details>` : '';
+  const sourceLabel = (r.source_method || r.method) === 'llm' ? '规则 + 模型识别' : '规则识别';
+  const html = `<div class="chat-card rs-card" id="resume-confirm-card">
+    <div class="rs-head">
+      <div>
+        <div class="rs-title">确认简历信息</div>
+        <div class="rs-sub">从简历中识别 · ${esc(sourceLabel)} · 识别不到的才需要你补</div>
+      </div>
+      <button type="button" class="rs-reupload-btn" data-act="reupload">重新上传</button>
+    </div>
+    <input type="file" id="rs-resume-file" accept=".docx,.pdf,.txt,.md,.markdown,.html,.htm,.jpg,.jpeg,.png,.webp,.bmp" hidden>
+    <div id="rs-msg" class="cc-sub rs-msg" role="status" aria-live="polite"></div>
+    <div class="rs-panel">
+      <div class="rs-panel-hd">
+        <span class="rs-panel-title">基本信息</span>
+        <span class="rs-hint">识别结果都可修改* 为必填</span>
+      </div>
+      <div class="rs-field-row">
+        <label class="rs-k" for="rs-major">专业 <em>*</em></label>
+        <div class="rs-v">
+          <input class="rs-input" id="rs-major" type="text" maxlength="40" value="${esc(id.major || '')}" placeholder="比如：材料科学与工程" required>
+          ${resumeSourceTag(f.major)}
+        </div>
+      </div>
+      <div class="rs-field-row">
+        <label class="rs-k" for="rs-degree">学历</label>
+        <div class="rs-v">
+          <select class="rs-input" id="rs-degree">${degOpts}</select>
+          ${resumeSourceTag(f.degree)}
+        </div>
+      </div>
+      <div class="rs-field-row">
+        <label class="rs-k" for="rs-school">学校</label>
+        <div class="rs-v">
+          <input class="rs-input" id="rs-school" type="text" maxlength="60" value="${esc(id.school || '')}" placeholder="选填">
+          ${resumeSourceTag(f.school)}
+        </div>
+      </div>
+      <div class="rs-field-row">
+        <label class="rs-k" for="rs-grade">年级</label>
+        <div class="rs-v">
+          <select class="rs-input" id="rs-grade">${gradeOpts}</select>
+          ${resumeSourceTag(f.grade)}
+        </div>
+      </div>
+      <div class="rs-error" id="rs-err" role="alert" hidden>请先填专业（可填全称或方向），岗位方向按它判定。</div>
+      <details class="rs-more">
+        <summary>其他识别信息（姓名 / 毕业时间 / 联系方式）</summary>
+        <div class="grid g2 rs-more-grid">
+          <div class="f"><label>姓名</label><input data-rs="name" type="text" maxlength="20" value="${esc(id.name || '')}"></div>
+          <div class="f"><label>毕业时间</label><input data-rs="graduation" type="text" maxlength="30" value="${esc(id.graduation || '')}"></div>
+          <div class="f"><label>手机</label><input data-rs="phone" type="text" maxlength="20" value="${esc(id.phone || '')}"></div>
+          <div class="f"><label>邮箱</label><input data-rs="email" type="text" maxlength="60" value="${esc(id.email || '')}"></div>
+        </div>
+      </details>
+    </div>
+    <div class="rs-panel">
+      <div class="rs-panel-hd"><span class="rs-panel-title">意向岗位</span><span class="rs-hint">选填</span></div>
+      <div class="rs-jobs-wrap">
+        <input class="rs-input rs-jobs-input" id="rs-jobs" type="text" maxlength="200" value="${esc(jobs.join('、'))}" placeholder="多个岗位用顿号或逗号分开；不填会按专业推荐">
+        <button type="button" class="rs-explore-btn" id="rs-explore" ${jobs.length ? '' : 'hidden'}>再看看适合我的岗位 ›</button>
+      </div>
+      <div class="rs-jobs-hint" id="rs-jobs-hint">${jobs.length
+        ? '已有意向岗位可直接继续；也可以看看还有哪些适合你的岗位。'
+        : '没写意向岗位也没关系，下一步会按专业和经历推荐。'}</div>
+    </div>
+    <details class="rs-panel rs-exp" id="rs-exp-details" ${(expNow.internships.length + expNow.competitions.length + expNow.papers.length) ? 'open' : ''}>
+      <summary class="rs-exp-summary">
+        <span class="rs-panel-title">相关经历</span>
+        <span class="rs-exp-count" id="rs-exp-count">${esc(expCountsText(expNow))}</span>
+        <span class="rs-chevron" aria-hidden="true">›</span>
+      </summary>
+      <div class="rs-exp-body" id="rs-exp-body">${expSectionsMarkup()}</div>
+    </details>
+    ${skills ? `<details class="rs-more"><summary>能力关键词（仅按自述计，未核实）</summary><div class="chips rs-skills">${skills}</div></details>` : ''}
     ${warn}
-    <div class="cc-actions">
-      <button type="button" class="btn btn-p" data-act="ok">都对，继续</button>
-      <button type="button" class="btn btn-g" data-act="edit">我要改一下</button>
+    <label class="check slim rs-llm"><input type="checkbox" id="rs-use-llm" ${state.resumeLLM ? 'checked' : ''}>
+      <span>重新上传时允许把简历文字发给云端辅助识别；图片会先调用云端识别转写文字，结果先供你核对。</span></label>
+    <div class="rs-pref-panel">
+      <div class="rs-panel-title">补充求职偏好</div>
+      <div class="rs-pref-row"><span>岗位接受范围</span><span class="rs-pref-val">下一步确认</span></div>
+      <div class="rs-pref-row"><span>求职偏好与排序</span><span class="rs-pref-val">接下来填写</span></div>
+      <div class="rs-pref-row"><span>硬性要求</span><span class="rs-pref-val">接下来填写</span></div>
+    </div>
+    <div class="rs-foot">
+      <button type="button" class="btn btn-p rs-continue" data-act="ok">继续确认 <span aria-hidden="true">›</span></button>
     </div>
   </div>`;
   return makeCard(html, (root, done) => {
-    root.querySelector('[data-act="ok"]').onclick = () => done('ok');
-    root.querySelector('[data-act="edit"]').onclick = () => done('edit');
+    const fileInput = root.querySelector('#rs-resume-file');
+    const msg = root.querySelector('#rs-msg');
+    const useLLM = root.querySelector('#rs-use-llm');
+    const errEl = root.querySelector('#rs-err');
+    const majorEl = root.querySelector('#rs-major');
+    const jobsEl = root.querySelector('#rs-jobs');
+    const exploreBtn = root.querySelector('#rs-explore');
+    const expEditor = mountExpEditor(root, expNow, { emptyRow: true });
+    const okBtn = root.querySelector('[data-act="ok"]');
+    const reBtn = root.querySelector('[data-act="reupload"]');
+    let busy = false;
+    const jobsNow = () => parseIntendedJobsText(jobsEl ? jobsEl.value : '');
+    const refreshJobsUi = () => {
+      const n = jobsNow().length;
+      if (exploreBtn) exploreBtn.hidden = n === 0;
+      const hint = root.querySelector('#rs-jobs-hint');
+      if (hint) {
+        hint.textContent = n
+          ? '已有意向岗位可直接继续；也可以看看还有哪些适合你的岗位。'
+          : '没写意向岗位也没关系，下一步会按专业和经历推荐。';
+      }
+    };
+    if (jobsEl) jobsEl.oninput = refreshJobsUi;
+    if (majorEl) majorEl.oninput = () => { if (errEl) errEl.hidden = true; };
+    root.querySelectorAll('.rs-exp input, .rs-exp select').forEach(el => {
+      el.addEventListener('input', () => {
+        const cnt = root.querySelector('#rs-exp-count');
+        if (cnt) cnt.textContent = expCountsText(collectExp(root));
+      });
+    });
+
+    const applyEdits = () => {
+      const major = String(majorEl.value || '').trim();
+      if (!major) {
+        if (errEl) errEl.hidden = false;
+        try { majorEl.focus(); } catch (e) {}
+        return false;
+      }
+      const id = state.answers.identity;
+      id.major = major;
+      id.degree = String(root.querySelector('#rs-degree').value || '').trim();
+      id.school = String(root.querySelector('#rs-school').value || '').trim();
+      id.grade = String(root.querySelector('#rs-grade').value || '').trim();
+      ['name', 'graduation', 'phone', 'email'].forEach(k => {
+        const el = root.querySelector('[data-rs="' + k + '"]');
+        if (el) id[k] = String(el.value || '').trim();
+      });
+      syncAnswers();
+      if (!state.resume) state.resume = {};
+      state.resume.fields = state.resume.fields || {};
+      const mark = (k, v) => {
+        const old = state.resume.fields[k] || {};
+        const src = (old.source && old.source !== 'missing' && String(old.value || '') === v)
+          ? old.source : (v ? 'manual_edit' : 'missing');
+        state.resume.fields[k] = { value: v, source: src, evidence: src === 'manual_edit' ? '学生在确认页修改' : (old.evidence || '') };
+      };
+      ['major', 'degree', 'school', 'grade', 'name', 'graduation', 'phone', 'email']
+        .forEach(k => mark(k, id[k] || ''));
+      const parsedJobs = parseIntendedJobsText(jobsEl ? jobsEl.value : '');
+      state.answers.intended_jobs = parsedJobs;
+      state.resume.intended_jobs = parsedJobs.slice();
+      const got = expEditor.collect();
+      state.answers.internships = got.internships;
+      state.answers.competitions = got.competitions;
+      state.answers.papers = got.papers;
+      state.answers.direction_interest = composeExpTextFromAnswers();
+      state.resume.experiences = state.answers.internships
+        .map(o => expLine(o, 'internships'))
+        .concat(state.answers.competitions.map(o => '竞赛：' + expLine(o, 'competitions')))
+        .concat(state.answers.papers.map(o => '论文：' + expLine(o, 'papers')))
+        .filter(Boolean);
+      return true;
+    };
+
+    okBtn.onclick = () => {
+      if (busy) return;
+      if (applyEdits()) done({ action: 'ok' });
+    };
+    if (exploreBtn) exploreBtn.onclick = () => {
+      if (busy) return;
+      if (applyEdits()) { state.exploreJobs = true; done({ action: 'explore' }); }
+    };
+    reBtn.onclick = () => { if (!busy) fileInput.click(); };
+    fileInput.onchange = async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      busy = true;
+      okBtn.disabled = true; reBtn.disabled = true;
+      if (exploreBtn) exploreBtn.disabled = true;
+      const res = await uploadResumeFile(file, useLLM.checked, msg, { mergeOnly: false });
+      busy = false;
+      if (res && res.ok) {
+        done({ action: 'reuploaded' });
+      } else {
+        okBtn.disabled = false; reBtn.disabled = false;
+        if (exploreBtn) exploreBtn.disabled = false;
+        fileInput.value = '';
+      }
+    };
   });
 }
 
@@ -636,6 +1061,10 @@ async function flagshipCard() {
 
 async function identityEditCard() {
   const id = state.answers.identity;
+  const jobs = resumeIntendedJobs(state.resume);
+  const jobsField = jobs.length
+    ? `<div class="f" style="grid-column:1/-1"><label>意向岗位（顿号或逗号分开）</label><input data-intent="1" type="text" maxlength="200" value="${esc(jobs.join('、'))}"></div>`
+    : '';
   const html = `<div class="chat-card">
     <div class="cc-title">改哪几项？</div>
     <div class="grid g2" style="margin-top:8px">
@@ -647,6 +1076,7 @@ async function identityEditCard() {
       <div class="f"><label>毕业时间</label><input data-k="graduation" type="text" maxlength="30" value="${esc(id.graduation)}"></div>
       <div class="f"><label>手机</label><input data-k="phone" type="text" maxlength="20" value="${esc(id.phone)}"></div>
       <div class="f"><label>邮箱</label><input data-k="email" type="text" maxlength="60" value="${esc(id.email)}"></div>
+      ${jobsField}
     </div>
     <div class="cc-actions"><button type="button" class="btn btn-p" data-act="save">保存</button></div>
   </div>`;
@@ -657,6 +1087,12 @@ async function identityEditCard() {
         const mi = root.querySelector('[data-k="major"]');
         try { mi.style.borderColor = '#b91c1c'; mi.focus(); } catch (e) {}
         return;
+      }
+      const intentEl = root.querySelector('[data-intent]');
+      if (intentEl) {
+        const parsed = parseIntendedJobsText(intentEl.value);
+        state.answers.intended_jobs = parsed;
+        if (state.resume) state.resume.intended_jobs = parsed;
       }
       syncAnswers();
       done('saved');
@@ -826,7 +1262,7 @@ function consentCardStep() {
           <span>存到本机数据库，供后段匹配使用；取消则只在浏览器里生成。</span></label>
         <label class="check"><input type="checkbox" id="c-ack">
           <span>我明白：技能只按自述算，未核实。</span></label>
-        <div class="cc-actions"><button type="button" class="btn btn-p" data-act="gen">生成画像 JSON</button></div>
+        <div class="cc-actions"><button type="button" class="btn btn-p" data-act="gen">生成画像</button></div>
       </div>`;
       const el = appendMsg('bot', html, 'wide');
       const root = el.querySelector('.bubble');
@@ -851,6 +1287,184 @@ function consentCardStep() {
     summary() { return '确认生成'; },
     apply(res) { state.save = res.save !== false; },
     reset() {},
+  };
+}
+
+/* 手填入口：只问专业、经历和教培接受度，勾完直接进既有推荐流程。
+   不新增字段、不另写一套答案；写入的仍是 identity / internships / competitions /
+   papers / direction_interest / accept_no_major。 */
+function profileBuilderStep() {
+  return {
+    id: 'profile-builder',
+    kind: 'card',
+    ask: '',
+    render() {
+      const a = state.answers;
+      const id = a.identity || {};
+      const grades = ['研一', '研二', '研三', '大四', '大三', '大二', '大一'];
+      const hasSchool = !!(id.school || id.grade);
+      const acceptVal = a.accept_no_major === true ? '愿意考虑'
+        : a.accept_no_major === false ? '不考虑' : '';
+      const html = `<div class="chat-card pb-card" id="profile-builder-card">
+        <div class="pb-head">
+          <div class="pb-title">从专业找方向</div>
+          <button type="button" class="pb-switch" data-act="use-resume">改用简历</button>
+        </div>
+        <input type="file" id="pb-resume-file" accept=".docx,.pdf,.txt,.md,.markdown,.html,.htm,.jpg,.jpeg,.png,.webp,.bmp" hidden>
+        <div id="pb-msg" class="cc-sub pb-msg" role="status" aria-live="polite"></div>
+        <div class="pb-panel">
+          <div class="pb-row-head">
+            <label class="pb-label" for="pb-major">专业 <em>*</em></label>
+            <button type="button" class="pb-toggle" data-act="toggle-school" aria-expanded="${hasSchool ? 'true' : 'false'}">学校、年级选填 <span aria-hidden="true">${hasSchool ? '▴' : '▾'}</span></button>
+          </div>
+          <input class="pb-input" id="pb-major" type="text" maxlength="40" value="${esc(id.major || '')}" placeholder="比如：化学" required autocomplete="off">
+          <div class="pb-school-row" id="pb-school-row" ${hasSchool ? '' : 'hidden'}>
+            <div class="f"><label for="pb-school">学校</label>
+              <input class="pb-input" id="pb-school" type="text" maxlength="60" value="${esc(id.school || '')}" placeholder="选填"></div>
+            <div class="f"><label for="pb-grade">年级</label>
+              <select class="pb-input" id="pb-grade"><option value="">未填</option>${grades.map(g => `<option ${id.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></div>
+          </div>
+          <div class="pb-err" id="pb-major-err" role="alert" hidden>请先填专业，例如「化学」「材料科学与工程」。</div>
+        </div>
+        <div class="pb-panel">
+          <div class="pb-row-head">
+            <span class="pb-label">相关经历</span>
+            <span class="pb-optional">选填</span>
+          </div>
+          <div class="pb-exp" id="pb-exp">${expSectionsMarkup()}</div>
+        </div>
+        <div class="pb-panel pb-accept" id="pb-accept-panel">
+          <div class="pb-label pb-accept-q">教培这类不限专业的企业，你愿意考虑吗？</div>
+          <div class="pb-accept-btns" role="group" aria-label="不限专业企业接受度">
+            <button type="button" class="pb-accept-btn ${acceptVal === '愿意考虑' ? 'on' : ''}" data-accept="愿意考虑" aria-pressed="${acceptVal === '愿意考虑'}">愿意考虑</button>
+            <button type="button" class="pb-accept-btn ${acceptVal === '不考虑' ? 'on' : ''}" data-accept="不考虑" aria-pressed="${acceptVal === '不考虑'}"><span class="pb-check" aria-hidden="true">${acceptVal === '不考虑' ? '✓' : ''}</span>不考虑</button>
+          </div>
+          <div class="pb-hint">选「不考虑」会把这批企业从名单里去掉。</div>
+          <div class="pb-err" id="pb-accept-err" role="alert" hidden>请选择「愿意考虑」或「不考虑」。</div>
+        </div>
+        <label class="check slim pb-llm"><input type="checkbox" id="pb-use-llm">
+          <span>改用简历时允许把简历文字发给云端辅助识别；图片会先云端识别转写，结果先供你核对。</span></label>
+        <div class="pb-foot">
+          <button type="button" class="btn btn-p pb-submit" data-act="submit">看看适合我的岗位 <span aria-hidden="true">›</span></button>
+        </div>
+      </div>`;
+      return makeCard(html, (root, done) => {
+        const majorEl = root.querySelector('#pb-major');
+        const schoolEl = root.querySelector('#pb-school');
+        const gradeEl = root.querySelector('#pb-grade');
+        const schoolRow = root.querySelector('#pb-school-row');
+        const toggleBtn = root.querySelector('[data-act="toggle-school"]');
+        const majorErr = root.querySelector('#pb-major-err');
+        const acceptErr = root.querySelector('#pb-accept-err');
+        const fileInput = root.querySelector('#pb-resume-file');
+        const useLLM = root.querySelector('#pb-use-llm');
+        const msg = root.querySelector('#pb-msg');
+        const submitBtn = root.querySelector('[data-act="submit"]');
+        const resumeBtn = root.querySelector('[data-act="use-resume"]');
+        const expEditor = mountExpEditor(root.querySelector('#pb-exp'), a, { emptyRow: true });
+        let acceptValLocal = acceptVal;
+        let busy = false;
+        const syncAccept = () => {
+          root.querySelectorAll('.pb-accept-btn').forEach(btn => {
+            const on = btn.dataset.accept === acceptValLocal;
+            btn.classList.toggle('on', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            const ck = btn.querySelector('.pb-check');
+            if (ck) ck.textContent = on ? '✓' : '';
+          });
+        };
+        root.querySelectorAll('.pb-accept-btn').forEach(btn => {
+          btn.onclick = () => {
+            acceptValLocal = btn.dataset.accept;
+            if (acceptErr) acceptErr.hidden = true;
+            root.querySelector('#pb-accept-panel').classList.remove('shake');
+            syncAccept();
+          };
+        });
+        toggleBtn.onclick = () => {
+          const show = schoolRow.hidden;
+          schoolRow.hidden = !show;
+          toggleBtn.setAttribute('aria-expanded', show ? 'true' : 'false');
+          toggleBtn.innerHTML = '学校、年级选填 <span aria-hidden="true">' + (show ? '▴' : '▾') + '</span>';
+          if (show) { try { (id.school || id.grade ? schoolEl : majorEl).focus({ preventScroll: true }); } catch (e) {} }
+        };
+        if (majorEl) majorEl.oninput = () => { if (majorErr) majorErr.hidden = true; };
+        resumeBtn.onclick = () => { if (!busy) fileInput.click(); };
+        fileInput.onchange = async () => {
+          const file = fileInput.files && fileInput.files[0];
+          if (!file) return;
+          busy = true;
+          submitBtn.disabled = true; resumeBtn.disabled = true;
+          if (msg) msg.innerHTML = '<span class="spin"></span> 正在解析简历…';
+          const res = await uploadResumeFile(file, useLLM.checked, msg, { mergeOnly: true });
+          busy = false;
+          submitBtn.disabled = false; resumeBtn.disabled = false;
+          if (res && res.ok) {
+            const idNow = state.answers.identity || {};
+            if (!majorEl.value.trim() && idNow.major) majorEl.value = idNow.major;
+            if (!schoolEl.value.trim() && idNow.school) schoolEl.value = idNow.school;
+            if (!gradeEl.value && idNow.grade) gradeEl.value = idNow.grade;
+            if (msg) msg.innerHTML = note('ok', '已解析简历，识别到的内容已填入；你已填的内容保持不变，可继续修改。');
+            fileInput.value = '';
+          } else {
+            if (msg) msg.innerHTML = note('bad', '简历未解析，已填内容仍保留；可重试、重新选文件，或直接填专业继续。');
+            fileInput.value = '';
+          }
+        };
+        submitBtn.onclick = () => {
+          if (busy) return;
+          const major = String(majorEl.value || '').trim();
+          if (!major) {
+            if (majorErr) majorErr.hidden = false;
+            try { majorEl.focus(); } catch (e) {}
+            return;
+          }
+          if (!acceptValLocal) {
+            if (acceptErr) acceptErr.hidden = false;
+            root.querySelector('#pb-accept-panel').classList.add('shake');
+            setTimeout(() => root.querySelector('#pb-accept-panel').classList.remove('shake'), 500);
+            return;
+          }
+          const got = expEditor.collect();
+          const value = {
+            major,
+            school: String(schoolEl.value || '').trim(),
+            grade: String(gradeEl.value || '').trim(),
+            accept_no_major: acceptValLocal === '愿意考虑',
+            internships: got.internships,
+            competitions: got.competitions,
+            papers: got.papers,
+          };
+          value.direction_interest = composeExpTextFromAnswers(value);
+          done({ value });
+        };
+      });
+    },
+    summary() { return ''; },
+    apply(res) {
+      if (!res || !res.value) return;
+      const v = res.value;
+      const id = state.answers.identity;
+      id.major = v.major || '';
+      id.school = v.school || '';
+      id.grade = v.grade || '';
+      state.answers.internships = v.internships || [];
+      state.answers.competitions = v.competitions || [];
+      state.answers.papers = v.papers || [];
+      state.answers.direction_interest = v.direction_interest || '';
+      state.answers.accept_no_major = v.accept_no_major === true;
+      syncAnswers();
+    },
+    reset() {
+      const a = state.answers;
+      a.identity.major = '';
+      a.identity.school = '';
+      a.identity.grade = '';
+      a.internships = []; a.competitions = []; a.papers = [];
+      a.direction_interest = '';
+      delete a.accept_no_major;
+      syncAnswers();
+    },
   };
 }
 
@@ -1061,30 +1675,40 @@ function fairSteps() {
   return [experienceCardStep()];
 }
 
-function buildFlow() {
+function buildFlow(mode) {
+  if (mode) state.flowMode = mode;
+  if (!state.flowMode) state.flowMode = 'resume';
   const flow = [];
-  /* 身份信息：三项分开填、都可空。简历已经抽到专业的就不再问；
-     抽不到专业时补问一次（学校 / 年级即使已有也照常回填，可改可空）。 */
-  /* 身份信息：三项分开填，专业必填、学校年级可空。简历已经抽到专业的就不再问；
-     抽不到专业时补问一次（学校 / 年级即使已有也照常回填，可改可空）。 */
-  const _idNow = state.answers.identity || {};
-  if (!state.resume) {
-    flow.push(identityFieldsStep());
-  } else if (!String(_idNow.major || '').trim()) {
-    flow.push(identityFieldsStep({
-      ask: '简历里没抽到专业，补一下（必填）。',
-    }));
+  if (state.flowMode === 'builder') {
+    /* 手填入口自带专业、经历、教培接受度，不再重复问同一组问题。 */
+    flow.push(profileBuilderStep());
+  } else {
+    const _idNow = state.answers.identity || {};
+    if (!state.resume) {
+      flow.push(identityFieldsStep());
+    } else if (!String(_idNow.major || '').trim()) {
+      flow.push(identityFieldsStep({
+        ask: '简历里没抽到专业，补一下（必填）。',
+      }));
+    }
+    if (state.flowMode === 'guided') {
+      /* v15：简历已抽到经历时跳过「实习/竞赛/论文」追问，直接用简历里的。 */
+      const _resumeExpN = (function(){ const r = state.resume || {};
+        return ((r.experiences || []).length + (r.competitions || []).length
+          + (r.papers || []).length) || (((r.extraction || {}).experiences) || []).length;
+      })();
+      fairSteps().forEach(step => { if (step.id === 'internship' && _resumeExpN > 0) return; flow.push(step); });
+    }
+    /* v13：先问完经历和教培接受度，再让大模型据此推荐岗位 */
+    flow.push(noMajorAcceptStep());
   }
-  
-  /* v15：简历已抽到经历时跳过「实习/竞赛/论文」追问，直接用简历里的。 */
-  const _resumeExpN = (function(){ const r = state.resume || {};
-    return ((r.experiences || []).length + (r.competitions || []).length
-      + (r.papers || []).length) || (((r.extraction || {}).experiences) || []).length;
-  })();
-  fairSteps().forEach(step => { if (step.id === 'internship' && _resumeExpN > 0) return; flow.push(step); });
-  /* v13：先问完经历和教培接受度，再让大模型据此推荐岗位 */
-  flow.push(noMajorAcceptStep());
-  flow.push(jobRecommendStep());
+  const _resumeJobs = resumeIntendedJobs(state.resume);
+  if (_resumeJobs.length) {
+    state.answers.intended_jobs = _resumeJobs.slice();
+    if (state.exploreJobs || state.flowMode === 'builder') flow.push(jobRecommendStep());
+  } else {
+    flow.push(jobRecommendStep());
+  }
   flow.push(preferencesCardStep());
   /* v11：只追问用户选中的关注点；guard 在运行时读取偏好卡结果 */
   const _prefPicked = k => (((state.answers.values || {})[k] || 0) > 0);
@@ -1121,25 +1745,25 @@ async function runFlow(from) {
     const step = state.flow[i];
     if (step.guard && !step.guard()) continue;  // v11：按所选关注点动态跳过
     try {
-      const botEl = await say(step.ask);
+      const botEl = step.ask ? await say(step.ask) : null;
       if (runId !== state.runId) return;
-      const botEls = [botEl];
+      const botEls = botEl ? [botEl] : [];
       state.awaitingEls = botEls.slice();
 
       let res;
       if (step.kind === 'card') {
         res = await step.render();
         if (runId !== state.runId) return;
-        state.awaitingEls.filter(el => el !== botEl).forEach(el => botEls.push(el));
+        state.awaitingEls.filter(el => el && el !== botEl).forEach(el => botEls.push(el));
       } else {
         res = await waitAnswer(step, botEls);
         if (runId !== state.runId) return;
       }
 
-      const summary = step.summary ? step.summary(res) : (res.label || res.value || '');
-      const userEl = appendMsg('user', esc(summary));
+      const summary = step.summary ? step.summary(res) : (res && (res.label || res.value || '') || '');
+      const userEl = summary ? appendMsg('user', esc(summary)) : null;
       step.apply(res);
-      state.history.push({ idx: i, els: [...botEls, userEl], step });
+      state.history.push({ idx: i, els: userEl ? [...botEls, userEl] : botEls.slice(), step });
       updateProgress();
       await sleep(100);
     } catch (e) {
@@ -1217,12 +1841,16 @@ async function generateProfile() {
 }
 
 /* 生成完 / 沿用上次画像，都走这里收尾。抽出来是为了让「直接用上次那份」跳过问卷后
-   还能拿到同样的结果卡、下载按钮和完成态。 */
+   还能拿到同样的结果卡和完成态。 */
 function showDoc(doc, saved) {
   state.generated = true;
   $('composer').classList.add('done');
   state.lastDoc = doc;
   state.lastSaved = !!saved;
+  if (saved) {
+    state.currentProfDoc = doc;
+    updateAccountButton(state.me, doc);
+  }
   $('progress').textContent = '已完成';
   const meter = $('collection-meter');
   if (meter) {
@@ -1231,7 +1859,7 @@ function showDoc(doc, saved) {
   }
   $('btn-back').disabled = true;
   disableComposer();
-  $('hint').textContent = '画像已就绪，可以下载 JSON，或去匹配端看清单。';
+  $('hint').textContent = '画像已就绪，去「岗位匹配」看清单吧。';
   const el = appendMsg('bot', resultHTML(doc, saved), 'wide');
   el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -1249,27 +1877,181 @@ function applyStoredProfile(doc) {
   });
   syncAnswers();
   state.resume = doc.resume || null;
+  state.currentProfDoc = doc;
   return true;
+}
+
+let _eventsCache = null;
+let _eventsPromise = null;
+async function loadFairEvents(force) {
+  if (!force && _eventsCache) return _eventsCache;
+  if (!force && _eventsPromise) return _eventsPromise;
+  _eventsPromise = (async function() {
+    try {
+      const resp = await fetch('/api/fair/events', { credentials: 'same-origin', cache: 'no-store' });
+      if (!resp.ok) return null;
+      const j = await resp.json();
+      if (!j || !j.ok) return null;
+      _eventsCache = { events: j.events || [], event_id: j.event_id || '' };
+      state.events = _eventsCache.events;
+      return _eventsCache;
+    } catch (e) {
+      return null;
+    } finally {
+      _eventsPromise = null;
+    }
+  })();
+  return _eventsPromise;
+}
+function eventById(eid) {
+  const arr = (state.events || []);
+  for (let i = 0; i < arr.length; i++) {
+    if (String(arr[i].event_id || '') === String(eid || '')) return arr[i];
+  }
+  return null;
+}
+function eventLabelOf(eid) {
+  const ev = eventById(eid);
+  if (!ev) return eid ? '当前场次' : '';
+  return ev.name || ev.school || ev.event_id || '当前场次';
+}
+function eventSubLabelOf(ev) {
+  if (!ev) return '';
+  return [ev.held_on || '', ev.school || ''].filter(Boolean).join(' · ');
+}
+function fairGoMatch(eid) {
+  const id = String(eid || state.eventId || (typeof fairEventId === 'function' ? fairEventId() : '') || '');
+  let embedded = false;
+  try { embedded = !!(window.parent && window.parent !== window); } catch (e) { embedded = true; }
+  if (embedded) {
+    try {
+      window.parent.postMessage({ type: 'fair:open-tab', tab: 'match', event_id: id }, '*');
+      return true;
+    } catch (e) { /* 无法通知外层时退回同标签跳转 */ }
+  }
+  location.href = '/match.html' + (id ? ('?event_id=' + encodeURIComponent(id)) : '');
+  return false;
+}
+function footprintFromMarks(items) {
+  const arr = Array.isArray(items) ? items : [];
+  const uniq = list => {
+    const seen = new Set();
+    const out = [];
+    list.forEach(m => {
+      const c = String((m && m.company) || '').trim();
+      if (!c || seen.has(c)) return;
+      seen.add(c); out.push(m);
+    });
+    return out;
+  };
+  const visited = arr.filter(m => m && m.mark === 'visited' && String(m.company || '').trim());
+  const applied = arr.filter(m => m && m.mark === 'applied' && String(m.company || '').trim());
+  const evs = new Set();
+  visited.forEach(m => { const eid = String(m.event_id || '').trim(); if (eid) evs.add(eid); });
+  return {
+    events: evs.size,
+    visited: uniq(visited).length,
+    applied: uniq(applied).length,
+    visitedList: uniq(visited),
+    appliedList: uniq(applied),
+  };
+}
+async function fetchMarks() {
+  const resp = await fetch('/api/fair/marks', { credentials: 'same-origin', cache: 'no-store' });
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  const j = await resp.json();
+  if (!j || !j.ok) throw new Error((j && j.error) || '记录加载失败');
+  return j.items || [];
+}
+function renderFootprintStats(marks) {
+  const fp = footprintFromMarks(marks);
+  const set = (id, n) => { const el = document.getElementById(id); if (el) el.textContent = String(n); };
+  set('fp-events', fp.events); set('fp-visited', fp.visited); set('fp-applied', fp.applied);
+  const detail = document.getElementById('rc-footprint-detail');
+  if (detail) {
+    const line = (m, kind) => {
+      const ev = eventById(m.event_id);
+      const evName = ev ? (ev.name || ev.event_id) : (m.event_id || '');
+      return `<div class="fp-item"><span class="fp-kind ${kind}">${kind === 'visited' ? '已去' : '已投递'}</span>`
+        + `<span class="fp-company">${esc(m.company)}</span>`
+        + `<span class="fp-event">${esc(evName)}</span></div>`;
+    };
+    const lines = fp.visitedList.map(m => line(m, 'visited'))
+      .concat(fp.appliedList.map(m => line(m, 'applied')));
+    detail.innerHTML = lines.length ? lines.join('') : '<div class="fp-empty">还没有逛展或投递记录；去过的企业和投递过的企业会显示在这里。</div>';
+  }
 }
 
 async function restoreCard(user, prof) {
   const doc = prof.document || {};
   const a = doc.answers || {};
-  const who = (a.identity || {}).major || prof.persona || '未填专业';
-  const when = prof.updated_at || '';
-  const html = `<div class="chat-card">
-    <div class="cc-title">找到你上次填的画像</div>
-    <div class="cc-sub">专业 ${esc(who)} · 保存于 ${esc(when)} · 完整度 ${prof.completeness || 0}。不用从头再写一遍。</div>
-    <div class="cc-actions">
-      <button type="button" class="btn btn-p" data-act="reuse">直接用这份出清单</button>
-      <button type="button" class="btn btn-g" data-act="edit">改几项再出</button>
-      <button type="button" class="btn btn-g" data-act="fresh">重新填</button>
+  const id = a.identity || doc.identity || {};
+  const who = id.major || prof.persona || '未填专业';
+  const jobs = (Array.isArray(a.intended_jobs) && a.intended_jobs.length)
+    ? a.intended_jobs : ((doc.answers && doc.answers.intended_jobs) || []);
+  const hard = String(a.hard_filter || '').trim();
+  const html = `<div class="saved-stack" id="saved-profile-card">
+    <div class="chat-card saved-card">
+      <div class="saved-head">
+        <div class="saved-title">本场画像</div>
+        <span class="tag ok saved-ok">已保存</span>
+      </div>
+      <div class="saved-rows">
+        <div class="saved-row"><div class="saved-k">专业</div><div class="saved-v">${esc(who)}</div></div>
+        <div class="saved-row"><div class="saved-k">意向岗位</div><div class="saved-v">${jobs.length ? esc(jobs.join('、')) : '<span class="muted">未设置</span>'}</div></div>
+        <div class="saved-row"><div class="saved-k">硬性要求</div><div class="saved-v">${hard ? esc(hard) : '<span class="muted">未设置</span>'}</div></div>
+      </div>
+      <div class="saved-actions">
+        <button type="button" class="btn btn-p saved-reuse" data-act="reuse">沿用画像，看本场岗位 <span aria-hidden="true">›</span></button>
+        <div class="saved-secondary">
+          <button type="button" class="btn saved-edit" data-act="edit-stored">改几项</button>
+          <button type="button" class="btn saved-fresh" data-act="fresh">重新填写</button>
+        </div>
+      </div>
+    </div>
+    <div class="chat-card saved-foot-card">
+      <button type="button" class="fp-head" data-act="toggle-footprint" aria-expanded="false">
+        <span>我的逛展记录</span><span class="fp-chevron" aria-hidden="true">›</span>
+      </button>
+      <div class="fp-stats">
+        <div class="fp-stat"><b id="fp-events">—</b><span>已去双选会</span></div>
+        <div class="fp-stat"><b id="fp-visited">—</b><span>已逛企业</span></div>
+        <div class="fp-stat"><b id="fp-applied">—</b><span>已投递</span></div>
+      </div>
+      <div class="fp-loading" id="rc-fp-msg" role="status"></div>
+      <div class="fp-detail" id="rc-footprint-detail" hidden></div>
     </div>
   </div>`;
   return makeCard(html, function(root, done){
     root.querySelector('[data-act="reuse"]').onclick = function(){ done('reuse'); };
-    root.querySelector('[data-act="edit"]').onclick = function(){ done('edit'); };
+    root.querySelector('[data-act="edit-stored"]').onclick = function(){ done('edit'); };
     root.querySelector('[data-act="fresh"]').onclick = function(){ done('fresh'); };
+    const fpHead = root.querySelector('[data-act="toggle-footprint"]');
+    const detail = root.querySelector('#rc-footprint-detail');
+    fpHead.onclick = function() {
+      const open = detail.hidden;
+      detail.hidden = !open;
+      fpHead.setAttribute('aria-expanded', open ? 'true' : 'false');
+      fpHead.querySelector('.fp-chevron').textContent = open ? '▾' : '›';
+    };
+    const msg = root.querySelector('#rc-fp-msg');
+    const loadMarksUI = async function() {
+      if (msg) { msg.className = 'fp-loading'; msg.textContent = '正在读取逛展记录…'; }
+      try {
+        const items = await fetchMarks();
+        renderFootprintStats(items);
+        if (msg) { msg.textContent = ''; msg.className = 'fp-loading'; }
+      } catch (e) {
+        if (msg) {
+          msg.className = 'fp-loading fp-error';
+          msg.innerHTML = '逛展记录加载失败（' + esc(e.message || '网络异常') + '）。'
+            + '<button type="button" class="rec-link" data-act="retry-fp">重试</button>';
+          const b = msg.querySelector('[data-act="retry-fp"]');
+          if (b) b.onclick = function() { loadMarksUI(); };
+        }
+      }
+    };
+    loadMarksUI();
   });
 }
 
@@ -1277,16 +2059,19 @@ async function editStoredCard(doc) {
   const a = (doc && doc.answers) || {};
   const id = a.identity || {};
   const fair = a.fair || {};
+  const jobsVal = (a.intended_jobs && a.intended_jobs.length)
+    ? a.intended_jobs.join('、')
+    : (a.direction_interest || '');
   const html = `<div class="chat-card">
     <div class="cc-title">改哪几项？其余照旧</div>
-    <div class="cc-sub">只改这里列出的，岗位方向、经历、偏好都沿用上次那份。</div>
+    <div class="cc-sub">只改这里列出的，经历、偏好都沿用上次那份；保存后会按新画像重算匹配。</div>
     <div class="grid g2" style="margin-top:8px">
       <div class="f"><label>专业</label><input data-k="major" type="text" maxlength="40" value="${esc(id.major || '')}"></div>
       <div class="f"><label>家乡 / 想留在哪</label><input data-k="home_city" type="text" maxlength="40" value="${esc(fair.home_city || '')}"></div>
     </div>
-    <div class="f" style="margin-top:10px"><label>意向岗位方向</label><input data-k="direction" type="text" maxlength="120" value="${esc(a.direction_interest || '')}" placeholder="例如 工艺工程师 / 研发管培生"></div>
+    <div class="f" style="margin-top:10px"><label>意向岗位（多个用顿号或逗号隔开）</label><input data-k="jobs" type="text" maxlength="160" value="${esc(jobsVal)}" placeholder="例如 工艺工程师、研发管培生"></div>
     <div class="f" style="margin-top:10px"><label>硬约束（可空）</label><input data-k="hard" type="text" maxlength="120" value="${esc(a.hard_filter || '')}" placeholder="例如 只要南京、不去教培"></div>
-    <div class="cc-actions"><button type="button" class="btn btn-p" data-act="save">保存并重算</button></div>
+    <div class="cc-actions"><button type="button" class="btn btn-p" data-act="save">保存并更新推荐</button></div>
   </div>`;
   return makeCard(html, function(root, done){
     root.querySelector('[data-act="save"]').onclick = function(){
@@ -1297,10 +2082,13 @@ async function editStoredCard(doc) {
         try { mi.style.borderColor = '#b91c1c'; mi.focus(); } catch (e) {}
         return;
       }
+      const jobsRaw = get('jobs');
+      const jobs = jobsRaw.split(/[、,，;；]+/).map(s => s.trim()).filter(Boolean);
       state.answers.identity.major = major;
       state.answers.major = major;
       state.answers.fair.home_city = get('home_city');
-      state.answers.direction_interest = get('direction');
+      state.answers.intended_jobs = jobs;
+      state.answers.direction_interest = jobsRaw;
       state.answers.hard_filter = get('hard');
       syncAnswers();
       done('saved');
@@ -1362,10 +2150,10 @@ function resultHTML(doc, saved) {
 
   return `<div class="result-card">
     <div class="rc-head">
-      <div class="eyebrow">fair_profile · 双选会最小画像</div>
+      <div class="eyebrow">本场求职画像</div>
       <h2>${esc((doc.summary && doc.summary.headline) || '画像')}</h2>
-      <p class="muted small"><span class="mono">${esc(doc.fair_id)}</span> · ${esc(doc.generated_at)}
-        · v${esc(doc.document_version)} · ${saved ? '<span class="tag ok">已存入本机</span>' : '<span class="tag unk">仅浏览器内</span>'}</p>
+      <p class="muted small">${esc(doc.generated_at || '')}
+        · 完整度 ${q.score || 0}/100 · ${saved ? '<span class="tag ok">已存入本机</span>' : '<span class="tag unk">仅浏览器内</span>'}</p>
       <div class="prog"><div class="bar"><i style="width:${q.score || 0}%"></i></div>
         <span><b>${q.score || 0}</b>/100 · ${esc(q.level || '')}</span></div>
     </div>
@@ -1403,36 +2191,360 @@ function resultHTML(doc, saved) {
       <div class="sec-t">诚实性摘要</div>
       <div class="note ok"><span class="ic">✓</span><div>${honesty || '信息来自本人陈述与简历抽取；未做任何能力核实。'}</div></div>
 
-      <div class="json-actions">
-        <button type="button" class="btn btn-p" onclick="downloadJson()">下载 JSON</button>
-        <button type="button" class="btn btn-g" onclick="copyJson()">复制 JSON</button>
+      <div class="rc-actions">
+        <button type="button" class="btn btn-p rc-go-match" onclick="fairGoMatch()">去岗位匹配，看本场企业 <span aria-hidden="true">›</span></button>
         <button type="button" class="btn btn-g" onclick="location.reload()">再采一份</button>
-        <span class="muted small" id="copy-msg"></span>
       </div>
-      <details style="margin-top:14px"><summary>机器可读 · 完整 JSON（doc v${esc(doc.document_version)}）</summary>
-        <pre class="out" id="json-out">${esc(JSON.stringify(doc, null, 2))}</pre></details>
     </div>
   </div>`;
 }
 
-function downloadJson() {
-  if (!state.lastDoc) return;
-  const blob = new Blob([JSON.stringify(state.lastDoc, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${state.lastDoc.fair_id || 'fair-profile'}.fair-profile.json`;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+/* ---------------- 账号面板 / 场次切换 / 入口兜底 ---------------- */
+
+function accountKeyOf(u) {
+  if (!u) return '';
+  return String(u.user_id || u.id || u.account || u.username || u.nickname || '').trim();
+}
+function entrySkipKeyFor(user, eid) {
+  const k = accountKeyOf(user);
+  return (k && eid) ? ('fair_entry_skip:' + k + ':' + String(eid)) : '';
+}
+function readFlag(key) {
+  if (!key) return false;
+  try { return localStorage.getItem(key) === '1'; } catch (e) { return false; }
+}
+function writeFlag(key, on) {
+  if (!key) return;
+  try { if (on) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch (e) { /* 仅影响提醒频控 */ }
 }
 
-async function copyJson() {
-  if (!state.lastDoc) return;
+async function fetchActiveProfile(eid) {
+  if (!eid) return { status: 'error', error: '缺少当前场次' };
+  let resp;
   try {
-    await navigator.clipboard.writeText(JSON.stringify(state.lastDoc, null, 2));
-    const m = $('copy-msg'); if (m) m.textContent = '已复制到剪贴板';
+    resp = await fetch('/api/fair/active-profile?event_id=' + encodeURIComponent(eid),
+      { credentials: 'same-origin', cache: 'no-store' });
   } catch (e) {
-    const m = $('copy-msg'); if (m) m.textContent = '复制失败，请从下面的 JSON 手动选择';
+    return { status: 'error', error: '网络异常（' + (e.message || '连接失败') + '）' };
   }
+  if (!resp.ok) return { status: 'error', error: '服务返回 HTTP ' + resp.status };
+  let j;
+  try { j = await resp.json(); } catch (e) { return { status: 'error', error: '返回内容无法解析' }; }
+  if (j && j.ok && j.document) {
+    return { status: 'found', event_id: String(j.event_id || eid), document: j.document };
+  }
+  if (j && j.ok === false && j.reason === '尚无画像') {
+    return { status: 'empty', event_id: String(j.event_id || eid), reason: j.reason };
+  }
+  if (j && j.ok === false && j.reason) return { status: 'error', error: '画像读取失败：' + j.reason };
+  return { status: 'error', error: (j && j.error) || '画像读取结果不完整' };
+}
+
+function profileErrorCard(message) {
+  const html = `<div class="chat-card error-card" id="profile-error-card">
+    <div class="cc-title">没能确认本场画像</div>
+    <div class="cc-sub">${esc(message || '读取超时或网络异常')}。这不代表你没有填过画像，也不代表已经保存。</div>
+    <div class="cc-actions">
+      <button type="button" class="btn btn-p" data-act="retry">重新加载</button>
+      <button type="button" class="btn btn-g" data-act="login">去登录</button>
+    </div>
+  </div>`;
+  return makeCard(html, (root, done) => {
+    root.querySelector('[data-act="retry"]').onclick = () => done('retry');
+    root.querySelector('[data-act="login"]').onclick = () => done('login');
+  });
+}
+
+function deferredEntryCard() {
+  const html = `<div class="chat-card entry-deferred" id="entry-deferred-card">
+    <div class="cc-title">本场还没填画像</div>
+    <div class="cc-sub">填好专业和经历，就能看到适合你的岗位和本场企业；也可以先去岗位匹配看看。</div>
+    <div class="cc-actions">
+      <button type="button" class="btn btn-p" data-act="open">填写本场画像</button>
+      <button type="button" class="btn btn-g" data-act="match">先看岗位匹配</button>
+    </div>
+  </div>`;
+  return makeCard(html, (root, done) => {
+    root.querySelector('[data-act="open"]').onclick = () => done('open');
+    root.querySelector('[data-act="match"]').onclick = () => done('match');
+  });
+}
+
+function mountTopbar() {
+  const topIn = document.querySelector('.topbar-in');
+  if (!topIn) return;
+  const brand = topIn.querySelector('.brand');
+  if (brand) {
+    brand.innerHTML = `<span class="brand-logo">${WING_SVG}</span><span class="brand-name">双选会助手</span>`;
+  }
+  if (!document.getElementById('fair-nav')) {
+    const nav = document.createElement('nav');
+    nav.id = 'fair-nav';
+    nav.className = 'fair-nav';
+    nav.setAttribute('aria-label', '学生端导航');
+    if (brand && brand.parentNode) brand.parentNode.insertBefore(nav, brand.nextSibling);
+    else topIn.insertBefore(nav, topIn.firstChild);
+  }
+  let tb = topIn.querySelector('.tb-right');
+  if (!tb) {
+    tb = document.createElement('div');
+    tb.className = 'tb-right';
+    topIn.appendChild(tb);
+  }
+  if (tb) {
+    if (!document.getElementById('fair-event-btn')) {
+      const eb = document.createElement('button');
+      eb.type = 'button'; eb.id = 'fair-event-btn'; eb.className = 'fair-icon-btn';
+      eb.title = '切换场次'; eb.setAttribute('aria-label', '切换场次');
+      eb.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        + '<rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>'
+        + '<path d="M3 10h18M8 3v4m8-4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+      tb.insertBefore(eb, tb.firstChild);
+      eb.onclick = openEventSheet;
+    }
+    if (!document.getElementById('fair-account-btn')) {
+      const ab = document.createElement('button');
+      ab.type = 'button'; ab.id = 'fair-account-btn'; ab.className = 'fair-avatar-btn';
+      ab.setAttribute('aria-label', '账号面板');
+      const eb = document.getElementById('fair-event-btn');
+      tb.insertBefore(ab, eb ? eb.nextSibling : tb.firstChild);
+      ab.onclick = openAccountDrawer;
+    }
+  }
+  updateNavLinks();
+  updateAccountButton(state.me, state.currentProfDoc);
+}
+
+function updateNavLinks() {
+  const nav = document.getElementById('fair-nav');
+  if (!nav) return;
+  const eid = state.eventId || (typeof fairEventId === 'function' ? fairEventId() : '');
+  const q = eid ? ('?event_id=' + encodeURIComponent(eid)) : '';
+  const isMatch = /match\.html$/.test(location.pathname || '');
+  nav.innerHTML = `<a class="fair-tab${isMatch ? '' : ' on'}" href="/fair.html${esc(q)}">画像采集</a>`
+    + `<a class="fair-tab${isMatch ? ' on' : ''}" href="/match.html${esc(q)}">岗位匹配</a>`;
+  const toplink = document.querySelector('.topbar .toplink');
+  if (toplink) toplink.textContent = '工作台';
+}
+
+function accountInitialOf(u) {
+  if (!u) return '登录';
+  const s = String(u.nickname || u.name || u.account || '我').trim();
+  return s ? s.slice(0, 1) : '我';
+}
+function updateAccountButton(user, prof) {
+  const ab = document.getElementById('fair-account-btn');
+  if (!ab) return;
+  ab.classList.toggle('guest', !user);
+  ab.textContent = accountInitialOf(user);
+  ab.title = user ? String(user.nickname || user.name || user.account || '我的账号') : '登录';
+  ab.setAttribute('aria-label', user ? '打开账号面板' : '登录');
+  if (prof) ab.classList.add('has-profile'); else ab.classList.remove('has-profile');
+}
+
+function ensureEventStrip() {
+  let strip = document.getElementById('fair-event-strip');
+  if (!strip) {
+    strip = document.createElement('div');
+    strip.id = 'fair-event-strip';
+    strip.className = 'chat-event';
+    const chat = document.getElementById('chat');
+    if (chat && chat.parentNode) chat.parentNode.insertBefore(strip, chat);
+    else return null;
+  }
+  if (!state.me || !state.eventId) { strip.hidden = true; strip.innerHTML = ''; return strip; }
+  const ev = eventById(state.eventId);
+  const name = ev ? (ev.name || ev.school || state.eventId) : (state.eventId || '当前场次');
+  const sub = [ev && ev.held_on, ev && ev.school].filter(Boolean).join(' · ');
+  strip.hidden = false;
+  strip.innerHTML = '<div class="chat-event-main"><div class="chat-event-k">当前场次</div>'
+    + '<div class="chat-event-name">' + esc(name) + '</div>'
+    + (sub ? '<div class="chat-event-sub">' + esc(sub) + '</div>' : '') + '</div>'
+    + '<button type="button" class="chat-event-switch" data-act="switch-event">切换 <span aria-hidden="true">›</span></button>';
+  const btn = strip.querySelector('[data-act="switch-event"]');
+  if (btn) btn.onclick = openEventSheet;
+  return strip;
+}
+
+let _eventSheetSeq = 0;
+function closeEventSheet() {
+  const wrap = document.getElementById('fair-event-sheet');
+  if (wrap) wrap.hidden = true;
+}
+function openEventSheet() {
+  if (!state.me) {
+    location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.search);
+    return;
+  }
+  let wrap = document.getElementById('fair-event-sheet');
+  if (!wrap) {
+    wrap = document.createElement('div');
+    wrap.id = 'fair-event-sheet';
+    wrap.className = 'fair-sheet-wrap';
+    wrap.innerHTML = '<div class="fair-sheet-scrim" data-act="close-sheet"></div>'
+      + '<div class="fair-sheet" role="dialog" aria-modal="true" aria-label="切换场次">'
+      + '<div class="fair-sheet-hd"><b>选择场次</b>'
+      + '<button type="button" class="fair-sheet-x" data-act="close-sheet" aria-label="关闭">×</button></div>'
+      + '<div class="fair-sheet-body" id="fair-event-list"></div></div>';
+    document.body.appendChild(wrap);
+    wrap.querySelectorAll('[data-act="close-sheet"]').forEach(x => { x.onclick = closeEventSheet; });
+  }
+  wrap.hidden = false;
+  const list = wrap.querySelector('#fair-event-list');
+  list.innerHTML = '<div class="fair-sheet-loading"><span class="spin"></span> 正在读取场次…</div>';
+  const seq = ++_eventSheetSeq;
+  loadFairEvents(true).then(res => {
+    if (seq !== _eventSheetSeq) return;
+    if (!res) {
+      list.innerHTML = '<div class="fair-sheet-err">场次列表加载失败，请检查网络后重试。<br>'
+        + '<button type="button" class="btn btn-g" data-act="retry-events">重试</button></div>';
+      const b = list.querySelector('[data-act="retry-events"]');
+      if (b) b.onclick = () => { openEventSheet(); };
+      return;
+    }
+    const evs = res.events || [];
+    if (!evs.length) { list.innerHTML = '<div class="fair-sheet-empty">暂无可用场次。</div>'; return; }
+    list.innerHTML = evs.map(ev => {
+      const id = String(ev.event_id || '');
+      const on = id === String(state.eventId || '');
+      const sub = [ev.held_on || '', ev.school || '', ev.state_label || ''].filter(Boolean).join(' · ');
+      return `<button type="button" class="fair-event-item${on ? ' on' : ''}" data-eid="${esc(id)}">`
+        + '<span class="fair-event-main"><span class="fair-event-name">' + esc(ev.name || ev.school || id) + '</span>'
+        + '<span class="fair-event-sub">' + esc(sub) + '</span></span>'
+        + '<span class="fair-event-check" aria-hidden="true">' + (on ? '✓' : '') + '</span></button>';
+    }).join('');
+    list.querySelectorAll('[data-eid]').forEach(b => {
+      b.onclick = () => {
+        const id = b.dataset.eid;
+        if (id === String(state.eventId || '')) { closeEventSheet(); return; }
+        try { localStorage.setItem('fair_event_id', id); } catch (e) { /* 存储不可用时仍走 URL 场次 */ }
+        const u = new URL(location.href);
+        u.searchParams.set('event_id', id);
+        u.searchParams.delete('edit');
+        location.href = u.toString();
+      };
+    });
+  });
+}
+
+function closeAccountDrawer() {
+  const wrap = document.getElementById('fair-account-wrap');
+  if (wrap) wrap.hidden = true;
+}
+function openAccountDrawer() {
+  if (!state.me) {
+    location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.search);
+    return;
+  }
+  let wrap = document.getElementById('fair-account-wrap');
+  if (!wrap) {
+    wrap = document.createElement('div');
+    wrap.id = 'fair-account-wrap';
+    wrap.className = 'fair-sheet-wrap fair-account-wrap';
+    wrap.innerHTML = '<div class="fair-sheet-scrim" data-act="close-acc"></div>'
+      + '<aside class="fair-drawer" role="dialog" aria-modal="true" aria-label="账号面板">'
+      + '<div class="fair-drawer-hd"><div><div class="fair-drawer-name" id="acc-name"></div>'
+      + '<div class="fair-drawer-sub" id="acc-sub"></div></div>'
+      + '<button type="button" class="fair-sheet-x" data-act="close-acc" aria-label="关闭">×</button></div>'
+      + '<div class="fair-drawer-body" id="acc-body"></div></aside>';
+    document.body.appendChild(wrap);
+    wrap.querySelectorAll('[data-act="close-acc"]').forEach(x => { x.onclick = closeAccountDrawer; });
+  }
+  wrap.hidden = false;
+  renderAccountDrawer();
+}
+function renderAccountDrawer() {
+  const u = state.me || {};
+  const nameEl = document.getElementById('acc-name');
+  const subEl = document.getElementById('acc-sub');
+  if (nameEl) nameEl.textContent = u.nickname || u.name || u.account || '我的账号';
+  if (subEl) subEl.textContent = [u.account, u.school, u.major].filter(Boolean).join(' · ');
+  const body = document.getElementById('acc-body');
+  if (!body) return;
+  const doc = state.currentProfDoc || state.lastDoc || null;
+  const a = (doc && doc.answers) || {};
+  const id = a.identity || (doc && doc.identity) || {};
+  const major = id.major || u.major || '';
+  const jobs = Array.isArray(a.intended_jobs) ? a.intended_jobs : [];
+  const hard = String(a.hard_filter || '').trim();
+  const evName = eventLabelOf(state.eventId) || '未选择';
+  body.innerHTML = `<section class="acc-sec">
+      <div class="acc-sec-hd"><b>本场画像</b>${doc ? '<span class="tag ok">已保存</span>' : '<span class="tag unk">未填写</span>'}</div>
+      <div class="acc-kv"><span>场次</span><b>${esc(evName)}</b></div>
+      <div class="acc-kv"><span>专业</span><b>${esc(major || '未填')}</b></div>
+      <div class="acc-kv"><span>意向岗位</span><b>${jobs.length ? esc(jobs.join('、')) : '未设置'}</b></div>
+      <div class="acc-kv"><span>硬性要求</span><b>${hard ? esc(hard) : '未设置'}</b></div>
+      <button type="button" class="btn btn-p acc-edit" data-act="edit-profile">${doc ? '修改画像' : '填写本场画像'}</button>
+    </section>
+    <section class="acc-sec">
+      <div class="acc-sec-hd"><b>逛展记录</b><span class="acc-sec-sub">已去 / 已投递分开记</span></div>
+      <div class="acc-stats">
+        <div><b id="acc-fp-events">—</b><span>已去双选会</span></div>
+        <div><b id="acc-fp-visited">—</b><span>已逛企业</span></div>
+        <div><b id="acc-fp-applied">—</b><span>已投递</span></div>
+      </div>
+      <div class="acc-records" id="acc-records"><div class="fp-loading"><span class="spin"></span> 正在读取逛展记录…</div></div>
+    </section>
+    <section class="acc-sec">
+      <div class="acc-sec-hd"><b>场次</b></div>
+      <button type="button" class="btn btn-g acc-switch-event" data-act="switch-event">切换场次 <span aria-hidden="true">›</span></button>
+    </section>
+    <div class="acc-foot"><button type="button" class="btn btn-g acc-logout" data-act="logout">退出登录</button></div>`;
+  const editBtn = body.querySelector('[data-act="edit-profile"]');
+  if (editBtn) editBtn.onclick = () => {
+    closeAccountDrawer();
+    const q = state.eventId ? ('?event_id=' + encodeURIComponent(state.eventId)) : '';
+    if (doc) {
+      location.href = '/fair.html' + (state.eventId ? ('?event_id=' + encodeURIComponent(state.eventId) + '&edit=1') : '?edit=1');
+      return;
+    }
+    const sk = entrySkipKeyFor(state.me, state.eventId);
+    if (sk) writeFlag(sk, false);
+    if (/match\.html$/.test(location.pathname || '')) location.href = '/fair.html' + q;
+    else location.reload();
+  };
+  const swBtn = body.querySelector('[data-act="switch-event"]');
+  if (swBtn) swBtn.onclick = () => { closeAccountDrawer(); openEventSheet(); };
+  const loBtn = body.querySelector('[data-act="logout"]');
+  if (loBtn) loBtn.onclick = async () => {
+    if (loBtn.disabled) return;
+    loBtn.disabled = true;
+    try {
+      const resp = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      location.href = '/login.html';
+    } catch (e) {
+      loBtn.disabled = false;
+      const foot = body.querySelector('.acc-foot');
+      let msg = foot && foot.querySelector('.acc-err');
+      if (foot && !msg) { msg = document.createElement('div'); msg.className = 'acc-err'; foot.appendChild(msg); }
+      if (msg) msg.textContent = '退出失败：' + (e.message || '网络异常') + '，请重试。';
+    }
+  };
+  fetchMarks().then(items => {
+    const fp = footprintFromMarks(items);
+    const set = (id, n) => { const el = document.getElementById(id); if (el) el.textContent = String(n); };
+    set('acc-fp-events', fp.events); set('acc-fp-visited', fp.visited); set('acc-fp-applied', fp.applied);
+    const box = document.getElementById('acc-records');
+    if (!box) return;
+    const line = (m, kind) => {
+      const ev = eventById(m.event_id);
+      const evName = ev ? (ev.name || ev.event_id) : (m.event_id || '');
+      return '<div class="fp-item"><span class="fp-kind ' + kind + '">' + (kind === 'visited' ? '已去' : '已投递') + '</span>'
+        + '<span class="fp-company">' + esc(m.company) + '</span>'
+        + '<span class="fp-event">' + esc(evName) + '</span></div>';
+    };
+    const lines = fp.visitedList.map(m => line(m, 'visited')).concat(fp.appliedList.map(m => line(m, 'applied')));
+    box.innerHTML = lines.length ? lines.join('')
+      : '<div class="fp-empty">还没有逛展或投递记录。预约不等于已去，只有现场标记才算。</div>';
+  }).catch(err => {
+    const box = document.getElementById('acc-records');
+    if (!box) return;
+    box.innerHTML = '<div class="fp-loading fp-error">逛展记录加载失败（' + esc(err.message || '网络异常') + '）。'
+      + '<button type="button" class="rec-link" data-act="retry-marks">重试</button></div>';
+    const b = box.querySelector('[data-act="retry-marks"]');
+    if (b) b.onclick = () => { renderAccountDrawer(); };
+  });
 }
 
 /* ---------------- 启动 ---------------- */
@@ -1477,13 +2589,11 @@ async function init() {
     $('status').querySelector('.dot').className = 'dot bad';
     return;
   }
-  $('status-t').textContent = Q.fair.llm_configured ? '模型可用（可增强抽取）' : '仅本地规则抽取';
-  $('status').querySelector('.dot').className = 'dot ' + (Q.fair.llm_configured ? 'ok' : 'warn');
+  $('status-t').textContent = '在线服务已连接';
+  $('status').querySelector('.dot').className = 'dot ok';
   $('ver').textContent = 'fair_doc ' + Q.fair.doc_version + ' · schema ' + Q.schema_version;
-  // 构建戳：一眼区分「线上是不是最新页面」。客户端缓存/旧包排查全靠它。
-  // 2026-12-11 21:56：拍照压缩+服务端兜底版。
   var bt = document.getElementById('build-tag');
-  if (bt) bt.textContent = '页面 1212-0146';
+  if (bt) bt.textContent = '页面 1216-V2';
 
   $('send').onclick = sendTyped;
   $('msg').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendTyped(); } });
@@ -1491,61 +2601,195 @@ async function init() {
   $('btn-restart').onclick = () => location.reload();
 
   state.answers = blankAnswers();
+  state.events = [];
+  state.eventId = '';
+  state.me = null;
+  state.profState = 'guest';
+  state.currentProfDoc = null;
+  state.exploreJobs = false;
   disableComposer();
+  mountTopbar();
 
-  /* 登录用户：账号里已经有学校/专业，先带进第一屏；上次填过整份画像的，
-     直接给「沿用 / 改几项 / 重填」三条路，省掉从头再问一遍。未登录流程不变。 */
+  /* 学生端只走学生身份；账号读取失败单独报错，不能当成未登录或空画像。 */
   let _me = null;
-  try { _me = await api('/api/auth/me'); } catch (e) {}
-  if (_me && _me.ok && _me.login) {
-    const u = _me.user || {};
+  try { _me = await api('/api/auth/me'); } catch (e) { _me = null; }
+  if (!_me || !_me.ok) {
+    updateAccountButton(null, null);
+    const act = await profileErrorCard('账号状态读取失败，请检查网络或重新登录');
+    if (act === 'login') location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.search);
+    else location.reload();
+    return;
+  }
+  if (!_me.login) {
+    state.me = null;
+    updateAccountButton(null, null);
+  } else {
+    state.me = _me.user || {};
+    const u = state.me;
     if (u.major || u.school) {
       state.answers.identity.major = u.major || '';
       state.answers.identity.school = u.school || '';
       if (u.major) state.answers.major = u.major;
-      await say('学校和专业从你的账号里带出来了，不用再填。', { fast: true });
+      await say('学校和专业从你的账号里带出来了，不用再填。', { fast: true, cls: 'chatter' });
     }
-    const prof = _me.profile;
-    if (prof && prof.document) {
-      const choice = await restoreCard(u, prof);
-      if (choice === 'reuse') {
-        applyStoredProfile(prof.document);
-        await say('沿用上次那份，直接出清单。', { fast: true });
-        showDoc(prof.document, true);
-        return;
+    /* 场次以账号可选列表为准；本地或 URL 里的旧场次不在列表时回落到服务端默认场。 */
+    const evRes = (await loadFairEvents(false))
+      || (Array.isArray(_me.events) && _me.events.length
+        ? { events: _me.events, event_id: _me.event_id || '' } : null);
+    let fallbackNotice = '';
+    if (evRes) {
+      state.events = evRes.events || [];
+      const want = String((typeof fairEventId === 'function' ? fairEventId() : '') || '');
+      let eid = want && eventById(want) ? want : '';
+      if (!eid) {
+        const def = String(evRes.event_id || '') || ((state.events[0] && state.events[0].event_id) || '');
+        if (def) {
+          eid = def;
+          try { localStorage.setItem('fair_event_id', eid); } catch (e) { /* 同步失败时仍可用 URL */ }
+          try {
+            const uUrl = new URL(location.href);
+            uUrl.searchParams.set('event_id', eid);
+            history.replaceState(null, '', uUrl.toString());
+          } catch (e) { /* 地址栏同步失败不影响接口显式传 event_id */ }
+          if (want && want !== eid) fallbackNotice = '原来的场次（' + want + '）已不可用，已切换到「' + eventLabelOf(eid) + '」。';
+        }
       }
-      if (choice === 'edit') {
-        applyStoredProfile(prof.document);
-        await editStoredCard(prof.document);
-        await generateProfile();
-        return;
-      }
-      // 重新填：只保留账号带出来的学校专业，其余回到空白
-      const carried = { major: state.answers.major || '',
-                        school: state.answers.identity.school || '' };
-      state.answers = blankAnswers();
-      state.answers.major = carried.major;
-      state.answers.identity.major = carried.major;
-      state.answers.identity.school = carried.school;
-      state.resume = null;
+      state.eventId = eid;
+    } else {
+      state.eventId = String((typeof fairEventId === 'function' ? fairEventId() : '') || '');
+    }
+    updateAccountButton(state.me, null);
+    updateNavLinks();
+    ensureEventStrip();
+    if (!state.eventId) {
+      const act = await profileErrorCard('没有读取到可用场次，无法确认本场画像');
+      if (act === 'login') location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.search);
+      else location.reload();
+      return;
+    }
+    if (fallbackNotice) await say(esc(fallbackNotice), { fast: true });
+    const profRes = await fetchActiveProfile(state.eventId);
+    if (profRes.status === 'error') {
+      state.profState = 'error';
+      const act = await profileErrorCard(profRes.error);
+      if (act === 'login') location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.search);
+      else location.reload();
+      return;
+    }
+    if (profRes.status === 'found') {
+      state.profState = 'saved';
+      state.currentProfDoc = profRes.document;
+      updateAccountButton(state.me, state.currentProfDoc);
+    } else {
+      state.profState = 'empty';
     }
   }
 
-  await say('我是 CareerSafari。带上简历，写过的就不再问。');
-  const choice = await startCard();
-  if (choice === 'uploaded') {
-    await say(`简历解析完了（${state.resume.method === 'rules+llm' ? '规则 + 模型' : '本地规则'}）。`, { fast: true });
-    const action = await resumeSummaryCard();
-    if (action === 'edit') await identityEditCard();
+  const skipKey = (state.me && state.eventId) ? entrySkipKeyFor(state.me, state.eventId) : '';
+
+  if (state.me && state.profState === 'saved') {
+    const doc = state.currentProfDoc;
+    const prof = {
+      event_id: state.eventId,
+      document: doc,
+      persona: (doc.identity && doc.identity.major) || '',
+      completeness: (doc.quality && doc.quality.score) || 0,
+      updated_at: '',
+    };
+    const choice = _modeQ.get('edit') === '1' ? 'edit' : await restoreCard(state.me, prof);
+    if (choice === 'reuse') {
+      applyStoredProfile(prof.document);
+      updateAccountButton(state.me, prof.document);
+      await say('沿用上次那份，直接出清单。', { fast: true, cls: 'chatter' });
+      showDoc(prof.document, true);
+      return;
+    }
+    if (choice === 'edit') {
+      applyStoredProfile(prof.document);
+      await editStoredCard(prof.document);
+      await generateProfile();
+      return;
+    }
+    /* 重新填写：只保留账号已带的学校/专业，其余清空，不沿用本场旧画像。 */
+    const carried = { major: state.answers.major || '', school: state.answers.identity.school || '' };
+    state.answers = blankAnswers();
+    state.answers.major = carried.major;
+    state.answers.identity.major = carried.major;
+    state.answers.identity.school = carried.school;
+    state.resume = null;
+    state.currentProfDoc = null;
+    state.exploreJobs = false;
+    state.flowMode = 'resume';
+    if (skipKey) writeFlag(skipKey, false);
+    updateAccountButton(state.me, null);
+  }
+
+  let needEntry = true;
+  if (state.me && state.profState === 'empty') {
+    if (skipKey && readFlag(skipKey)) {
+      await say('本场画像还没填，先不打扰你；需要时再开始。', { fast: true, cls: 'chatter' });
+      const dc = await deferredEntryCard();
+      if (dc === 'open') {
+        writeFlag(skipKey, false);
+        needEntry = true;
+      } else {
+        fairGoMatch();
+        return;
+      }
+    }
+  }
+
+  let entryAct = 'guided';
+  if (needEntry) {
+    await say('我是 CareerSafari。带上简历，写过的就不再问。', { cls: 'chatter' });
+    for (;;) {
+      const entryRes = await startCard();
+      entryAct = (entryRes && entryRes.action) || 'guided';
+      if (entryAct !== 'later') break;
+      if (skipKey) writeFlag(skipKey, true);
+      await say('好，先不填。需要时点下面进入本场画像，或者直接去岗位匹配。', { fast: true, cls: 'chatter' });
+      const dc = await deferredEntryCard();
+      if (dc === 'open') {
+        if (skipKey) writeFlag(skipKey, false);
+        continue;
+      }
+      fairGoMatch();
+      return;
+    }
+  }
+
+  if (entryAct === 'manual') {
+    state.flowMode = 'builder';
+    state.exploreJobs = true;
+  } else if (entryAct === 'guided') {
+    state.flowMode = 'guided';
+  } else if (entryAct === 'uploaded') {
+    state.flowMode = 'resume';
+    await say(`简历解析完了（${state.resume.method === 'rules+llm' ? '规则 + 模型' : '本地规则'}）。`, { fast: true, cls: 'chatter' });
+    for (;;) {
+      const act = await resumeSummaryCard();
+      const code = (act && act.action) || 'ok';
+      if (code === 'reuploaded') {
+        const mm = state.resume && state.resume.method === 'rules+llm' ? '规则 + 模型' : '本地规则';
+        await say(`简历重新解析完了（${mm}）。`, { fast: true, cls: 'chatter' });
+        continue;
+      }
+      if (code === 'explore') state.exploreJobs = true;
+      break;
+    }
     const exps = state.resume.experiences || [];
-    /* v15：不再弹「哪段经历最想让我们看」。多段自动取第一段，消息里说明清楚。 */
-    if (exps.length) {
+    if (exps.length && !state.answers.fair.flagship_experience) {
       state.answers.fair.flagship_experience = exps[0].text;
-      await say('经历直接用简历里的（共 ' + exps.length
-        + ' 段，匹配优先看第 1 段），不再重复问你。', { fast: true });
+      await say('经历直接用简历里的（共 ' + exps.length + ' 段，匹配优先看第 1 段），不再重复问你。', { fast: true, cls: 'chatter' });
+    }
+    const jobs = resumeIntendedJobs(state.resume);
+    if (jobs.length) {
+      state.answers.intended_jobs = jobs;
+      if (state.exploreJobs) await say('意向岗位先用简历里的（' + jobs.join('、') + '）打底，再看看还有哪些适合你的岗位。', { fast: true, cls: 'chatter' });
+      else await say('意向岗位直接用简历里的（' + jobs.join('、') + '），不再重复问你。', { fast: true, cls: 'chatter' });
     }
   } else {
-    await say('那我们直接开始。');
+    await say('那我们直接开始。', { cls: 'chatter' });
   }
   state.flow = buildFlow();
   updateProgress();
