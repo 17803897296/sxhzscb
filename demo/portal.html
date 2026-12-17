@@ -3095,7 +3095,6 @@ body.student-home .sh-home{
   color:#526e64;font:500 14px/1.2 "Microsoft YaHei",system-ui,sans-serif;cursor:pointer;
 }
 .v3-sheet-sm h2{margin:0 0 8px;font-size:18px;line-height:1.4;color:#13231f}
-.v3-reuse-desc{margin:0 0 16px;font-size:13.5px;line-height:1.7;color:#4a675d;overflow-wrap:anywhere}
 .sh-drawer-actions{display:flex;flex-direction:column;gap:8px;margin:14px 0 4px}
 .sh-drawer-act{
   min-height:46px;padding:0 14px;border:1px solid #e4eee8;border-radius:12px;
@@ -4146,9 +4145,8 @@ body.cs-app-open .sh-collect-bar{display:none !important}
       <div class="v3-mask v3-mask-center" id="v3-reuse-wrap" hidden role="dialog" aria-modal="true" aria-labelledby="v3-reuse-h">
         <section class="v3-sheet v3-sheet-sm">
           <button class="v3-sheet-x" id="v3-reuse-x" type="button" aria-label="关闭">×</button>
-          <h2 id="v3-reuse-h">沿用其他场次的画像？</h2>
-          <p class="v3-reuse-desc" id="v3-reuse-desc"></p>
-          <button class="v3-btn" id="v3-reuse-ok" type="button">沿用这份画像</button>
+          <h2 id="v3-reuse-h">是否沿用已有画像？</h2>
+          <button class="v3-btn" id="v3-reuse-ok" type="button">沿用已有画像</button>
           <button class="v3-btn ghost" id="v3-reuse-refill" type="button">重填本场</button>
           <button class="v3-skip" id="v3-reuse-cancel" type="button">取消</button>
         </section>
@@ -5909,13 +5907,8 @@ body.cs-app-open .sh-collect-bar{display:none !important}
   function openReuseSheet(targetEid, src){
     if (!src || !src.event_id) return;
     reuseCtx = {targetEid:targetEid, sourceEid:String(src.event_id), busy:false};
-    var desc = byId('v3-reuse-desc');
-    if (desc){
-      desc.textContent = '沿用「' + eventNameOf(src.event_id === targetEid ? '' : src.event_id)
-        + '」的画像到「' + eventNameOf(targetEid) + '」';
-    }
     var ok = byId('v3-reuse-ok');
-    if (ok){ ok.disabled = false; ok.textContent = '沿用这份画像'; }
+    if (ok){ ok.disabled = false; ok.textContent = '沿用已有画像'; }
     var wrap = byId('v3-reuse-wrap');
     if (wrap) wrap.hidden = false;
   }
@@ -5927,8 +5920,8 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     var ok = byId('v3-reuse-ok');
     if (ok){ ok.disabled = true; ok.textContent = '正在保存…'; }
     pullProfileInfo(ctx.sourceEid).then(function(info){
-      if (!info || !info.ok) throw new Error('来源场次画像读取失败，请重试');
-      if (!info.doc) throw new Error('来源场次没有可沿用的画像');
+      if (!info || !info.ok) throw new Error('画像读取失败，请重试');
+      if (!info.doc) throw new Error('没有可沿用的画像');
       var copy = JSON.parse(JSON.stringify(info.doc));
       copy.fair_id = ctx.targetEid;
       return fetch('/api/fair/profile', {
@@ -5964,7 +5957,7 @@ body.cs-app-open .sh-collect-bar{display:none !important}
       ctx.busy = false;
       if (reuseCtx === ctx){
         var b = byId('v3-reuse-ok');
-        if (b){ b.disabled = false; b.textContent = '沿用这份画像'; }
+        if (b){ b.disabled = false; b.textContent = '沿用已有画像'; }
       }
       notice((err && err.message) || '沿用失败，请重试', 'warn', 4500);
     });

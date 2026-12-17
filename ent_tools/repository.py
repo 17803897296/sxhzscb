@@ -172,6 +172,25 @@ def connect(path=None, row_factory=True):
         con.close()
 
 
+@contextmanager
+def connect_ro(path=None, row_factory=True):
+    """只读连接：不建库、不复制种子、不提交事务；库不存在/为空立即报错。"""
+    import pathlib
+    p = os.path.abspath(str(path or LIVE_DB))
+    if not os.path.isfile(p):
+        raise FileNotFoundError("只读库不存在：%s" % p)
+    if os.path.getsize(p) == 0:
+        raise ValueError("只读库为空文件：%s" % p)
+    uri = pathlib.Path(p).as_uri() + "?mode=ro"
+    con = sqlite3.connect(uri, uri=True)
+    if row_factory:
+        con.row_factory = sqlite3.Row
+    try:
+        yield con
+    finally:
+        con.close()
+
+
 def rows(path, sql, params=()):
     """查询 → list[dict]。页面/报告要的是能直接 json 化的字典。"""
     with connect(path) as con:
