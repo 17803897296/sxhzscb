@@ -69,22 +69,37 @@ class ReminderStoreTests(_IsoBase):
         self.assertEqual([x["id"] for x in after], [m2["id"]])
         self.assertEqual(message_store.list_messages_any([]), [])
 
-    def test_reminder_recipients_union_and_multiple_reminders(self):
+    def test_reminder_recipients_strict_reserved_and_multiple_reminders(self):
         RS.subscribe("u_res", self.e1)
         RS.set_new_event_pref("u_pref", True)
         RS.set_new_event_pref("u_off", False)
         m1 = message_store.create_message(self.e1, "提醒一", "正文一")
         out1 = RS.notify_reminder(self.e1, "提醒一", "正文一",
                                   message_id=m1["id"])
-        self.assertEqual(out1["recipients"], 2)
-        self.assertEqual(out1["notified"], 2)
+        self.assertEqual(out1["audience"], "reserved")
+        self.assertEqual(out1["recipients"], 1)
+        self.assertEqual(out1["notified"], 1)
         m2 = message_store.create_message(self.e1, "提醒二", "正文二")
         out2 = RS.notify_reminder(self.e1, "提醒二", "正文二",
                                   message_id=m2["id"])
-        self.assertEqual(out2["notified"], 2)
+        self.assertEqual(out2["recipients"], 1)
+        self.assertEqual(out2["notified"], 1)
         self.assertEqual(len(RS.list_user_notifications("u_res")), 2)
-        self.assertEqual(len(RS.list_user_notifications("u_pref")), 2)
+        self.assertEqual(RS.list_user_notifications("u_pref"), [])
         self.assertEqual(RS.list_user_notifications("u_off"), [])
+
+        # 只有显式的新场预约提醒才并入全局新场次订阅者。
+        m3 = message_store.create_message(self.e1, "新场提醒", "正文三")
+        out3 = RS.notify_reminder(self.e1, "新场提醒", "正文三",
+                                  message_id=m3["id"], audience="new_event")
+        self.assertEqual(out3["audience"], "new_event")
+        self.assertEqual(out3["recipients"], 2)
+        self.assertEqual(out3["notified"], 2)
+        self.assertEqual(len(RS.list_user_notifications("u_pref")), 1)
+        self.assertEqual(len(RS.list_user_notifications("u_res")), 3)
+        self.assertEqual(RS.list_user_notifications("u_off"), [])
+        with self.assertRaises(ValueError):
+            RS.notify_reminder(self.e1, "x", "y", audience="bogus")
 
 
 class ReminderApiTests(_IsoBase):
@@ -186,7 +201,7 @@ class ReminderApiTests(_IsoBase):
             cookie=maint)
         self.assertEqual(code, 400)
 
-    def test_event_message_reaches_reservers_and_pref_once_via_scope_all(self):
+    def test_event_message_reaches_reservers_only_and_pref_excluded(self):
         stu_res = self.cookies["stu_r1"]
         stu_pref = self.cookies["stu_r2"]
         stu_plain = self.cookies["stu_r3"]
@@ -200,8 +215,9 @@ class ReminderApiTests(_IsoBase):
             {"event_id": self.e1, "title": "场次提醒", "body": "请准时参加"},
             cookie=maint)
         self.assertEqual(code, 201, out)
-        self.assertEqual(out["recipients"], 2)
-        self.assertEqual(out["notified"], 2)
+        self.assertEqual(out["audience"], "reserved")
+        self.assertEqual(out["recipients"], 1)
+        self.assertEqual(out["notified"], 1)
         code, m, _ = self._req(
             "GET", "/api/fair/messages?event_id=%s" % self.e1, cookie=stu_res)
         titles = [it["title"] for it in m["items"]]
@@ -213,9 +229,9 @@ class ReminderApiTests(_IsoBase):
             cookie=stu_pref)
         self.assertEqual(code, 200)
         got = [it for it in m["items"]
-               if it["event_id"] == self.e1 and it["title"] == "场次提醒"]
-        self.assertEqual(len(got), 1)
-        self.assertLess(int(got[0]["id"]), 0)
+               if int(it["id"]) < 0 and it["event_id"] == self.e1
+               and it["title"] == "场次提醒"]
+        self.assertEqual(got, [], "全局新场订阅者不应收到本场临时变更个人通知")
         code, m, _ = self._req(
             "GET", "/api/fair/messages?event_id=%s" % self.e2, cookie=stu_plain)
         self.assertEqual(m["items"], [])
@@ -228,8 +244,12 @@ class ReminderApiTests(_IsoBase):
             cookie=stu_pref)
         titles = [it["title"] for it in m["items"]
                   if int(it["id"]) < 0 and it["event_id"] == self.e1]
-        self.assertEqual(titles.count("场次提醒"), 1)
-        self.assertEqual(titles.count("第二次提醒"), 1)
+        self.assertNotIn("场次提醒", titles)
+        self.assertNotIn("第二次提醒", titles)
+        pref_uid = auth_srv.user_by_account("stu_r2")["user_id"]
+        pref_notes = RS.list_user_notifications(pref_uid)
+        self.assertEqual([n for n in pref_notes
+                          if str(n.get("kind") or "").startswith("reminder:")], [])
         code, m, _ = self._req(
             "GET", "/api/fair/messages?event_id=%s&scope=all" % self.e2,
             cookie=stu_res)
@@ -237,8 +257,16 @@ class ReminderApiTests(_IsoBase):
                if int(it["id"]) > 0 and it["event_id"] == self.e1]
         self.assertEqual(pub.count("场次提醒"), 1)
         self.assertEqual(pub.count("第二次提醒"), 1)
+        res_uid = auth_srv.user_by_account("stu_r1")["user_id"]
+        res_notes = RS.list_user_notifications(res_uid)
+        rem_titles = [n["title"] for n in res_notes
+                      if str(n.get("kind") or "").startswith("reminder:")]
+        self.assertEqual(rem_titles.count("场次提醒"), 1)
+        self.assertEqual(rem_titles.count("第二次提醒"), 1)
+        self.assertFalse(any(str(n.get("kind") or "").startswith("reminder:")
+                             for n in pref_notes))
 
-    def test_subscribe_existing_roster_sends_match_ready_cross_event(self):
+    def test_subscribe_existing_roster_no_early_match_ready(self):
         stu = self.cookies["stu_r1"]
         roster_store.set_names(self.e1, ["甲企业", "乙企业"], {}, {})
         code, d, _ = self._req(
@@ -246,18 +274,22 @@ class ReminderApiTests(_IsoBase):
             {"event_id": self.e1, "action": "subscribe"}, cookie=stu)
         self.assertEqual(code, 200)
         self.assertTrue(d["subscribed"])
-        notes = RS.list_user_notifications(
-            auth_srv.user_by_account("stu_r1")["user_id"])
+        uid = auth_srv.user_by_account("stu_r1")["user_id"]
+        notes = RS.list_user_notifications(uid)
         self.assertEqual(len(notes), 1)
-        self.assertEqual(notes[0]["kind"], "match_ready")
-        self.assertIn("匹配结果已就绪", notes[0]["title"])
+        self.assertEqual(notes[0]["kind"], "reserve_ack")
+        self.assertFalse(any(str(n.get("kind") or "").startswith("match_ready")
+                             for n in notes),
+                         "预约成功不得提前发送匹配结果通知")
         code, m, _ = self._req(
             "GET", "/api/fair/messages?event_id=%s&scope=all" % self.e2,
             cookie=stu)
         got = [it for it in m["items"]
                if int(it["id"]) < 0 and it["event_id"] == self.e1]
         self.assertEqual(len(got), 1)
-        self.assertIn("匹配结果已就绪", got[0]["title"])
+        self.assertEqual(got[0]["kind"], "reserve_ack")
+        self.assertEqual(got[0]["category"], "reserve")
+        self.assertNotIn("匹配结果已就绪", got[0]["title"])
         code, m, _ = self._req(
             "GET", "/api/fair/messages?event_id=%s" % self.e2, cookie=stu)
         self.assertEqual([it for it in m["items"] if int(it["id"]) < 0], [])

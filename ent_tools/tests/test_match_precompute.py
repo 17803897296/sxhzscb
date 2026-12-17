@@ -26,6 +26,7 @@ sys.path.insert(0, ROOT)
 import auth_srv  # noqa: E402
 import fair_server as S  # noqa: E402
 import repository  # noqa: E402
+import roster_store  # noqa: E402
 
 DOCS = {
     "E1": {"event_id": "E1", "updated_at": "2026-12-17 10:00:00",
@@ -45,13 +46,32 @@ def _get_profile(uid, event_id=None, db=None):
 
 def _preview(doc):
     return {"rows": [], "weights": {}, "profile": {},
-            "stats": {}, "active_fair_id": doc.get("fair_id")}
+            "stats": {}, "active_fair_id": doc.get("fair_id"),
+            "roster": {"count": 1, "pending": False}}
 
 
 class MatchPrecomputeCore(unittest.TestCase):
     def setUp(self):
         self.td = tempfile.TemporaryDirectory()
         self.addCleanup(self.td.cleanup)
+        self.dbt = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dbt.cleanup)
+        self.db = os.path.join(self.dbt.name, "isolated.db")
+        self._old = (repository.LIVE_DB, repository._live_ready, auth_srv.DB)
+        repository.LIVE_DB = self.db
+        repository._live_ready = True
+        auth_srv.DB = self.db
+        self.addCleanup(self._restore_db)
+        auth_srv.init()
+        with repository.connect() as con:
+            for eid in ("E1", "E2"):
+                con.execute(
+                    "INSERT INTO events(event_id,name,school,held_on,db_path,"
+                    "status,created_at) VALUES(?,?,?,?,?,'open',?)",
+                    (eid, "隔离场次 " + eid, "测试大学", "2026-12-20", "",
+                     "2026-12-17 10:00:00"))
+        roster_store.set_names("E1", ["甲企业"], {}, {})
+        roster_store.set_names("E2", ["乙企业"], {}, {})
         with S._USER_GEN_LOCK:
             S._USER_GEN.clear()
         self.preview = mock.Mock(side_effect=_preview)
@@ -68,6 +88,9 @@ class MatchPrecomputeCore(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(self._clear_gen)
+
+    def _restore_db(self):
+        repository.LIVE_DB, repository._live_ready, auth_srv.DB = self._old
 
     def _clear_gen(self):
         deadline = time.time() + 5
@@ -149,16 +172,32 @@ class MatchPrecomputeCore(unittest.TestCase):
         self.assertEqual(self.preview.call_count, 0)
         self.assertEqual(self._files(), [])
 
-    def test_roster_worker_precomputes_before_notify(self):
+    def test_roster_worker_precomputes_without_ready_notify(self):
         order = []
         with mock.patch.object(S.fair_bridge, "build", lambda *a, **k: {"ok": True}), \
                 mock.patch.object(S, "_pregenerate_event_payloads",
                                   lambda fid: order.append(("pregen", fid)) or 2), \
                 mock.patch.object(S, "_roster_ready_notify",
-                                  lambda fid: order.append(("notify", fid)) or {"notified": 1}):
+                                  side_effect=AssertionError("should not notify")):
             S._roster_rebuild_worker("E1")
-        self.assertEqual(order, [("pregen", "E1"), ("notify", "E1")])
+        self.assertEqual(order, [("pregen", "E1")])
         self.assertEqual(S._ROSTER_REBUILD.get("pregen"), 2)
+        self.assertIsNone(S._ROSTER_REBUILD.get("notify"))
+        self.assertIsNone(S._ROSTER_REBUILD.get("notify_error"))
+        self.assertFalse(S._ROSTER_REBUILD.get("busy"))
+
+    def test_roster_worker_pregen_failure_does_not_notify(self):
+        def boom(fid):
+            raise RuntimeError("pregen failed")
+
+        with mock.patch.object(S.fair_bridge, "build", lambda *a, **k: {"ok": True}), \
+                mock.patch.object(S, "_pregenerate_event_payloads", side_effect=boom), \
+                mock.patch.object(S, "_roster_ready_notify",
+                                  side_effect=AssertionError("should not notify")):
+            S._roster_rebuild_worker("E1")
+        self.assertIsNone(S._ROSTER_REBUILD.get("notify"))
+        self.assertIsNone(S._ROSTER_REBUILD.get("notify_error"))
+        self.assertIn("pregen failed", S._ROSTER_REBUILD.get("pregen_error") or "")
         self.assertFalse(S._ROSTER_REBUILD.get("busy"))
 
 
@@ -333,8 +372,16 @@ class MatchPrecomputeApi(unittest.TestCase):
                          ["u_a", "u_b"])
         self.assertEqual(S.reservation_store.list_user_ids(e2), ["u_a"])
         S.reservation_store.unsubscribe("u_a", self.e1)
-        with mock.patch.object(S.auth_srv, "get_profile",
-                               lambda uid, eid=None: {"event_id": eid} if uid == "u_b" else None):
+        roster_store.set_names(self.e1, ["甲企业"], {}, {})
+        ready = {"ok": True, "rows": [],
+                 "roster": {"count": 1, "pending": False}}
+        prof = lambda uid, eid=None: (
+            {"event_id": eid, "updated_at": "2026-12-17 10:00:00",
+             "document": {"fair_id": eid}} if uid == "u_b" else None)
+        with mock.patch.object(S.auth_srv, "get_profile", prof), \
+                mock.patch.object(S.fair_bridge, "build_preview",
+                                  return_value=ready), \
+                mock.patch.object(S.clue_inject, "inject", lambda p: None):
             self.assertEqual(S._pregenerate_event_payloads(self.e1), 1)
 
 

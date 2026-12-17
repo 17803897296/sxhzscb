@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import time
 import sys
 import threading
 import traceback
@@ -241,6 +242,13 @@ def apply_results(got, now=None, baseline=None):
             n = _to_int(it.get("roster_count")) if kind == "event" else None
             basis = str(it.get("final_basis") or "") if kind == "event" else ""
             deadline = str(it.get("signup_deadline") or "") if kind == "event" else ""
+            # 名单完整性防线：只有公告明确给出名单（announcement_list）才算定稿。
+            # 报名截止/旧数据声称 final 的，一律降级为 closed（已截止）或 rolling，
+            # 不据此创建“名单已定稿”待办，也不覆盖已登记的完整版本。
+            if kind == "event" and state == "final" and basis != "announcement_list":
+                passed_hint = bool(it.get("deadline_passed")) or basis == "deadline"
+                state = "closed" if passed_hint else "rolling"
+                basis = ""
             date = str(it.get("date") or "").strip()
             meta = str(it.get("meta") or "").strip()
             source = str(it.get("source") or "").strip()
@@ -604,7 +612,7 @@ def send_reservation_reminder(task_id, created_by="", created_by_name="",
         created_by_name=str(created_by_name or ""))
     out = reservation_store.notify_reminder(
         eid, draft["title"], draft["body"],
-        message_id=item["id"], now=now)
+        message_id=item["id"], now=now, audience="new_event")
     cur_task = get_task(task["id"])
     if cur_task and cur_task.get("status") == "open":
         close_task(task["id"], "done")
@@ -805,8 +813,13 @@ def close_roster_tasks(event_id, count=0, now=None):
     return closed
 
 
-def fetch_source_roster_names(zphid, max_pages=10, fetcher=None):
-    """从 91job 拉取该场次来源名单（企业名列表，按出现顺序去重）；只读。"""
+def fetch_source_roster_rows(zphid, max_pages=10, fetcher=None, fetched_at=None):
+    """从 91job 拉取该场次名单的结构化原文；返回 (rows, meta)，只读。
+
+    保留能取得的字段：企业名 dwmc、展位 zwh、人数 zprs、展位数 zws、岗位原文
+    zwxx；投递方式接口未提供时留空，不臆造。meta 记录页数/截断/声明合计/重复，
+    缺页或与声明合计不符都不算完整名单。
+    """
     zid = str(zphid or "").strip()
     if not zid:
         raise ValueError("缺少 91job 来源编号（zphid），无法自动拉取名单。")
@@ -816,10 +829,13 @@ def fetch_source_roster_names(zphid, max_pages=10, fetcher=None):
     except (TypeError, ValueError):
         max_pages = 10
     referer = fair_notices.JOB91 + "/recruitment/meetingList"
+    rows = []
     names = []
     seen = set()
     pages = 1
     done_pages = 0
+    reported_total = None
+    raw_records = 0
     for page in range(1, max_pages + 1):
         got = fetcher(fair_notices.JOB91_ROSTER,
                       payload={"current": page, "size": 200, "zphid": zid},
@@ -833,33 +849,105 @@ def fetch_source_roster_names(zphid, max_pages=10, fetcher=None):
         recs = result.get("records") or []
         if page == 1:
             pages = max(1, _to_int(result.get("pages")) or 1)
+            tot = result.get("total")
+            reported_total = _to_int(tot) if tot not in (None, "") else None
         done_pages = page
         for rec in recs:
             if not isinstance(rec, dict):
                 continue
             name = str(rec.get("dwmc") or rec.get("name") or "").strip()
-            if name and name not in seen:
+            if not name:
+                continue
+            raw_records += 1
+            head = _to_int(rec.get("zprs"))
+            rows.append({
+                "name": name,
+                "booth": str(rec.get("zwh") or "").strip(),
+                "headcount": head,
+                "zws": rec.get("zws"),
+                "positions": "" if rec.get("zwxx") is None else str(rec.get("zwxx") or ""),
+                "application": str(rec.get("application") or rec.get("tdfs")
+                                   or rec.get("apply_way") or "").strip(),
+                "source_row": raw_records,
+                "source": "江苏91job",
+            })
+            if name not in seen:
                 seen.add(name)
                 names.append(name)
         if not recs or page >= pages:
             break
     if not names:
         raise ValueError("来源名单为空（91job 暂未公布该场企业名单）。")
-    return names, {"pages": pages, "done_pages": done_pages,
-                   "truncated": pages > done_pages}
+    counts = {}
+    for r in rows:
+        counts[r["name"]] = counts.get(r["name"], 0) + 1
+    duplicates = [{"name": n, "rows": c} for n, c in counts.items() if c > 1]
+    truncated = pages > done_pages
+    total_mismatch = (reported_total is not None
+                      and int(reported_total) != raw_records)
+    complete = (not truncated) and (not total_mismatch) and bool(names)
+    return rows, {
+        "pages": pages,
+        "done_pages": done_pages,
+        "truncated": truncated,
+        "reported_total": reported_total,
+        "raw_records": raw_records,
+        "unique_companies": len(names),
+        "duplicates": duplicates,
+        "duplicate_count": sum(d["rows"] - 1 for d in duplicates),
+        "total_mismatch": total_mismatch,
+        "complete": complete,
+        "fetched_at": str(fetched_at or time.strftime("%Y-%m-%d %H:%M:%S")),
+        "source_url": (fair_notices.JOB91 + "/recruitment/meetingDetail?xxdm=00000&zphid="
+                       + urllib.parse.quote(zid)),
+    }
 
 
-def prefill_roster(task_id, event_id="", fetcher=None):
+def fetch_source_roster_names(zphid, max_pages=10, fetcher=None):
+    """兼容旧接口：企业名列表（按出现顺序去重）+ 页数/截断元信息；只读。"""
+    rows, meta = fetch_source_roster_rows(zphid, max_pages=max_pages, fetcher=fetcher)
+    names = []
+    seen = set()
+    for r in rows:
+        nm = r["name"]
+        if nm not in seen:
+            seen.add(nm)
+            names.append(nm)
+    return names, {
+        "pages": meta["pages"],
+        "done_pages": meta["done_pages"],
+        "truncated": meta["truncated"],
+        "reported_total": meta["reported_total"],
+        "raw_records": meta["raw_records"],
+        "complete": meta["complete"],
+    }
+
+
+def prefill_roster(task_id="", event_id="", fetcher=None):
     """拉取来源名单并与本场现有名单做差异对比（只读，不写库）。"""
-    task = get_task(task_id)
-    if task is None:
-        raise LookupError("待办不存在。")
-    payload = dict(task.get("payload") or {})
-    zphid = str(payload.get("zphid") or "").strip()
-    item_key = str(payload.get("item_key") or task.get("event_ref") or "").strip()
-    if not zphid and item_key.startswith("z:"):
-        zphid = item_key[2:]
+    tid = str(task_id or "").strip()
+    task = None
+    payload = {}
+    zphid = ""
+    item_key = ""
+    if tid:
+        task = get_task(tid)
+        if task is None:
+            raise LookupError("待办不存在。")
+        payload = dict(task.get("payload") or {})
+        zphid = str(payload.get("zphid") or "").strip()
+        item_key = str(payload.get("item_key") or task.get("event_ref") or "").strip()
+        if not zphid and item_key.startswith("z:"):
+            zphid = item_key[2:]
     eid = str(event_id or payload.get("event_id") or "").strip()
+    if not tid and eid:
+        # 学生预约里按场次直接拉来源名单：即使登记待办已关闭，仍可从场次来源关联取到 zphid。
+        with repository.connect() as con:
+            _ensure(con)
+            link = _link_for_event(con, eid)
+        if link:
+            zphid = str(link.get("zphid") or "").strip()
+            item_key = str(link.get("item_key") or "").strip()
     if not eid and item_key:
         with repository.connect() as con:
             _ensure(con)
@@ -875,7 +963,9 @@ def prefill_roster(task_id, event_id="", fetcher=None):
     if ev is None:
         raise ValueError("场次不存在。")
     if not zphid:
-        raise ValueError("这条待办没有 91job 来源编号（zphid），无法自动拉取名单，请手动导入。")
+        if tid:
+            raise ValueError("这条待办没有 91job 来源编号（zphid），无法自动拉取名单，请手动导入。")
+        raise ValueError("该场次没有关联 91job 来源编号（zphid），无法自动拉取名单，请手动导入。")
     names, meta = fetch_source_roster_names(zphid, fetcher=fetcher)
     existing = roster_store.get_names(eid)
     have = set(existing)
@@ -886,7 +976,7 @@ def prefill_roster(task_id, event_id="", fetcher=None):
         + urllib.parse.quote(zphid)
     return {
         "ok": True,
-        "task_id": task["id"],
+        "task_id": task["id"] if task else None,
         "event_id": eid,
         "event_name": str(ev.get("name") or ""),
         "zphid": zphid,

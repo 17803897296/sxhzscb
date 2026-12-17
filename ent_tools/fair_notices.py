@@ -793,12 +793,11 @@ def run_search(keyword=""):
             it["review_basis"] = info.get("review_basis") or ""
             it["review_due_passed"] = due_passed
             it["final_basis"] = ""
+            # 报名截止只是关闭信号，不是“名单已定稿”：仅公告明确给出名单
+            # （公告附件/学生端公示）才认定完整；截止后即使有人报名也只能算 closed。
             if audience == "student" and (has_list or (n or 0) > 0):
                 it["roster_state"] = "final"
                 it["final_basis"] = "announcement_list"
-            elif passed and (n or 0) > 0:
-                it["roster_state"] = "final"
-                it["final_basis"] = "deadline"
             elif passed:
                 it["roster_state"] = "closed"
             elif n is None:
@@ -807,6 +806,17 @@ def run_search(keyword=""):
                 it["roster_state"] = "empty"
             else:
                 it["roster_state"] = "rolling"
+            it["roster_complete"] = (it["final_basis"] == "announcement_list")
+            if it["roster_complete"]:
+                it["roster_incomplete_reason"] = ""
+            elif passed:
+                it["roster_incomplete_reason"] = "deadline_passed_no_list"
+            elif (n or 0) > 0:
+                it["roster_incomplete_reason"] = "deadline_only"
+            elif n is None:
+                it["roster_incomplete_reason"] = "roster_unknown"
+            else:
+                it["roster_incomplete_reason"] = "no_roster"
 
     allow_retro = _allow_retro(kw)
     notice_floor = today - _dt.timedelta(days=NOTICE_MAX_AGE_DAYS)

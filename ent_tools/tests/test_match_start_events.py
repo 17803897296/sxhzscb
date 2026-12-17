@@ -64,7 +64,7 @@ class EventCatalogTests(_IsoBase):
                 _ev("zr", "东南大学冬季双选会", state="rolling", n=5,
                     meta="2099-12-22 · 东南大学 · 体育馆"),
                 _ev("zf", "南京师范大学冬季双选会", state="final", n=8,
-                    final_basis="deadline",
+                    final_basis="announcement_list",
                     meta="2099-12-23 · 南京师范大学 · 体育馆"),
                 _ev("ze", "河海大学冬季双选会", state="empty",
                     meta="2099-12-24 · 河海大学 · 体育馆"),

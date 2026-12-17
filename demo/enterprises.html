@@ -175,6 +175,8 @@
     .reserve-count.zero { background: #EDF2F0; color: var(--muted); font-weight: 600; }
     .reserve-state { flex: 0 1 auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
     .reserve-state.ok { color: var(--ok); font-weight: 600; }
+    .reserve-state.warn { color: #946200; font-weight: 600; }
+    .reserve-state.err { color: var(--err); font-weight: 600; }
     .reserve-actions { display: flex; align-items: center; gap: 8px; flex: none; }
     .reserve-toggle { min-height: 36px; padding: 0 11px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--ink-2); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
     .reserve-toggle:hover { border-color: var(--accent); color: var(--accent-deep); }
@@ -182,6 +184,8 @@
     .reserve-send:hover:not(:disabled) { background: #06645B; border-color: #06645B; }
     .reserve-send:disabled { opacity: .52; cursor: not-allowed; }
     .reserve-send.is-done { border-color: var(--line); background: var(--surface-2); color: var(--muted); }
+    .reserve-preview { padding: 0 13px 10px; color: var(--muted); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+    .reserve-preview b { color: var(--ink-2); font-weight: 650; }
     .reserve-people { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding: 10px 13px 12px; }
     .reserve-person { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
     .reserve-person-main { flex: 1 1 220px; min-width: 0; }
@@ -191,7 +195,26 @@
     .reserve-tag { padding: 1px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-deep); font-size: 12px; font-weight: 600; white-space: nowrap; }
     .reserve-tag.muted { background: #EDF2F0; color: var(--muted); }
     .reserve-tag.sent { background: #E7F6EF; color: #0E7A4D; }
+    .reserve-tag.warn { background: #FFF4E5; color: #946200; }
+    .reserve-tag.err { background: #FDECEC; color: var(--err); }
     .reserve-empty { color: var(--muted); font-size: 13px; line-height: 1.55; }
+    .reserve-summary .rs-main { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; }
+    .rs-title { color: var(--ink); font-size: 20px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+    .rs-sub { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .reserve-filters { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); }
+    .reserve-filters button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+    .reserve-filters button[aria-pressed="true"] { background: var(--surface); color: var(--accent-deep); box-shadow: 0 1px 2px rgba(15,60,53,.08); }
+    .event-more { position: relative; flex: none; }
+    .event-more summary { list-style: none; min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--ink-2); font-size: 13px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+    .event-more summary::-webkit-details-marker { display: none; }
+    .event-more[open] summary { border-color: var(--accent); color: var(--accent-deep); }
+    .event-more-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 150px; padding: 6px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: var(--shadow); }
+    .event-more-menu button { width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
+    .event-more-menu button:hover { background: var(--accent-soft); color: var(--accent-deep); }
+    #eventWork.aside-closed { grid-template-columns: minmax(0, 1fr); }
+    @media (max-width: 970px) {
+      .reserve-summary .rs-main { grid-column: 1 / -1; }
+    }
 
     /* ── 运营待办（自动巡检 → 变化待办 → 人工确认） ─────────── */
     .ops-ops-card { margin: 0 0 20px; }
@@ -766,7 +789,28 @@
     <h1 class="work-title"><span class="work-title-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 20V6l9-2v16m0-11h5v11M8 9v1m3-2v1m-3 4v1m3-2v1"/></svg></span>场次工作台</h1>
   </section>
 
-  <section class="ops-overview" aria-label="当前场次与概览">
+  <section class="ops-overview reserve-summary" id="reserveSummary" aria-label="待完成预约总览">
+    <div class="rs-main">
+      <strong class="rs-title" id="rsTitle">正在加载预约…</strong>
+      <span class="rs-sub" id="rsSub">按有效预约逐人统计，已发送学生不计入</span>
+    </div>
+    <div class="ov-cell">
+      <span class="ov-k">待审核</span>
+      <strong class="ov-v ov-small" id="rsReview">—</strong>
+      <span class="ov-sub">需核对后再发</span>
+    </div>
+    <div class="ov-cell">
+      <span class="ov-k">处理中</span>
+      <strong class="ov-v ov-small" id="rsProcessing">—</strong>
+      <span class="ov-sub">结果生成/更新中</span>
+    </div>
+    <div class="ov-cell">
+      <span class="ov-k">等名单/待补画像</span>
+      <strong class="ov-v ov-small" id="rsWaiting">—</strong>
+      <span class="ov-sub">自动跟进</span>
+    </div>
+  </section>
+  <section class="ops-overview" id="opsOverview" aria-label="当前场次与概览" hidden>
     <div class="ops-event" id="eventField" hidden>
       <label class="ops-label" for="eventPick">当前场次</label>
       <div class="ops-event-controls">
@@ -790,21 +834,25 @@
     </div>
   </section>
   <nav class="work-nav" aria-label="工作区">
-    <button type="button" data-work="event" aria-pressed="true" aria-controls="eventWork">名单与提醒</button>
-    <button type="button" data-work="reserve" aria-pressed="false" aria-controls="reserveCard">学生预约</button>
+    <button type="button" data-work="event" aria-pressed="false" aria-controls="eventWork">名单与提醒</button>
+    <button type="button" data-work="reserve" aria-pressed="true" aria-controls="reserveCard">学生预约</button>
     <button type="button" data-work="patrol" aria-pressed="false" aria-controls="patrolWork">公告巡检<span id="taskCount" hidden></span></button>
     <button type="button" data-work="users" aria-pressed="false" aria-controls="userDbCard">账号管理</button>
   </nav>
 
-  <article class="ops-card reserve-card" id="reserveCard" hidden aria-label="学生预约">
+  <article class="ops-card reserve-card" id="reserveCard" aria-label="学生预约">
     <header class="ops-card-head">
       <div>
         <h2><span class="dot" aria-hidden="true">◎</span>学生预约</h2>
-        <p>名单发布后，可向预约学生发送匹配结果。</p>
+        <p>按有效预约列出全部待完成场次；发送前请核对可发人数与异常。</p>
       </div>
       <div class="ops-head-actions">
         <span class="ops-badge" id="reserveBadge" hidden></span>
-        <label class="userdb-check"><input type="checkbox" id="reserveAll"> 全部场次</label>
+        <div class="reserve-filters" id="reserveFilters" role="group" aria-label="预约筛选">
+          <button type="button" data-filter="pending" aria-pressed="true">待完成</button>
+          <button type="button" data-filter="review" aria-pressed="false">只看待审核</button>
+          <button type="button" data-filter="done" aria-pressed="false">已完成</button>
+        </div>
         <button class="btn-ghost btn-sm" id="reserveRefresh" type="button">刷新</button>
       </div>
     </header>
@@ -812,7 +860,7 @@
     <div class="reserve-list" id="reserveList"></div>
   </article>
 
-  <div class="ops-main" id="eventWork">
+  <div class="ops-main aside-closed" id="eventWork" hidden>
     <!-- 名单导入块挂在这里（rosterOnly 模式）。企业岗位信息统一由采集端
          从公开来源获取，这一页不再接受企业自助粘贴岗位。 -->
     <section id="chat" class="ops-card roster-card" aria-label="导入参会名单">
@@ -821,31 +869,37 @@
           <h2>导入参会名单</h2>
           <p id="rosterTarget">目标学校：加载中…</p>
         </div>
-
+        <details class="event-more" id="eventMore">
+          <summary>更多</summary>
+          <div class="event-more-menu">
+            <button type="button" id="msgMoreBtn">发布临时变更</button>
+          </div>
+        </details>
       </header>
       <div class="ops-status roster-status" id="rosterStatus" role="status"></div>
     </section>
 
-    <aside class="ops-side" aria-label="场次提醒">
+    <aside class="ops-side" id="msgAside" aria-label="发布临时变更" hidden>
       <article class="ops-card" id="msgCard">
         <header class="ops-card-head">
           <div>
-            <h2><span class="dot" aria-hidden="true">✦</span>场次提醒</h2>
-            <p>发到本场学生消息中心</p>
+            <h2><span class="dot" aria-hidden="true">✦</span>发布临时变更</h2>
+            <p>仅通知本场有效预约学生，用于时间、地点、取消等例外</p>
           </div>
+          <button class="reserve-toggle" id="msgCloseBtn" type="button">收起</button>
         </header>
         <form class="msg-form" id="msgForm">
           <div class="msg-scope" id="msgScope">请先选择场次</div>
           <input class="ops-input" id="msgTitle" maxlength="80" required
-                 placeholder="提醒标题" aria-label="提醒标题">
+                 placeholder="临时变更标题" aria-label="临时变更标题">
           <textarea class="ops-textarea" id="msgBody" maxlength="500"
-                    placeholder="内容（可选）" aria-label="提醒内容"></textarea>
+                    placeholder="变更内容（可选）" aria-label="变更内容"></textarea>
           <div class="msg-form-foot">
             <div class="ops-status" id="msgStatus" role="status"></div>
-            <button class="btn-primary" id="msgSend" type="submit">发送提醒</button>
+            <button class="btn-primary" id="msgSend" type="submit">发布临时变更</button>
           </div>
         </form>
-        <div class="ops-list-head"><span>本场历史提醒</span></div>
+        <div class="ops-list-head"><span>本场临时变更记录</span></div>
         <div class="msg-history" id="msgHistory" aria-live="polite"></div>
       </article>
     </aside>
@@ -1381,11 +1435,24 @@
     const reserveRefresh = $("reserveRefresh");
     const reserveStatus = $("reserveStatus");
     const reserveList = $("reserveList");
+    const reserveSummary = $("reserveSummary");
+    const opsOverview = $("opsOverview");
+    const rsTitle = $("rsTitle");
+    const rsSub = $("rsSub");
+    const rsReview = $("rsReview");
+    const rsProcessing = $("rsProcessing");
+    const rsWaiting = $("rsWaiting");
+    const msgAside = $("msgAside");
+    const eventWork = $("eventWork");
+    const msgCloseBtn = $("msgCloseBtn");
+    const msgMoreBtn = $("msgMoreBtn");
+    const eventMore = $("eventMore");
     const ROLE_LABELS = { maintainer: "维护者", admin: "管理员", reviewer: "审核员", student: "学生" };
 
     const eventMap = new Map();
     let eventsLoaded = false;
     let activeEid = "";
+    let currentWorkKey = "reserve";
     let noticeTimer = null;
     let noticeSeq = 0;
     let msgLoadSeq = 0;
@@ -1405,20 +1472,49 @@
     let reserveItems = [];
     let reserveLoading = false;
     let reserveLoaded = false;
+    let reserveReqSeq = 0;
+    let reserveFilter = "pending";
     const reserveOpen = new Set();
     const reserveSending = new Set();
+    const reserveImporting = new Set();
+    let opsPipelineActive = false;
+    const opsApproving = new Set();
+    const pipelineRetrying = new Set();
     const workButtons = document.querySelectorAll(".work-nav button");
     function showWork(key) {
+      currentWorkKey = key;
       workButtons.forEach(button => {
         const selected = button.dataset.work === key;
         button.setAttribute("aria-pressed", String(selected));
-        $(button.getAttribute("aria-controls")).hidden = !selected;
+        const target = $(button.getAttribute("aria-controls"));
+        if (target) target.hidden = !selected;
       });
+      if (opsOverview) opsOverview.hidden = key === "reserve";
+      if (reserveSummary) reserveSummary.hidden = key !== "reserve";
+      if (eventField) eventField.hidden = key === "reserve" || !eventsLoaded;
       if (key === "users" && !usersLoaded && !userDbRefresh.disabled) loadUsers();
       if (key === "reserve") loadReservations(reserveLoaded);
+      if (key !== "event") setMsgAside(false);
     }
     workButtons.forEach(button => button.addEventListener("click", () => showWork(button.dataset.work)));
-    $("reserveAll").addEventListener("change", renderReservations);
+    document.querySelectorAll("#reserveFilters button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        reserveFilter = btn.dataset.filter || "pending";
+        document.querySelectorAll("#reserveFilters button").forEach(b => {
+          b.setAttribute("aria-pressed", String(b === btn));
+        });
+        renderReservations();
+      });
+    });
+    if (msgMoreBtn) msgMoreBtn.addEventListener("click", () => {
+      if (eventMore) eventMore.open = false;
+      setMsgAside(true);
+    });
+    if (msgCloseBtn) msgCloseBtn.addEventListener("click", () => setMsgAside(false));
+    document.addEventListener("click", ev => {
+      if (!eventMore || !eventMore.open) return;
+      if (!eventMore.contains(ev.target)) eventMore.open = false;
+    });
     function fileReadPending() {
       return Array.from(document.querySelectorAll("#mfilelist .chip")).some(chip =>
         !chip.querySelector("b")?.nextSibling || chip.textContent.endsWith("解析中…"));
@@ -1478,13 +1574,44 @@
           : "未选择场次";
       }
       if (msgScope) {
-        msgScope.textContent = eid ? "发送到：" + eventLabel(m, eid) : "请先选择场次";
+        updateMsgScopeForActive();
       }
       if (typeof window.__fairApplyRosterAvailability === "function") {
         window.__fairApplyRosterAvailability();
       }
       renderUsers();
       if (reserveLoaded) renderReservations();
+    }
+
+    function reserveCountForEvent(eid) {
+      const it = reserveItems.find(x => String(x.event_id) === String(eid));
+      return it ? (Number(it.count) || 0) : 0;
+    }
+
+    function updateMsgScopeForActive() {
+      if (!msgScope) return;
+      const eid = activeEid || currentEid();
+      if (!eid) {
+        msgScope.textContent = "请先选择场次";
+        return;
+      }
+      const it = reserveItems.find(x => String(x.event_id) === String(eid));
+      const count = it ? (Number(it.count) || 0) : 0;
+      msgScope.textContent = reserveLoaded
+        ? "仅通知本场有效预约学生 · " + count + " 人（不含全局新场次订阅者）"
+        : "仅通知本场有效预约学生（人数以服务端核对为准）";
+    }
+
+    function setMsgAside(open) {
+      if (!msgAside || !eventWork) return;
+      msgAside.hidden = !open;
+      eventWork.classList.toggle("aside-closed", !open);
+      if (!open) return;
+      if (!reserveLoaded) loadReservations(true);
+      updateMsgScopeForActive();
+      if (msgTitle && !msgTitle.disabled) {
+        try { msgTitle.focus(); } catch (e) {}
+      }
     }
 
     window.__fairApplyRosterAvailability = function () {
@@ -1593,114 +1720,321 @@
       return el;
     }
 
-    function reserveStateInfo(it) {
+    function canViewReservationStudents() {
+      return meRole === "maintainer" || meRole === "admin";
+    }
+
+    function reserveCountTexts(it) {
       const count = Number(it.count) || 0;
-      const roster = Number(it.roster_count) || 0;
       const sent = Number(it.sent_count) || 0;
       const pending = Number(it.pending_count) || 0;
-      let text = "";
-      let kind = "";
-      if (count > 0) {
-        if (roster <= 0) {
-          text = "名单未下发";
-        } else if (sent > 0 && pending > 0) {
-          text = "已发送 " + sent + " / " + count + " 人";
-          kind = "ok";
-        } else if (sent > 0) {
-          text = "已发送 " + sent + " 人";
-          kind = "ok";
-        } else {
-          text = "名单已下发，待发送";
-        }
+      const sendable = Number(it.sendable_count) || 0;
+      const zeroHit = Number(it.zero_hit_sendable_count) || 0;
+      const profileMissing = Number(it.profile_missing_count) || 0;
+      const processing = Number(it.processing_count) || 0;
+      const failed = Number(it.failed_count) || 0;
+      const stale = Number(it.stale_count) || 0;
+      const unreadable = Number(it.unreadable_count) || 0;
+      const rosterMissing = Number(it.roster_missing_count) || 0;
+      const legacy = Number(it.legacy_count) || 0;
+      const parts = [count + " 人预约"];
+      if (sendable > 0) parts.push(sendable + " 人可发");
+      if (zeroHit > 0) parts.push("含 " + zeroHit + " 人零命中可通知");
+      if (profileMissing > 0) parts.push(profileMissing + " 人缺画像");
+      if (failed > 0) parts.push(failed + " 人生成失败");
+      if (unreadable > 0) parts.push(unreadable + " 人结果不可读");
+      if (processing > 0) parts.push(processing + " 人处理中");
+      if (stale > 0) parts.push(stale + " 人旧结果待重算");
+      if (rosterMissing > 0) parts.push(rosterMissing + " 人等名单");
+      if (legacy > 0) parts.push(legacy + " 人旧通知待核对");
+      if (sent > 0) parts.push(sent + " 人已发");
+      return { count, sent, pending, sendable, zeroHit, profileMissing, processing,
+        failed, stale, unreadable, rosterMissing, legacy, parts };
+    }
+
+    function reserveStateInfo(it) {
+      const c = reserveCountTexts(it);
+      if (it.expired_pending || it.expired) {
+        if (c.pending > 0) return { text: "已过期 · 未发 " + c.pending + " 人", kind: "err" };
+        return { text: "已过期", kind: "warn" };
       }
-      return { text, kind };
+      if (c.failed > 0 || c.unreadable > 0) {
+        return { text: "异常 " + (c.failed + c.unreadable) + " 人", kind: "err" };
+      }
+      if (it.review_needed || c.legacy > 0 || it.state === "review") {
+        return { text: "旧通知待核对 " + c.legacy + " 人", kind: "warn" };
+      }
+      if (c.sendable > 0) {
+        return { text: "可发送 " + c.sendable + " 人", kind: "" };
+      }
+      if (c.processing > 0 || c.stale > 0) {
+        return { text: "结果处理中", kind: "" };
+      }
+      if (!(Number(it.roster_count) > 0)) {
+        return { text: "名单未下发", kind: "" };
+      }
+      if (c.profileMissing > 0) {
+        return { text: "待补画像 " + c.profileMissing + " 人", kind: "" };
+      }
+      if (c.pending === 0 && c.count > 0) {
+        return { text: "已全部发送 " + c.sent + " 人", kind: "ok" };
+      }
+      if (c.sent > 0) {
+        return { text: "已发送 " + c.sent + " / " + c.count + " 人", kind: "ok" };
+      }
+      return { text: "待发送", kind: "" };
     }
 
     function reserveSendButtonState(it) {
       const eid = String(it.event_id || "");
       if (reserveSending.has(eid)) {
-        return { text: "发送中…", disabled: true, cls: "" };
+        return { text: "发送中…", disabled: true, cls: "", title: "正在核对并发送" };
+      }
+      if (it.expired || it.expired_pending) {
+        return { text: "已过期不发", disabled: true, cls: " is-done", title: "已过期场次不会自动或手动向学生发送" };
       }
       if (!(Number(it.roster_count) > 0)) {
-        return { text: "名单未下发", disabled: true, cls: "" };
+        return { text: "等名单", disabled: true, cls: "", title: "本场名单尚未下发" };
       }
       if (!(Number(it.count) > 0)) {
-        return { text: "发送匹配结果", disabled: true, cls: "" };
+        return { text: "暂无预约", disabled: true, cls: "", title: "本场暂无有效预约学生" };
       }
       if (!(Number(it.pending_count) > 0)) {
-        return { text: "已发送", disabled: true, cls: " is-done" };
+        return { text: "已全部发送", disabled: true, cls: " is-done", title: "本场有效预约学生已按当前版本全部发送" };
       }
-      return { text: "发送匹配结果", disabled: false, cls: "" };
+      if (Number(it.sendable_count) > 0) {
+        return { text: "发送给 " + Number(it.sendable_count) + " 人", disabled: false, cls: "", title: "只发送给核对后的当前可发学生，其余保留待办" };
+      }
+      if (Number(it.processing_count) > 0 || Number(it.stale_count) > 0) {
+        return { text: "等待结果", disabled: true, cls: "", title: "匹配结果仍在生成或待重算" };
+      }
+      if (Number(it.profile_missing_count) > 0) {
+        return { text: "待补画像", disabled: true, cls: "", title: "预约学生尚未填写本场画像" };
+      }
+      if (Number(it.failed_count) > 0 || Number(it.unreadable_count) > 0) {
+        return { text: "结果异常待处理", disabled: true, cls: "", title: "匹配结果生成失败或不可读，请先排查" };
+      }
+      if (Number(it.legacy_count) > 0) {
+        return { text: "旧通知待核对", disabled: true, cls: "", title: "存在旧版通知，需核对后再发送当前版本" };
+      }
+      return { text: "等待结果", disabled: true, cls: "", title: "暂无可发送的匹配结果" };
+    }
+
+    function reserveImportButtonState(it) {
+      const eid = String(it.event_id || "");
+      if (reserveImporting.has(eid)) {
+        return { text: "审批中…", disabled: true };
+      }
+      return { text: "通过并开始匹配", disabled: false };
+    }
+
+    function reserveResultTagInfo(sub) {
+      const status = String(sub.result_status || "");
+      const reason = String(sub.result_reason || "");
+      const make = (text, cls, title) => ({ text, cls, title: title || reason || text });
+      if (sub.sent) {
+        const time = sub.sent_at ? " " + shortTime(sub.sent_at) : "";
+        return make("已发送" + time + (sub.read ? " · 已读" : " · 未读"), "sent",
+          "当前版本已发送个人消息；已读状态由消息中心记录");
+      }
+      if (sub.legacy) {
+        if (status === "ready" || status === "zero_hit") {
+          return make("旧通知待核对 · 可补发当前版本", "warn",
+            "旧版通知不删除，仅在本场审核后按当前版本补发个人消息");
+        }
+        const label = status === "profile_missing" ? "缺本场画像"
+          : status === "pending" ? "处理中"
+          : status === "failed" ? "生成失败"
+          : status === "stale" ? "旧结果待重算"
+          : status === "unreadable" ? "结果不可读"
+          : status === "roster_missing" ? "等本场名单"
+          : "旧通知待核对";
+        return make("旧通知待核对 · " + label, status === "failed" || status === "unreadable" ? "err" : "warn");
+      }
+      if (status === "zero_hit") return make("合法零命中 · 可通知", "", "本场已匹配完，暂未找到符合条件的岗位");
+      if (status === "ready") return make("结果已就绪 · 可发送", "", "当前版本匹配结果可读且可发送");
+      if (status === "profile_missing") return make("缺本场画像", "warn", "学生未填写本场画像，无法生成匹配结果");
+      if (status === "pending") return make("结果处理中", "muted", "等待后台生成当前版本匹配结果");
+      if (status === "failed") return make("生成失败", "err", "当前版本匹配结果生成失败");
+      if (status === "stale") return make("旧结果待重算", "warn", "画像或名单已变化，旧结果需重算");
+      if (status === "unreadable") return make("结果不可读", "err", "匹配结果文件缺失或不可读");
+      if (status === "roster_missing") return make("等本场名单", "muted", "本场名单尚未发布");
+      return make("待核对", "muted");
+    }
+
+    function renderReserveSummary() {
+      if (!reserveLoaded) {
+        if (rsTitle) rsTitle.textContent = "正在加载预约…";
+        if (rsSub) rsSub.textContent = "按有效预约逐人统计，已发送学生不计入";
+        [rsReview, rsProcessing, rsWaiting].forEach(el => { if (el) el.textContent = "—"; });
+        return;
+      }
+      const pendingItems = reserveItems.filter(it =>
+        (Number(it.count) || 0) > 0 && (Number(it.pending_count) || 0) > 0);
+      const events = pendingItems.length;
+      const people = pendingItems.reduce((n, it) => n + (Number(it.pending_count) || 0), 0);
+      const sendable = pendingItems.reduce((n, it) => n + (Number(it.sendable_count) || 0), 0);
+      const missing = pendingItems.reduce((n, it) => n + (Number(it.profile_missing_count) || 0), 0);
+      const failed = pendingItems.reduce((n, it) => n + (Number(it.failed_count) || 0)
+        + (Number(it.unreadable_count) || 0), 0);
+      if (rsTitle) {
+        rsTitle.textContent = events > 0
+          ? events + " 场待完成，共 " + people + " 人次"
+          : "暂无待完成预约";
+      }
+      if (rsSub) {
+        if (!events) {
+          rsSub.textContent = "按有效预约逐人统计，已发送学生不计入";
+        } else {
+          const bits = [];
+          if (sendable > 0) bits.push(sendable + " 人次可发送");
+          if (missing > 0) bits.push(missing + " 人缺本场画像");
+          if (failed > 0) bits.push(failed + " 人结果异常");
+          if (!bits.length) bits.push("按有效预约逐人统计，已发送学生不计入");
+          rsSub.textContent = bits.join(" · ");
+        }
+      }
+      if (rsReview) {
+        const n = pendingItems.filter(it => it.review_needed
+          || Number(it.legacy_count) > 0 || it.state === "review").length;
+        rsReview.textContent = n + " 场";
+      }
+      if (rsProcessing) {
+        const n = pendingItems.filter(it => Number(it.processing_count) > 0
+          || Number(it.stale_count) > 0).length;
+        rsProcessing.textContent = n + " 场";
+      }
+      if (rsWaiting) {
+        const n = pendingItems.filter(it => !(Number(it.roster_count) > 0)
+          || Number(it.profile_missing_count) > 0).length;
+        rsWaiting.textContent = n + " 场";
+      }
     }
 
     function renderReservations() {
       reserveList.replaceChildren();
-      const all = $("reserveAll").checked;
-      const visible = all ? reserveItems : reserveItems.filter(it => String(it.event_id) === activeEid);
-      const total = visible.reduce((n, it) => n + (Number(it.count) || 0), 0);
+      renderReserveSummary();
       if (reserveLoaded) {
+        const pendingEvents = reserveItems.filter(it =>
+          (Number(it.count) || 0) > 0 && (Number(it.pending_count) || 0) > 0).length;
+        const pendingPeople = reserveItems.reduce((n, it) =>
+          n + ((Number(it.count) || 0) > 0 ? (Number(it.pending_count) || 0) : 0), 0);
         reserveBadge.hidden = false;
-        reserveBadge.textContent = (all ? "全部 " : "本场 ") + total + (all ? " 人次" : " 人");
+        reserveBadge.textContent = pendingEvents + " 场待完成 · " + pendingPeople + " 人次未发";
       } else {
         reserveBadge.hidden = true;
       }
-      if (!visible.length) {
-        reserveList.appendChild(reserveEl(
-          "div", "empty-note",
-          reserveLoaded ? (all ? "暂无预约记录。" : "本场暂无预约记录。") : "正在加载预约…"));
+      const sorted = reserveItems.filter(it => {
+        if ((Number(it.count) || 0) <= 0) return false;
+        const pending = Number(it.pending_count) || 0;
+        if (reserveFilter === "done") return pending === 0;
+        if (reserveFilter === "review") {
+          return pending > 0 && (it.review_needed || Number(it.legacy_count) > 0 || it.state === "review");
+        }
+        return pending > 0;
+      }).slice().sort((a, b) => {
+        const pa = Number.isFinite(Number(a.priority)) ? Number(a.priority) : 9;
+        const pb = Number.isFinite(Number(b.priority)) ? Number(b.priority) : 9;
+        return (pa - pb)
+          || String(a.held_on || "9999-99-99").localeCompare(String(b.held_on || "9999-99-99"))
+          || ((Number(b.pending_count) || 0) - (Number(a.pending_count) || 0))
+          || String(a.event_id || "").localeCompare(String(b.event_id || ""));
+      });
+      if (!sorted.length) {
+        const emptyText = !reserveLoaded ? "正在加载预约…"
+          : reserveFilter === "review" ? "暂无待审核场次。"
+          : reserveFilter === "done" ? "暂无已完成场次。"
+          : "暂无待完成预约。";
+        reserveList.appendChild(reserveEl("div", "empty-note", emptyText));
         return;
       }
-      visible.forEach((it, idx) => {
+      const canViewStudents = canViewReservationStudents();
+      sorted.forEach((it, idx) => {
         const eid = String(it.event_id || "");
-        const open = reserveOpen.has(eid);
+        const open = canViewStudents && reserveOpen.has(eid);
         const subs = Array.isArray(it.subscribers) ? it.subscribers : [];
-        const count = Number(it.count) || 0;
+        const c = reserveCountTexts(it);
         const box = reserveEl("div", "reserve-item" + (open ? " open" : ""));
         box.dataset.eventId = eid;
 
         const row = reserveEl("div", "reserve-row");
         const main = reserveEl("div", "reserve-main");
+        const metaSub = [];
+        if (it.school) metaSub.push(it.school);
+        metaSub.push(Number(it.roster_count) > 0 ? "名单 " + it.roster_count + " 家" : "名单未下发");
+        if (it.expired_pending) metaSub.push("已过期 · 未发 " + c.pending + " 人");
+        else if (it.expired) metaSub.push("已过期");
         main.append(
           reserveEl("div", "reserve-name", reserveEventTitle(it)),
-          reserveEl("div", "reserve-meta",
-            [it.school || "", it.roster_count
-              ? "名单 " + it.roster_count + " 家"
-              : "名单未下发"].filter(Boolean).join(" · "))
+          reserveEl("div", "reserve-meta", c.parts.join(" · ")),
+          reserveEl("div", "reserve-meta", metaSub.join(" · "))
         );
-        const countEl = reserveEl("span", "reserve-count" + (count ? "" : " zero"),
-          count + " 人预约");
+        const countEl = reserveEl("span", "reserve-count" + (c.pending ? "" : " zero"),
+          c.pending > 0 ? c.pending + " 人次未发" : "已全部发送");
         const st = reserveStateInfo(it);
         const stateEl = reserveEl("span", "reserve-state" + (st.kind ? " " + st.kind : ""),
           st.text);
 
         const actions = reserveEl("div", "reserve-actions");
-        const panelId = "reservePeople-" + idx;
-        const toggle = reserveEl("button", "reserve-toggle", open ? "收起名单" : "展开名单");
-        toggle.type = "button";
-        toggle.setAttribute("aria-expanded", String(open));
-        toggle.setAttribute("aria-controls", panelId);
-        toggle.addEventListener("click", () => {
-          if (reserveOpen.has(eid)) reserveOpen.delete(eid);
-          else reserveOpen.add(eid);
-          renderReservations();
-        });
-        const send = reserveEl("button", "reserve-send", "");
-        const sendState = reserveSendButtonState(it);
-        send.type = "button";
-        send.textContent = sendState.text;
-        send.className = "reserve-send" + sendState.cls;
-        send.disabled = sendState.disabled;
-        if (sendState.disabled && !reserveSending.has(eid)) {
-          send.title = !(Number(it.roster_count) > 0)
-            ? "请先在「名单与提醒」导入本场企业名单"
-            : (!(Number(it.count) > 0)
-              ? "本场暂无学生预约"
-              : "本场预约学生的匹配结果已全部发送");
+        const panelId = "reservePeople-" + eid.replace(/[^a-zA-Z0-9_-]/g, "_") + "-" + idx;
+        let toggle = null;
+        if (canViewStudents) {
+          toggle = reserveEl("button", "reserve-toggle", open ? "收起名单" : "展开名单");
+          toggle.type = "button";
+          toggle.setAttribute("aria-expanded", String(open));
+          toggle.setAttribute("aria-controls", panelId);
+          toggle.addEventListener("click", () => {
+            if (reserveOpen.has(eid)) reserveOpen.delete(eid);
+            else reserveOpen.add(eid);
+            renderReservations();
+          });
         }
-        send.addEventListener("click", () => sendReservationResults(it));
-        actions.append(toggle, send);
+        if (!(Number(it.roster_count) > 0)) {
+          const imp = reserveEl("button", "reserve-send", "");
+          const impState = reserveImportButtonState(it);
+          imp.type = "button";
+          imp.textContent = impState.text;
+          imp.disabled = impState.disabled || rosterBusy;
+          imp.title = "服务端核对来源名单并绑定本场版本，审批后后台补全并匹配本场预约学生";
+          imp.addEventListener("click", () => importReservationRoster(it));
+          if (toggle) actions.append(toggle);
+          actions.append(imp);
+        } else {
+          const send = reserveEl("button", "reserve-send", "");
+          const sendState = reserveSendButtonState(it);
+          send.type = "button";
+          send.textContent = sendState.text;
+          send.className = "reserve-send" + sendState.cls;
+          send.disabled = sendState.disabled;
+          if (sendState.title) send.title = sendState.title;
+          send.addEventListener("click", () => sendReservationResults(it));
+          if (toggle) actions.append(toggle);
+          actions.append(send);
+        }
         row.append(main, countEl, stateEl, actions);
         box.appendChild(row);
+
+        let previewText = "";
+        if (it.expired_pending) {
+          previewText = "已过期场次不自动发送；未发 " + c.pending + " 人保留待办。";
+        } else if (c.sendable > 0) {
+          previewText = "仅通知本次可发的 " + c.sendable + " 名有效预约学生";
+          if (c.pending > c.sendable) previewText += "，其余 " + (c.pending - c.sendable) + " 人保留待办";
+          if (c.legacy > 0) previewText += "（旧通知待核对 " + c.legacy + " 人，仅补发当前版本，旧消息保留）";
+          previewText += "。";
+        }
+        if (previewText) {
+          const preview = reserveEl("div", "reserve-preview");
+          preview.appendChild(reserveEl("b", "", "范围与预览："));
+          let noticePreview = it.ready_title || "匹配结果已就绪";
+          if (c.zeroHit > 0) {
+            noticePreview += "；零命中提示：" + (it.zero_hit_body || "本场已匹配完，暂未找到符合条件的岗位。");
+          } else if (it.ready_body) {
+            noticePreview += "：" + it.ready_body;
+          }
+          preview.appendChild(document.createTextNode(previewText + " 通知「" + noticePreview + "」"));
+          box.appendChild(preview);
+        }
 
         if (open) {
           const panel = reserveEl("div", "reserve-people");
@@ -1727,11 +2061,11 @@
                 sub.has_profile
                   ? "本场画像 " + (Number(sub.profile_completeness) || 0) + "%"
                   : "本场未填画像"));
-              tags.appendChild(reserveEl("span",
-                "reserve-tag" + (sub.sent ? " sent" : " muted"),
-                sub.sent
-                  ? "已发送" + (sub.sent_at ? " " + shortTime(sub.sent_at) : "")
-                  : "未发送"));
+              const info = reserveResultTagInfo(sub);
+              const statusTag = reserveEl("span",
+                "reserve-tag" + (info.cls ? " " + info.cls : ""), info.text);
+              if (info.title) statusTag.title = info.title;
+              tags.appendChild(statusTag);
               person.append(pm, tags);
               panel.appendChild(person);
             });
@@ -1740,10 +2074,11 @@
         }
         reserveList.appendChild(box);
       });
+      if (activeEid) updateMsgScopeForActive();
     }
 
     async function loadReservations(quiet) {
-      if (reserveLoading) return;
+      const seq = ++reserveReqSeq;
       reserveLoading = true;
       reserveRefresh.disabled = true;
       reserveRefresh.textContent = "刷新中…";
@@ -1754,63 +2089,219 @@
         });
         let d = null;
         try { d = await r.json(); } catch (e) {}
+        if (seq !== reserveReqSeq) return;
         if (!r.ok || !d || !d.ok) {
           const err = r.status === 401 ? "登录已失效，请重新登录。"
             : r.status === 403 ? "无权查看学生预约。"
             : (d && d.error) || "预约加载失败。";
           setStatus(reserveStatus, err, "err");
+          if (!reserveLoaded) {
+            reserveItems = [];
+            reserveLoaded = true;
+            renderReservations();
+          }
           return;
         }
         reserveItems = Array.isArray(d.items) ? d.items : [];
         reserveLoaded = true;
         renderReservations();
-        setStatus(reserveStatus, "", "");
+        if (!quiet) setStatus(reserveStatus, "", "");
       } catch (e) {
+        if (seq !== reserveReqSeq) return;
         setStatus(reserveStatus, "预约加载失败，请检查服务连接。", "err");
       } finally {
-        reserveLoading = false;
-        reserveRefresh.disabled = false;
-        reserveRefresh.textContent = "刷新";
+        if (seq === reserveReqSeq) {
+          reserveLoading = false;
+          reserveRefresh.disabled = false;
+          reserveRefresh.textContent = "刷新";
+        }
+      }
+    }
+
+    function pipelinePreviewLines(pv, d) {
+      pv = pv || {};
+      const lines = [];
+      lines.push({ text: "场次：" + (pv.event_name || eventLabel(eventMap.get(pv.event_id), pv.event_id) || "未命名场次"), cls: "strong" });
+      lines.push("来源：" + (pv.source || "江苏91job")
+        + " · 抓取 " + (Number(pv.count) || 0) + " 家 / 原文 " + (Number(pv.raw_rows) || 0) + " 条"
+        + " · 共 " + (Number(pv.pages) || 1) + " 页（已取 " + (Number(pv.done_pages) || Number(pv.pages) || 1) + " 页）"
+        + (pv.truncated ? " · 未取完" : ""));
+      if (pv.reported_total !== null && pv.reported_total !== undefined) {
+        lines.push("来源声明合计 " + pv.reported_total + " 家 · 实取 " + (Number(pv.raw_records) || 0)
+          + " 条 · 去重后 " + (Number(pv.count) || 0) + " 家");
+      }
+      const added = Array.isArray(pv.added) ? pv.added : [];
+      const removed = Array.isArray(pv.removed) ? pv.removed : [];
+      const dupes = Array.isArray(pv.duplicates) ? pv.duplicates : [];
+      lines.push("本场现有 " + (Number(pv.existing_count) || 0) + " 家 · 新增 " + added.length
+        + " 家 · 移出 " + removed.length + " 家 · 保留 " + (Number(pv.kept) || 0) + " 家");
+      if (added.length) lines.push("将新增：" + added.slice(0, 5).join("、") + (added.length > 5 ? " 等" : ""));
+      if (removed.length) lines.push("将移出：" + removed.slice(0, 5).join("、") + (removed.length > 5 ? " 等" : ""));
+      if (dupes.length) lines.push("重复企业：" + dupes.slice(0, 3).map(x => x.name || x).join("、")
+        + (dupes.length > 3 ? " 等" : "") + "（共 " + dupes.length + " 项）");
+      const reasons = (d && Array.isArray(d.confirm_reasons) && d.confirm_reasons.length)
+        ? d.confirm_reasons : (Array.isArray(pv.confirm_reasons) ? pv.confirm_reasons : []);
+      if (reasons.length) {
+        lines.push({ box: true, text: "需要核对：\n· " + reasons.join("\n· ") });
+      }
+      lines.push("确认后由服务端写入本场岗位原文、展位与人数，并自动补全/匹配本场预约学生。学生个人结果仍需在本场预约页手动发送。");
+      return lines;
+    }
+
+    function pipelineApproveError(res) {
+      const code = String((res && res.code) || "");
+      if (code === "cancelled") return "已取消，名单未改动。";
+      if (code === "manual_required") {
+        return (res.error || "该来源暂不支持自动解析。")
+          + " 请到「名单与提醒」手动补充一次，写入后再审批匹配。";
+      }
+      if (code === "source_changed") return (res.error || "来源名单内容已变化。") + " 请重新点击通过并开始匹配。";
+      if (code === "roster_changed") return (res.error || "本场名单版本已变化。") + " 请重新核对后审批，旧结果未被覆盖。";
+      if (code === "source_incomplete") return (res.error || "来源名单不完整。") + " 上一个可用名单保持不变。";
+      if (code === "confirm_required") return "名单仍有异常未确认，已取消审批。";
+      return (res && res.error) || "名单审批失败，请检查服务连接后重试。";
+    }
+
+    async function confirmPipelineApproval(d) {
+      if (typeof window.__opsAskConfirm !== "function") return false;
+      try {
+        return await window.__opsAskConfirm({
+          title: "名单存在异常，确认后再通过？",
+          lines: pipelinePreviewLines(d.preview || {}, d),
+          okLabel: "确认异常并通过",
+          cancelLabel: "取消"
+        });
+      } catch (e) { return false; }
+    }
+
+    async function approveRoster(body) {
+      const send = async payload => {
+        const r = await fetch("/api/fair/roster/approve", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        return { r, d };
+      };
+      let out;
+      try {
+        out = await send(body);
+      } catch (e) {
+        return { ok: false, code: "network", error: "审批请求失败，请检查服务连接后重试。" };
+      }
+      if (out.r.status === 409 && out.d && out.d.code === "confirm_required") {
+        if (!out.d.draft_id) {
+          return { ok: false, code: "confirm_required", error: out.d.error || "名单存在异常未确认。", d: out.d };
+        }
+        const ok = await confirmPipelineApproval(out.d);
+        if (!ok) return { ok: false, code: "cancelled", error: "已取消，名单未改动。" };
+        const payload = Object.assign({}, body, {
+          draft_id: out.d.draft_id,
+          confirm_anomalies: true
+        });
+        try {
+          out = await send(payload);
+        } catch (e) {
+          return { ok: false, code: "network", error: "审批请求失败，请检查服务连接后重试。" };
+        }
+      }
+      if (!out.r.ok || !out.d || !out.d.ok) {
+        return {
+          ok: false,
+          code: (out.d && out.d.code) || "error",
+          error: (out.d && out.d.error) || ("名单审批失败（HTTP " + out.r.status + "）"),
+          d: out.d
+        };
+      }
+      return { ok: true, data: out.d };
+    }
+
+    function approvalDoneText(d) {
+      const tid = Number(d && d.task_id) || 0;
+      if (d && d.duplicate) {
+        return "相同输入已通过审批，复用同一后台任务 #" + tid + "，未重复创建。";
+      }
+      return "已通过审批：名单 " + (Number(d && d.count) || 0) + " 家已绑定本场版本并冻结，后台任务 #"
+        + tid + " 正在补全企业档案并逐人生成匹配。完成后回到本页发送。";
+    }
+
+    async function afterRosterApproved(d, statusEl) {
+      await loadOps(true);
+      await loadReservations(true);
+      if (activeEid && d && d.task && String(d.task.event_id || "") === activeEid) {
+        refreshRosterPill();
+      }
+      setStatus(statusEl, approvalDoneText(d), "ok");
+    }
+
+    async function importReservationRoster(it) {
+      const eid = String(it && it.event_id || "");
+      if (!eid || reserveImporting.has(eid)) return;
+      reserveImporting.add(eid);
+      renderReservations();
+      setStatus(reserveStatus, "服务端正在核对来源名单并审批本场…", "busy");
+      try {
+        const res = await approveRoster({ event_id: eid });
+        if (!res.ok) {
+          setStatus(reserveStatus, pipelineApproveError(res),
+            res.code === "cancelled" ? "" : "err");
+          return;
+        }
+        await afterRosterApproved(res.data, reserveStatus);
+      } catch (e) {
+        setStatus(reserveStatus, "名单审批失败，请检查服务连接后重试。", "err");
+      } finally {
+        reserveImporting.delete(eid);
+        renderReservations();
       }
     }
 
     async function sendReservationResults(it) {
       const eid = String(it && it.event_id || "");
       if (!eid || reserveSending.has(eid)) return;
-      const count = Number(it.count) || 0;
-      const pending = Number(it.pending_count) || 0;
-      const sent = Number(it.sent_count) || 0;
-      let ok = true;
-      if (typeof window.__opsAskConfirm === "function") {
-        try {
-          ok = await window.__opsAskConfirm({
-            title: "发送匹配结果？",
-            lines: [
-              { text: "场次：" + reserveEventTitle(it), cls: "strong" },
-              "本场企业名单：" + (Number(it.roster_count) || 0) + " 家已下发",
-              sent > 0
-                ? "预约学生：" + count + " 人（已发送 " + sent + " 人，本次发送 " + pending + " 人）"
-                : "预约学生：" + count + " 人",
-              "发送后，预约学生会在消息中心收到本场匹配结果已就绪的通知。"
-            ],
-            okLabel: "发送给 " + pending + " 人",
-            cancelLabel: "取消"
-          });
-        } catch (e) { ok = false; }
+      if (it.expired || it.expired_pending) {
+        setStatus(reserveStatus, "已过期场次不发送匹配结果。", "err");
+        return;
       }
-      if (!ok) return;
+      const pending = Number(it.pending_count) || 0;
+      const sendable = Number(it.sendable_count) || 0;
+      if (!(Number(it.roster_count) > 0) || !(pending > 0) || !(sendable > 0)) {
+        return;
+      }
+      const snapshot = String(it.snapshot || "");
+      if (!snapshot) {
+        setStatus(reserveStatus, "发送快照缺失，已刷新最新预约，请重新核对。", "err");
+        await loadReservations(true);
+        return;
+      }
       reserveSending.add(eid);
       renderReservations();
-      setStatus(reserveStatus, "正在向预约学生发送匹配结果…", "busy");
+      setStatus(reserveStatus,
+        "正在向 " + sendable + " 名有效预约学生发送当前版本匹配结果…", "busy");
       try {
         const r = await fetch("/api/fair/reservations/notify", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ event_id: eid })
+          body: JSON.stringify({ event_id: eid, snapshot: snapshot })
         });
         let d = null;
         try { d = await r.json(); } catch (e) {}
+        if (r.status === 409 || (d && d.code === "snapshot_changed")) {
+          if (d && d.snapshot && String(d.snapshot.event_id || "") === eid) {
+            const i = reserveItems.findIndex(x => String(x.event_id) === eid);
+            if (i >= 0) reserveItems[i] = d.snapshot;
+            else reserveItems.push(d.snapshot);
+            renderReservations();
+          }
+          setStatus(reserveStatus,
+            "名单或结果已变化，已刷新为最新状态，请重新核对后再发送。", "err");
+          await loadReservations(true);
+          return;
+        }
         if (!r.ok || !d || !d.ok) {
           const err = r.status === 401 ? "登录已失效，请重新登录。"
             : r.status === 403 ? "无权发送匹配结果。"
@@ -1819,9 +2310,26 @@
           return;
         }
         const n = Number(d.notified) || 0;
-        setStatus(reserveStatus, n > 0
-          ? "已向 " + n + " 名预约学生发送匹配结果。"
-          : "这些预约学生的匹配结果此前已发送。", "ok");
+        const already = Number(d.already) || 0;
+        const latest = (d && d.snapshot) || {};
+        if (latest && String(latest.event_id || "") === eid) {
+          const i = reserveItems.findIndex(x => String(x.event_id) === eid);
+          if (i >= 0) reserveItems[i] = latest;
+          renderReservations();
+        }
+        const remain = latest && latest.pending_count !== undefined
+          ? Number(latest.pending_count) || 0
+          : Math.max(0, pending - n);
+        let okMsg;
+        if (n > 0) {
+          okMsg = "已向 " + n + " 名有效预约学生发送当前版本匹配结果"
+            + (remain > 0 ? "；其余 " + remain + " 人保留待办。" : "；本场已全部发送。");
+        } else if (already > 0) {
+          okMsg = "这些学生已按当前版本发送过，无新增通知。";
+        } else {
+          okMsg = "没有可发送的学生，已刷新最新状态。";
+        }
+        setStatus(reserveStatus, okMsg, "ok");
         await loadReservations(true);
       } catch (e) {
         setStatus(reserveStatus, "发送失败，请检查服务连接。", "err");
@@ -2180,7 +2688,7 @@
       sentTitles = new Set(items.map(it => noticeReminderTitle(it.title || "")));
       syncNoticeButtons();
       if (!items.length) {
-        msgHistory.appendChild(messageEmptyNote(activeEid ? "当前场次暂无提醒" : "请先选择场次"));
+        msgHistory.appendChild(messageEmptyNote(activeEid ? "当前场次暂无临时变更" : "请先选择场次"));
         ovMsg.textContent = "—";
         ovMsgSub.textContent = activeEid ? "暂无记录" : "未选择场次";
         return;
@@ -2256,15 +2764,37 @@
         return;
       }
       if (!title) {
-        setStatus(msgStatus, "请填写提醒标题。", "err");
+        setStatus(msgStatus, "请填写临时变更标题。", "err");
         msgTitle.focus();
         return;
       }
+      const reserveItem = reserveItems.find(x => String(x.event_id) === String(target));
+      const audienceCount = reserveItem ? (Number(reserveItem.count) || 0) : 0;
+      const scopeText = reserveLoaded
+        ? "仅本场有效预约学生 · " + audienceCount + " 人（不含全局新场次订阅者）"
+        : "仅本场有效预约学生（人数以服务端核对为准，不含全局新场次订阅者）";
+      let ok = true;
+      if (typeof window.__opsAskConfirm === "function") {
+        try {
+          ok = await window.__opsAskConfirm({
+            title: "发布临时变更？",
+            lines: [
+              { text: "场次：" + eventLabel(eventMap.get(target) || {}, target), cls: "strong" },
+              "发送范围：" + scopeText,
+              "标题：" + title,
+              "正文：" + (body || "（无）")
+            ],
+            okLabel: "确认发布",
+            cancelLabel: "取消"
+          });
+        } catch (e) { ok = false; }
+      }
+      if (!ok) return;
       msgSending = true;
       msgSend.disabled = true;
-      msgSend.textContent = "发送中…";
+      msgSend.textContent = "发布中…";
       applyBusyLocks();
-      setStatus(msgStatus, "正在发送到本场消息中心…", "busy");
+      setStatus(msgStatus, "正在发布临时变更并写入本场消息…", "busy");
       try {
         const r = await fetch("/api/fair/messages", {
           method: "POST",
@@ -2280,8 +2810,8 @@
         }
         if (!r.ok || !d || !d.ok) {
           const err = r.status === 401 ? "登录已失效，请重新登录。"
-            : r.status === 403 ? "无权发送提醒。"
-            : (d && d.error) || "发送失败，请稍后重试。";
+            : r.status === 403 ? "无权发布临时变更。"
+            : (d && d.error) || "发布失败，请稍后重试。";
           setStatus(msgStatus, err, "err");
           return;
         }
@@ -2290,8 +2820,8 @@
         clearTimeout(msgSuccessTimer);
         const notified = Number(d.notified) || 0;
         const okMsg = notified > 0
-          ? "已发到本场消息中心，并推送给 " + notified + " 名预约/订阅学生。"
-          : "已发到本场消息中心。";
+          ? "已发布到本场消息中心，并通知 " + notified + " 名本场有效预约学生。"
+          : "已发布到本场消息中心；本场暂无其他有效预约学生，未产生个人通知。";
         setStatus(msgStatus, okMsg, "ok");
         msgSuccessTimer = setTimeout(() => {
           if (msgStatus.textContent === okMsg) setStatus(msgStatus, "", "");
@@ -2303,7 +2833,7 @@
         }
       } finally {
         msgSending = false;
-        msgSend.textContent = "发送提醒";
+        msgSend.textContent = "发布临时变更";
         applyBusyLocks();
       }
     });
@@ -2588,9 +3118,101 @@
       return /^https?:\/\//i.test(s) ? s : "";
     }
 
+    const PIPELINE_STAGE_LABELS = {
+      queued: "排队等待", enrich: "补全企业档案", matching: "逐人生成匹配",
+      done: "已结束", failed: "失败"
+    };
+
+    function pipelineStateInfo(p) {
+      const st = String(p && p.result_state || "");
+      if (st === "ready") return { text: "真实完成 · 可发送", cls: "ok" };
+      if (st === "zero") return { text: "真实完成 · 零命中可发送", cls: "ok" };
+      if (st === "failed") return { text: "失败 · 可重试", cls: "err" };
+      if (st === "superseded") return { text: "旧版已失效", cls: "warn" };
+      if (st === "incomplete") {
+        if (p && (p.status === "queued" || p.status === "running")) {
+          return { text: "未完成 · 后台处理中", cls: "busy" };
+        }
+        return { text: "未完成 · 无有效结果，不发通知", cls: "warn" };
+      }
+      return { text: "状态未知", cls: "" };
+    }
+
+    function pipelineProgressText(p) {
+      const pr = (p && p.progress) || {};
+      const parts = ["阶段：" + (PIPELINE_STAGE_LABELS[(p && p.stage) || pr.stage] || (p && p.stage) || "排队")];
+      if (Number(pr.enrich_total) > 0) {
+        parts.push("补全 " + (Number(pr.enrich_done) || 0) + "/" + Number(pr.enrich_total));
+      }
+      const counts = (p && p.counts) || {};
+      const totalUsers = Number(counts.total) || Number(pr.users_total) || 0;
+      const doneUsers = Number(counts.done) || Number(pr.users_done) || 0;
+      if (totalUsers > 0) parts.push("逐人核对 " + doneUsers + "/" + totalUsers);
+      return parts.join(" · ");
+    }
+
+    function pipelineStatsText(p) {
+      const s = (p && p.stats) || {};
+      const jobsTotal = (Number(s.event_jobs_present) || 0) + (Number(s.event_jobs_missing) || 0);
+      return "补全：命中 " + (Number(s.enrich_hit) || 0)
+        + " · 未命中 " + (Number(s.enrich_missed) || 0)
+        + " · 网络失败 " + (Number(s.enrich_network_failed) || 0)
+        + " · 资料不足 " + (Number(s.enrich_data_insufficient) || 0)
+        + " · 本场岗位缺失 " + (Number(s.event_jobs_missing) || 0) + "/" + jobsTotal;
+    }
+
+    function pipelineUsersText(p) {
+      const c = (p && p.counts) || {};
+      return "预约者：可发 " + (Number(c.ready) || 0)
+        + " · 零命中 " + (Number(c.zero_hit) || 0)
+        + " · 缺画像 " + (Number(c.profile_missing) || 0)
+        + " · 失败 " + (Number(c.failed) || 0)
+        + " · 待处理 " + ((Number(c.pending) || 0) + (Number(c.matching) || 0))
+        + " · 已取消/跳过 " + (Number(c.skipped) || 0);
+    }
+
+    async function retryPipelineTask(taskId) {
+      taskId = Number(taskId) || 0;
+      if (!taskId || pipelineRetrying.has(taskId)) return;
+      pipelineRetrying.add(taskId);
+      renderOps(lastOpsOverview);
+      setStatus(opsStatus, "正在重试任务 #" + taskId + " 的失败项…", "busy");
+      try {
+        const r = await fetch("/api/fair/pipeline/retry", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ task_id: taskId })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          if (r.status === 409 && d && d.code === "roster_changed") {
+            setStatus(opsStatus, "名单版本已变化，旧任务不能再重试；请重新通过名单审批。", "err");
+            await loadOps(true);
+            return;
+          }
+          setStatus(opsStatus, (d && d.error) || "重试提交失败。", "err");
+          return;
+        }
+        const st = (d.task && d.task.status) || "";
+        setStatus(opsStatus, st === "done" && !(Number((d.task || {}).counts && d.task.counts.failed) || 0)
+          ? "任务 #" + taskId + " 已无失败项，无需重试。"
+          : "已重新排队任务 #" + taskId + "，仅重试失败项，完成后刷新预约页。", "ok");
+        await loadOps(true);
+      } catch (e) {
+        setStatus(opsStatus, "重试提交失败，请检查服务连接。", "err");
+      } finally {
+        pipelineRetrying.delete(taskId);
+      }
+    }
+
+    let lastOpsOverview = null;
+
     function renderOps(ov) {
+      lastOpsOverview = ov;
       const h = (ov && ov.health) || {};
       const tasks = Array.isArray(ov && ov.tasks) ? ov.tasks : [];
+      const pipelines = Array.isArray(ov && ov.pipelines) ? ov.pipelines : [];
       const count = Number(ov && ov.open_count) || 0;
       $("taskCount").hidden = !count;
       $("taskCount").textContent = count ? String(count) : "";
@@ -2618,10 +3240,13 @@
           + (busy ? " · 正在巡检…" : ""), busy ? "busy" : "err");
       }
       opsTaskList.replaceChildren();
-      if (!tasks.length) {
+      if (!tasks.length && !pipelines.length) {
         opsTaskList.appendChild(messageEmptyNote(
           "暂无待办。巡检发现名单定稿、新场次或来源异常时会出现在这里。"));
         return;
+      }
+      if (!tasks.length) {
+        opsTaskList.appendChild(messageEmptyNote("暂无新的巡检待办。"));
       }
       for (const t of tasks) {
         const row = document.createElement("div");
@@ -2646,7 +3271,7 @@
           const linked = document.createElement("div");
           linked.className = "ops-task-meta";
           linked.textContent = "已登记场次：" + (tp.event_name || linkedEid)
-            + (linkedEid !== activeEid ? "（点击「预填来源名单」或顶部切换查看）" : "");
+            + "（无需切换顶部场次）";
           main.appendChild(linked);
         }
         const url = safeHttpUrl(tp.url);
@@ -2681,16 +3306,18 @@
         if (isEventTask && linkedEid && tp.zphid) {
           const pre = document.createElement("button");
           pre.type = "button";
-          pre.className = "btn-ghost btn-sm";
-          pre.textContent = "预填来源名单";
-          pre.addEventListener("click", () => prefillOpsRoster(t));
+          pre.className = "btn-primary btn-sm";
+          pre.textContent = opsApproving.has(linkedEid) ? "审批中…" : "通过并开始匹配";
+          pre.disabled = opsApproving.has(linkedEid);
+          pre.title = "服务端核对 91job 来源名单，绑定本场版本并创建后台补全/匹配任务";
+          pre.addEventListener("click", () => approveOpsRoster(t));
           actions.appendChild(pre);
         }
         const draft = tp.reminder;
         if (t.kind === "roster_final" && draft && draft.title) {
           const send = document.createElement("button");
           send.type = "button";
-          send.className = "btn-primary btn-sm";
+          send.className = "btn-ghost btn-sm";
           send.textContent = "发送提醒草稿";
           send.addEventListener("click", () => sendOpsReminder(t));
           actions.appendChild(send);
@@ -2711,6 +3338,120 @@
         row.appendChild(actions);
         opsTaskList.appendChild(row);
       }
+
+      if (pipelines.length) {
+        const head = document.createElement("div");
+        head.className = "ops-task-title";
+        head.textContent = "后台名单/匹配任务";
+        opsTaskList.appendChild(head);
+        for (const p of pipelines) {
+          const pid = Number(p.id) || 0;
+          const eid = String(p.event_id || "");
+          const ev = eventMap.get(eid) || {};
+          const row = document.createElement("div");
+          row.className = "ops-task ops-pipeline";
+          row.dataset.pipelineTaskId = String(pid);
+          row.dataset.eventId = eid;
+          const main = document.createElement("div");
+          main.className = "ops-task-main";
+          const title = document.createElement("div");
+          title.className = "ops-task-title";
+          title.textContent = "匹配任务 #" + pid + " · " + (ev.name || p.event_name || eid);
+          main.appendChild(title);
+          const meta = document.createElement("div");
+          meta.className = "ops-task-meta";
+          meta.textContent = pipelineProgressText(p) + " · 场次版本 " + (p.event_version || "—");
+          main.appendChild(meta);
+          const stats = document.createElement("div");
+          stats.className = "ops-task-meta";
+          stats.textContent = pipelineStatsText(p);
+          main.appendChild(stats);
+          const users = document.createElement("div");
+          users.className = "ops-task-meta";
+          users.textContent = pipelineUsersText(p);
+          main.appendChild(users);
+          if (p.error) {
+            const err = document.createElement("div");
+            err.className = "ops-task-meta";
+            err.textContent = "错误：" + p.error;
+            main.appendChild(err);
+          }
+          if (p.result_state === "superseded") {
+            const tip = document.createElement("div");
+            tip.className = "ops-task-meta";
+            tip.textContent = "旧版本结果已失效，不会覆盖当前版本，也不会发送通知；请重新通过名单审批。";
+            main.appendChild(tip);
+          }
+          const actions = document.createElement("div");
+          actions.className = "ops-task-actions";
+          const info = pipelineStateInfo(p);
+          const state = document.createElement("span");
+          state.className = "reserve-state" + (info.cls ? " " + info.cls : "");
+          state.textContent = info.text;
+          actions.appendChild(state);
+          if (p.notify_ready) {
+            const readyTag = document.createElement("span");
+            readyTag.className = "reserve-state ok";
+            readyTag.textContent = "真实完成，可到预约页发送";
+            actions.appendChild(readyTag);
+          } else if (p.result_state !== "superseded") {
+            const blockTag = document.createElement("span");
+            blockTag.className = "reserve-state";
+            blockTag.textContent = "未真实完成：不发通知";
+            actions.appendChild(blockTag);
+          }
+          if (eid && p.is_current === false && p.result_state !== "superseded") {
+            const staleTag = document.createElement("span");
+            staleTag.className = "reserve-state warn";
+            staleTag.textContent = "非当前版本";
+            actions.appendChild(staleTag);
+          }
+          if (p.status === "failed") {
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "btn-primary btn-sm";
+            retry.textContent = pipelineRetrying.has(pid) ? "重试中…" : "重试失败项";
+            retry.disabled = pipelineRetrying.has(pid) || p.is_current === false;
+            retry.title = "仅重置失败/未补全项，走同一任务入口；旧版本需重新审批";
+            retry.addEventListener("click", () => retryPipelineTask(pid));
+            actions.appendChild(retry);
+          }
+          row.appendChild(main);
+          row.appendChild(actions);
+          opsTaskList.appendChild(row);
+        }
+      }
+    }
+
+    async function approveOpsRoster(t) {
+      const tp = t.payload || {};
+      const target = String(tp.event_id || "").trim();
+      if (!target) {
+        setStatus(opsStatus, "请先点「登记为场次」，再通过名单审批。", "err");
+        return;
+      }
+      if (opsApproving.has(target)) return;
+      opsApproving.add(target);
+      renderOps(lastOpsOverview);
+      setStatus(opsStatus, "服务端正在核对来源名单并审批本场…", "busy");
+      try {
+        const res = await approveRoster({ task_id: t.id, event_id: target });
+        if (!res.ok) {
+          setStatus(opsStatus, pipelineApproveError(res),
+            res.code === "cancelled" ? "" : "err");
+          if (res.code === "source_changed" || res.code === "roster_changed" ||
+              res.code === "source_incomplete") {
+            await loadOps(true);
+          }
+          return;
+        }
+        await afterRosterApproved(res.data, opsStatus);
+      } catch (e) {
+        setStatus(opsStatus, "名单审批失败，请检查服务连接。", "err");
+      } finally {
+        opsApproving.delete(target);
+        renderOps(lastOpsOverview);
+      }
     }
 
     async function loadOps(silent) {
@@ -2729,9 +3470,18 @@
           setStatus(opsStatus, err, "err");
           return;
         }
+        const wasActive = opsPipelineActive;
+        const pipelines = Array.isArray(d.pipelines) ? d.pipelines : [];
+        const active = pipelines.some(p => p.status === "queued" || p.status === "running");
+        opsPipelineActive = active;
         renderOps(d);
+        if (wasActive && !active) {
+          await loadReservations(true);
+          refreshRosterPill();
+          setStatus(opsStatus, "后台匹配任务已结束，已刷新各场预约/结果状态；只有真实完成的任务可发送。", "ok");
+        }
         clearTimeout(opsPollTimer);
-        if (d.patrol && d.patrol.busy) {
+        if ((d.patrol && d.patrol.busy) || active) {
           opsPollTimer = setTimeout(() => { loadOps(true); }, 1500);
         }
       } catch (e) {
@@ -2778,22 +3528,24 @@
     }
 
     async function sendOpsReminder(t) {
-      const target = currentEid();
-      if (!target || !eventMap.has(target)) {
-        setStatus(opsStatus, "请先在顶部选择要发送的场次。", "err");
+      const tp = (t && t.payload) || {};
+      const target = String(tp.event_id || "").trim();
+      if (!target) {
+        setStatus(opsStatus, "请先点「登记为场次」，再发送本场提醒。", "err");
         return;
       }
-      const draft = (t.payload && t.payload.reminder) || {};
+      const draft = tp.reminder || {};
       if (!draft.title) return;
+      const targetName = eventLabel(eventMap.get(target), target);
       let ok = false;
       try {
         ok = await window.__opsAskConfirm({
           title: "发送提醒草稿？",
           lines: [
-            { text: "场次：" + eventLabel(eventMap.get(target), target), cls: "strong" },
+            { text: "场次：" + targetName, cls: "strong" },
             "标题：" + draft.title,
             { box: true, text: draft.body || "" },
-            "发送后学生端消息中心可见，且该待办会标为完成。"
+            "通知仅面向本场已预约学生及开启新场次提醒的学生；未预约当前场的学生不会收到个人匹配结果或单场临时变更。发送后该待办会标为完成。"
           ],
           okLabel: "发送到本场",
           cancelLabel: "取消"
@@ -2812,9 +3564,9 @@
           setStatus(opsStatus, (d && d.error) || "提醒发送失败。", "err");
           return;
         }
-        await loadOps();
+        await loadOps(true);
         if (currentEid() === target) loadMessages();
-        setStatus(opsStatus, "提醒已发送到本场。", "ok");
+        setStatus(opsStatus, "提醒已发送到本场（" + targetName + "）。", "ok");
       } catch (e) {
         setStatus(opsStatus, "提醒发送失败，请检查服务连接。", "err");
       }
@@ -2833,7 +3585,7 @@
             linkedEid
               ? "会把预约提醒发给已开启新场次提醒和已预约本场的学生。"
               : "会先自动登记为正式场次，再把预约提醒发给已开启新场次提醒的学生。",
-            "发送后学生端消息中心可见，名单更新后会继续推送匹配结果；该待办会标为完成。"
+            "发送后学生端消息中心可见；名单更新并核对后，可在企业端学生预约页按本场预约发送匹配结果；该待办会标为完成。"
           ],
           okLabel: "发送预约提醒",
           cancelLabel: "取消"
@@ -2853,7 +3605,7 @@
           setStatus(opsStatus, (d && d.error) || "预约提醒发送失败。", "err");
           return;
         }
-        if (d.event_id) await initEvents(d.event_id);
+        await initEvents(activeEid || "");
         await loadOps(true);
         await loadReservations(true);
         refreshRosterPill();
@@ -2895,88 +3647,14 @@
           setStatus(opsStatus, (d && d.error) || "登记场次失败。", "err");
           return;
         }
-        await initEvents(d.event_id);
+        await initEvents(activeEid || "");
         await loadOps(true);
         refreshRosterPill();
         setStatus(opsStatus, d.created
-          ? "已登记为场次，并切换到该场次。"
-          : "该来源此前已登记，已切换到对应场次。", "ok");
+          ? "已登记为场次（无需切换顶部场次），可在待办中继续通过名单审批。"
+          : "该来源此前已登记，可在待办中继续通过名单审批。", "ok");
       } catch (e) {
         setStatus(opsStatus, "登记场次失败，请检查服务连接。", "err");
-      }
-    }
-
-    async function prefillOpsRoster(t) {
-      const tp = t.payload || {};
-      const target = String(tp.event_id || "").trim();
-      if (!target) {
-        setStatus(opsStatus, "请先点「登记为场次」，再预填来源名单。", "err");
-        return;
-      }
-      setStatus(opsStatus, "正在拉取来源名单并对比本场名单…", "busy");
-      try {
-        const r = await fetch("/api/fair/ops/tasks/prefill", {
-          method: "POST", credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: t.id, event_id: target })
-        });
-        let d = null;
-        try { d = await r.json(); } catch (e) {}
-        if (!r.ok || !d || !d.ok) {
-          setStatus(opsStatus, (d && d.error) || "来源名单拉取失败。", "err");
-          return;
-        }
-        const added = Array.isArray(d.added) ? d.added : [];
-        const removed = Array.isArray(d.removed) ? d.removed : [];
-        const names = Array.isArray(d.names) ? d.names : [];
-        const sampleAdd = added.slice(0, 5).join("、");
-        const sampleRem = removed.slice(0, 5).join("、");
-        const lines = [
-          { text: "目标场次：" + (d.event_name || target), cls: "strong" },
-          "来源：" + (d.source || "江苏91job") + " · 抓取 " + names.length + " 家"
-            + (d.pages ? "（共 " + d.pages + " 页）" : "")
-            + (d.truncated ? " · 仅取前若干页" : ""),
-          "本场现有 " + (Number(d.existing_count) || 0) + " 家 · 新增 "
-            + added.length + " 家 · 移出 " + removed.length + " 家 · 保留 "
-            + (Number(d.kept) || 0) + " 家",
-          d.same
-            ? "来源名单与本场现有名单一致。"
-            : "差异样例：" + (sampleAdd ? "新增 " + sampleAdd : "无新增")
-              + (sampleRem ? "；本场独有 " + sampleRem : ""),
-          { box: true, text: "将打开「名单与提醒」。核对后点击「核对名单」，确认才能写入。" }
-        ];
-        let ok = false;
-        try {
-          ok = await window.__opsAskConfirm({
-            title: "填入来源名单？",
-            lines,
-            okLabel: "填入导入框",
-            cancelLabel: "取消"
-          });
-        } catch (e) { ok = false; }
-        setStatus(opsStatus, "", "");
-        if (!ok) return;
-        if (target !== activeEid) {
-          const switched = await applyEvent(target);
-          if (!switched) {
-            setStatus(opsStatus, "切换场次失败，请手动切换后再点「预填来源名单」。", "err");
-            return;
-          }
-        }
-        showWork("event");
-        const ta = document.getElementById("mnames");
-        if (!ta) {
-          setStatus(rosterStatus, "名单导入框尚未加载完成，请稍后重试。", "err");
-          return;
-        }
-        ta.value = names.join("\n");
-        ta.dispatchEvent(new Event("input", { bubbles: true }));
-        try { ta.scrollIntoView({ behavior: "smooth", block: "center" }); ta.focus(); } catch (e) {}
-        setStatus(rosterStatus, "已填入来源名单 " + names.length + " 家（新增 "
-          + added.length + " / 移出 " + removed.length + "），请点击「核对名单」继续。",
-          "ok");
-      } catch (e) {
-        setStatus(opsStatus, "来源名单拉取失败，请检查服务连接。", "err");
       }
     }
 
@@ -3010,9 +3688,10 @@
       clearTimeout(noticeSuccessTimer);
       if (noticeStatus.classList.contains("ok")) setStatus(noticeStatus, "", "");
       setStatus(msgStatus, "", "");
+      setMsgAside(false);
       ovMsg.textContent = "—";
       ovMsgSub.textContent = "加载中…";
-      msgHistory.replaceChildren(messageEmptyNote("正在加载本场提醒…"));
+      msgHistory.replaceChildren(messageEmptyNote("正在加载本场临时变更记录…"));
       sentTitles = new Set();
       syncNoticeButtons();
     }
@@ -3128,7 +3807,7 @@
           eventPick.appendChild(opt);
         }
         eventsLoaded = true;
-        eventField.hidden = false;
+        eventField.hidden = currentWorkKey === "reserve";
         eventPick.value = want;
         if (first && !preferEid) {
           await applyEvent(want, { initial: true });
@@ -3171,7 +3850,18 @@
     });
     window.addEventListener("focus", refreshRosterPill);
     window.addEventListener("focus", () => { loadOps(true); });
-    window.addEventListener("focus", () => { if (!$("reserveCard").hidden) loadReservations(reserveLoaded); });
+    window.addEventListener("focus", () => { if (reserveLoaded) loadReservations(true); });
+    window.addEventListener("pageshow", () => { if (reserveLoaded) loadReservations(true); });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && reserveLoaded) loadReservations(true);
+    });
+    setInterval(() => {
+      if (document.hidden || currentWorkKey !== "reserve") return;
+      if (reserveLoading || reserveSending.size) return;
+      const ongoing = reserveItems.some(it =>
+        Number(it.processing_count) > 0 || Number(it.stale_count) > 0);
+      if (ongoing) loadReservations(true);
+    }, 5000);
     userDbRefresh.addEventListener("click", loadUsers);
     reserveRefresh.addEventListener("click", () => loadReservations(false));
 
@@ -3182,6 +3872,7 @@
     loadMessages();
     refreshNotices(false);
     loadOps();
+    showWork("reserve");
   })();
 </script>
 </body>

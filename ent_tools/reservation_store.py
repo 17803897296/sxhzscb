@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""学生真实预约表与「匹配结果就绪」通知。
+"""学生真实预约表、发送记录与个人通知。
 
 预约是一人一场一行（主键 user_id + event_id），订阅/取消幂等、取消立即生效。
-名单重建完成后调用 notify_roster_ready()：按场次读取预约用户，用名单指纹去重，
-只在有预约用户且名单发生变化时写一条站内消息到该场次消息中心（学生端轮询读取）。
+匹配结果只通过维护者审核后的版本化个人消息发送；名单重建/新预约不再提前发
+「匹配结果已就绪」，旧公共消息与旧个人通知保留但不删除、不自动重发。
 """
 from __future__ import annotations
 
@@ -50,7 +50,40 @@ CREATE TABLE IF NOT EXISTS fair_user_notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_fair_user_notifications_user
     ON fair_user_notifications(user_id, id);
+CREATE TABLE IF NOT EXISTS fair_result_sends (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         TEXT NOT NULL,
+    event_id        TEXT NOT NULL,
+    roster_fp       TEXT NOT NULL,
+    result_fp       TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    body            TEXT NOT NULL DEFAULT '',
+    zero_hit        INTEGER NOT NULL DEFAULT 0,
+    notification_id INTEGER NOT NULL DEFAULT 0,
+    inbox_written   INTEGER NOT NULL DEFAULT 0,
+    system_notified INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL,
+    UNIQUE (user_id, event_id, roster_fp, result_fp)
+);
+CREATE INDEX IF NOT EXISTS idx_fair_result_sends_event
+    ON fair_result_sends(event_id, created_at);
 """
+
+READY_STATUSES = ("ready", "zero_hit")
+RESULT_STATUSES = (
+    "ready", "zero_hit", "profile_missing", "pending", "failed",
+    "stale", "unreadable", "roster_missing",
+)
+
+
+class SnapshotConflict(Exception):
+    """发送前核对发现名单、预约或结果版本变化。"""
+
+    def __init__(self, message="名单或结果已变化，请核对最新状态后再发送。",
+                 snapshot=None):
+        super().__init__(message)
+        self.snapshot = snapshot
 
 
 def _now(now=None):
@@ -59,6 +92,13 @@ def _now(now=None):
 
 def _ensure(con):
     con.executescript(DDL)
+
+
+def _table_exists(con, name):
+    row = con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+        (str(name or ""),)).fetchone()
+    return row is not None
 
 
 def _clean_ids(user_id, event_id):
@@ -156,7 +196,7 @@ def counts_by_event(event_ids=None):
 
 
 def list_subscribers(event_id):
-    """企业端展开预约名单用：预约人资料 + 本场画像 + 匹配结果是否已发送。"""
+    """企业端展开预约名单用：预约人资料 + 本场画像 + 旧/新发送标记。"""
     eid = str(event_id or "").strip()
     if not eid:
         return []
@@ -179,11 +219,22 @@ def list_subscribers(event_id):
                     "SELECT user_id,persona,completeness,updated_at"
                     " FROM user_profiles WHERE event_id=?", (eid,)):
                 profiles[r["user_id"]] = dict(r)
+        old_plain = set()
+        for r in con.execute(
+                "SELECT user_id FROM fair_user_notifications"
+                " WHERE event_id=? AND kind='match_ready'", (eid,)):
+            old_plain.add(r["user_id"])
         sent = {}
+        for r in con.execute(
+                "SELECT user_id,MAX(created_at) AS created_at"
+                " FROM fair_result_sends WHERE event_id=? GROUP BY user_id",
+                (eid,)):
+            sent[r["user_id"]] = r["created_at"] or ""
         for r in con.execute(
                 "SELECT user_id,created_at FROM fair_user_notifications"
                 " WHERE event_id=? AND kind='match_ready'", (eid,)):
-            sent[r["user_id"]] = r["created_at"]
+            if r["user_id"] not in sent:
+                sent[r["user_id"]] = r["created_at"] or ""
     out = []
     for row in rows:
         uid = row["user_id"]
@@ -202,77 +253,440 @@ def list_subscribers(event_id):
             "profile_updated_at": prof.get("updated_at") or "",
             "sent": uid in sent,
             "sent_at": sent.get(uid) or "",
+            "legacy_notified": uid in old_plain,
         })
     return out
 
 
-def overview_for_ops(events=None):
-    """企业端预约总览：按场次给出预约人数、展开名单、名单/发送状态。"""
+def _is_expired(ev, now=None):
+    held = str((ev or {}).get("held_on") or "").strip()[:10]
+    if not held:
+        return False
+    try:
+        held_d = datetime.datetime.strptime(held, "%Y-%m-%d").date()
+    except ValueError:
+        return False
+    ref = now if isinstance(now, datetime.datetime) else datetime.datetime.now()
+    return held_d < ref.date()
+
+
+def _legacy_markers(eid):
+    old_plain = set()
+    public_ready = False
+    with repository.connect() as con:
+        _ensure(con)
+        for r in con.execute(
+                "SELECT user_id,kind FROM fair_user_notifications"
+                " WHERE event_id=?", (eid,)):
+            if r["kind"] == "match_ready":
+                old_plain.add(r["user_id"])
+        if con.execute(
+                "SELECT 1 FROM fair_reservation_notices WHERE event_id=? LIMIT 1",
+                (eid,)).fetchone() is not None:
+            public_ready = True
+        if not public_ready and _table_exists(con, "fair_messages"):
+            row = con.execute(
+                "SELECT 1 FROM fair_messages WHERE event_id=?"
+                " AND (title LIKE '%匹配结果已就绪%' OR title LIKE '%匹配已就绪%'"
+                " OR body LIKE '%匹配结果已生成%') LIMIT 1", (eid,)).fetchone()
+            public_ready = row is not None
+    return old_plain, public_ready
+
+
+def _snapshot_token(eid, roster_fp, expired, subscribers):
+    users = []
+    for s in sorted(subscribers or [], key=lambda x: str(x.get("user_id") or "")):
+        users.append([
+            str(s.get("user_id") or ""),
+            str(s.get("result_status") or ""),
+            str(s.get("result_fp") or ""),
+            1 if s.get("sent") else 0,
+            1 if s.get("legacy") else 0,
+        ])
+    blob = {
+        "event_id": str(eid or ""),
+        "roster_fp": str(roster_fp or ""),
+        "expired": bool(expired),
+        "users": users,
+    }
+    raw = json.dumps(blob, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.blake2b(raw.encode("utf-8"), digest_size=12).hexdigest()
+
+
+def _build_event_item(ev, inspector=None, now=None):
+    eid = str((ev or {}).get("event_id") or "").strip()
+    if not eid:
+        return None
+    subscribers = list_subscribers(eid)
+    names = roster_store.get_names(eid)
+    roster_count = len(names)
+    roster_fp = roster_fingerprint(eid)
+    expired = _is_expired(ev, now)
+    old_plain, public_ready = _legacy_markers(eid)
+    with repository.connect() as con:
+        _ensure(con)
+        records = {}
+        for r in con.execute(
+                "SELECT * FROM fair_result_sends WHERE event_id=?", (eid,)):
+            records[(r["user_id"], r["roster_fp"], r["result_fp"])] = dict(r)
+        read_keys = {}
+        if _table_exists(con, "fair_message_reads"):
+            for r in con.execute(
+                    "SELECT user_id,item_key FROM fair_message_reads"):
+                read_keys.setdefault(r["user_id"], set()).add(r["item_key"])
+    updated = []
+    for s in subscribers:
+        uid = s["user_id"]
+        try:
+            if inspector is None:
+                res = {"status": "pending", "reason": "not_inspected"}
+            else:
+                res = inspector(uid, eid) or {}
+        except Exception as exc:                       # noqa: BLE001
+            res = {"status": "failed", "reason": str(exc)[:120]}
+        status = str((res or {}).get("status") or "pending").strip()
+        if status not in RESULT_STATUSES:
+            status = "unreadable"
+        fp = str((res or {}).get("result_fp") or "") if status in READY_STATUSES else ""
+        rec = records.get((uid, roster_fp, fp)) if fp else None
+        sent_current = rec is not None
+        had_legacy = uid in old_plain or public_ready
+        legacy = bool(not sent_current and had_legacy)
+        if sent_current:
+            send_status = "sent"
+        elif status in READY_STATUSES:
+            if expired:
+                send_status = "expired"
+            elif legacy:
+                send_status = "legacy"
+            else:
+                send_status = "sendable"
+        else:
+            send_status = status
+        sent_at = str(rec.get("created_at") or "") if rec else ""
+        nid = int(rec.get("notification_id") or 0) if rec else 0
+        read = bool(nid and ("n:%d" % abs(nid)) in read_keys.get(uid, set()))
+        item = dict(s)
+        item.update({
+            "result_status": status,
+            "result_reason": str((res or {}).get("reason") or ""),
+            "result_fp": fp,
+            "result_version": fp[:12],
+            "send_status": send_status,
+            "sent": sent_current,
+            "sent_at": sent_at,
+            "legacy": legacy,
+            "legacy_counted": bool(had_legacy),
+            "zero_hit": status == "zero_hit",
+            "inbox_written": int(rec.get("inbox_written") or 0) if rec else 0,
+            "system_notified": int(rec.get("system_notified") or 0) if rec else 0,
+            "read": read,
+            "notification_id": nid,
+        })
+        updated.append(item)
+
+    count = len(updated)
+    sent_count = sum(1 for s in updated if s["sent"])
+    pending_count = count - sent_count
+    sendable_count = sum(
+        1 for s in updated
+        if s["result_status"] in READY_STATUSES and not s["sent"]) if not expired else 0
+    profile_missing_count = sum(
+        1 for s in updated if s["result_status"] == "profile_missing")
+    processing_count = sum(1 for s in updated if s["result_status"] == "pending")
+    failed_count = sum(1 for s in updated if s["result_status"] == "failed")
+    stale_count = sum(1 for s in updated if s["result_status"] == "stale")
+    unreadable_count = sum(1 for s in updated if s["result_status"] == "unreadable")
+    roster_missing_count = sum(
+        1 for s in updated if s["result_status"] == "roster_missing")
+    legacy_count = sum(1 for s in updated if s["legacy"])
+    zero_hit_sendable = sum(
+        1 for s in updated
+        if s["result_status"] == "zero_hit" and not s["sent"]) if not expired else 0
+    expired_pending = bool(expired and pending_count > 0)
+    if expired_pending or failed_count > 0 or unreadable_count > 0:
+        priority = 0
+    elif sendable_count > 0:
+        priority = 1
+    elif legacy_count > 0:
+        priority = 2
+    elif processing_count > 0 or stale_count > 0:
+        priority = 3
+    elif roster_count <= 0:
+        priority = 4
+    elif profile_missing_count > 0:
+        priority = 5
+    elif pending_count == 0:
+        priority = 6
+    else:
+        priority = 5
+    if expired_pending:
+        state = "expired"
+    elif failed_count > 0 or unreadable_count > 0:
+        state = "error"
+    elif legacy_count > 0:
+        state = "review"
+    elif sendable_count > 0:
+        state = "sendable"
+    elif processing_count > 0 or stale_count > 0:
+        state = "processing"
+    elif roster_count <= 0:
+        state = "waiting_roster"
+    elif profile_missing_count > 0:
+        state = "profile_missing"
+    elif pending_count == 0:
+        state = "done"
+    else:
+        state = "waiting"
+
+    metrics = {
+        "inbox_written": sum(int(s.get("inbox_written") or 0) for s in updated if s["sent"]),
+        "system_notified": sum(int(s.get("system_notified") or 0) for s in updated if s["sent"]),
+        "read": sum(1 for s in updated if s["sent"] and s["read"]),
+        "unread": sum(1 for s in updated if s["sent"] and not s["read"]),
+    }
+    subscribers_sorted = sorted(
+        updated, key=lambda s: (str(s["created_at"]), str(s["user_id"])))
+    token = _snapshot_token(eid, roster_fp, expired, updated)
+    ev_name = str(ev.get("name") or "")
+    return {
+        "event_id": eid,
+        "event_name": ev_name,
+        "school": str(ev.get("school") or ""),
+        "held_on": str(ev.get("held_on") or ""),
+        "count": count,
+        "subscribers": subscribers_sorted,
+        "roster_count": roster_count,
+        "roster_fp": roster_fp,
+        "sent_count": sent_count,
+        "pending_count": pending_count,
+        "sendable_count": sendable_count,
+        "zero_hit_sendable_count": zero_hit_sendable,
+        "profile_missing_count": profile_missing_count,
+        "processing_count": processing_count,
+        "failed_count": failed_count,
+        "stale_count": stale_count,
+        "unreadable_count": unreadable_count,
+        "roster_missing_count": roster_missing_count,
+        "legacy_count": legacy_count,
+        "expired": bool(expired),
+        "expired_pending": expired_pending,
+        "state": state,
+        "priority": priority,
+        "review_needed": bool(legacy_count > 0),
+        "can_send": bool(sendable_count > 0 and not expired),
+        "sent_at": max([s["sent_at"] for s in updated if s["sent"] and s["sent_at"]]
+                       or [""]),
+        "metrics": metrics,
+        "snapshot": token,
+        "ready_title": _ready_title(ev_name),
+        "ready_body": _ready_body(roster_count),
+        "zero_hit_body": _zero_hit_body(),
+    }
+
+
+def _sort_items(items):
+    return sorted(items, key=lambda it: (
+        int(it.get("priority") or 0),
+        str(it.get("held_on") or "9999-99-99"),
+        -int(it.get("pending_count") or 0),
+        str(it.get("event_id") or ""),
+    ))
+
+
+def overview_for_ops(events=None, inspector=None, now=None, include_empty=False):
+    """企业端预约总览：按有效预约逐人核对结果版本、画像与发送状态。"""
     evs = list(events if events is not None else auth_srv.list_events())
     out = []
     for ev in evs:
-        eid = str(ev.get("event_id") or "").strip()
+        eid = str((ev or {}).get("event_id") or "").strip()
         if not eid:
             continue
-        subscribers = list_subscribers(eid)
-        names = roster_store.get_names(eid)
-        sent_times = [s["sent_at"] for s in subscribers if s["sent"] and s["sent_at"]]
-        sent_count = sum(1 for s in subscribers if s["sent"])
-        out.append({
-            "event_id": eid,
-            "event_name": str(ev.get("name") or ""),
-            "school": str(ev.get("school") or ""),
-            "held_on": str(ev.get("held_on") or ""),
-            "count": len(subscribers),
-            "subscribers": subscribers,
-            "roster_count": len(names),
-            "sent_count": sent_count,
-            "pending_count": len(subscribers) - sent_count,
-            "sent_at": max(sent_times) if sent_times else "",
-            "can_send": bool(names and len(subscribers) > sent_count),
-        })
-    return out
+        item = _build_event_item(ev, inspector=inspector, now=now)
+        if not item:
+            continue
+        if int(item.get("count") or 0) <= 0 and not include_empty:
+            continue
+        out.append(item)
+    return _sort_items(out)
+
+
+def overview_for_event(event_id, inspector=None, now=None, include_empty=True):
+    eid = str(event_id or "").strip()
+    if not eid:
+        return None
+    ev = auth_srv.get_event(eid)
+    if not ev:
+        return None
+    item = _build_event_item(ev, inspector=inspector, now=now)
+    if item and int(item.get("count") or 0) <= 0 and not include_empty:
+        return None
+    return item
+
+
+def summary_for_ops(items):
+    active = [it for it in (items or []) if int(it.get("pending_count") or 0) > 0]
+    return {
+        "pending_events": len(active),
+        "pending_people": sum(int(it.get("pending_count") or 0) for it in active),
+        "review_events": sum(1 for it in active if it.get("review_needed")),
+        "processing_events": sum(
+            1 for it in active
+            if int(it.get("processing_count") or 0) > 0
+            or int(it.get("stale_count") or 0) > 0),
+        "waiting_events": sum(
+            1 for it in active
+            if int(it.get("roster_count") or 0) <= 0
+            or int(it.get("profile_missing_count") or 0) > 0),
+        "sendable_events": sum(
+            1 for it in active if int(it.get("sendable_count") or 0) > 0),
+        "blocked_events": sum(1 for it in active if int(it.get("priority") or 0) == 0),
+        "expired_events": sum(1 for it in active if it.get("expired_pending")),
+    }
+
+
+class _AbortConflict(Exception):
+    pass
 
 
 def notify_reservers(event_id, event_name="", count=None, now=None,
-                     user_ids=None):
-    """名单下发后一键把匹配结果就绪通知发给本场每个预约学生（逐人幂等）。"""
+                     user_ids=None, inspector=None, snapshot=None):
+    """服务端复核快照后，把当前版本匹配结果写为个人消息并记录发送版本。"""
     eid = str(event_id or "").strip()
     if not eid:
         raise ValueError("缺少场次。")
-    if not auth_srv.event_exists(eid):
+    ev = auth_srv.get_event(eid)
+    if not ev:
         raise ValueError("场次不存在。")
-    names = roster_store.get_names(eid)
-    if not names:
-        raise ValueError("本场企业名单尚未下发，不能发送匹配结果。")
-    if count is None:
-        count = len(names)
-    ev = auth_srv.get_event(eid) or {}
-    title = _ready_title(event_name or ev.get("name") or "")
-    body = _ready_body(count)
-    if user_ids is None:
-        users = list_user_ids(eid)
-    else:
+    if inspector is None:
+        raise ValueError("缺少结果核对逻辑，不能发送匹配结果。")
+    token_in = str(snapshot or "").strip()
+    if not token_in:
+        raise ValueError("缺少发送前核对快照，请刷新后重试。")
+    fresh = _build_event_item(ev, inspector=inspector, now=now)
+    if token_in != fresh.get("snapshot"):
+        raise SnapshotConflict(snapshot=fresh)
+    if fresh.get("expired"):
+        raise ValueError("该场次已过期，不能发送匹配结果。")
+    allow = None
+    if user_ids is not None:
         allow = {str(u).strip() for u in user_ids if str(u or "").strip()}
-        users = [u for u in list_user_ids(eid) if u in allow]
-    if not users:
-        return {"notified": 0, "recipients": 0, "already": 0,
-                "skipped": "no_subscribers", "title": title, "body": body}
+    targets = [
+        s for s in fresh["subscribers"]
+        if s["result_status"] in READY_STATUSES and not s["sent"]
+        and (allow is None or s["user_id"] in allow)
+    ]
+    already = sum(1 for s in fresh["subscribers"] if s["sent"])
+    roster_fp = fresh["roster_fp"]
     now_s = _now(now)
+    title = _ready_title(event_name or ev.get("name") or "")
+    body = _ready_body(count if count is not None else fresh["roster_count"])
+    expected = {
+        s["user_id"]: (s["result_status"], s["result_fp"])
+        for s in fresh["subscribers"]
+    }
     inserted = 0
-    with repository.connect() as con:
-        _ensure(con)
-        for uid in users:
-            cur = con.execute(
-                "INSERT OR IGNORE INTO fair_user_notifications"
-                "(user_id,event_id,kind,title,body,created_at)"
-                " VALUES(?,?,'match_ready',?,?,?)",
-                (uid, eid, title, body, now_s))
-            inserted += int(bool(cur.rowcount))
-    return {"notified": inserted, "recipients": len(users),
-            "already": len(users) - inserted,
-            "skipped": "" if inserted else "already_notified",
-            "title": title, "body": body}
+    skipped_already = 0
+    try:
+        with repository.connect() as con:
+            _ensure(con)
+            con.execute("BEGIN IMMEDIATE")
+            rows = con.execute(
+                "SELECT user_id FROM fair_reservations WHERE event_id=?"
+                " ORDER BY created_at ASC, user_id ASC", (eid,)).fetchall()
+            cur_uids = [r["user_id"] for r in rows]
+            if sorted(cur_uids) != sorted(expected.keys()):
+                raise _AbortConflict()
+            if roster_fingerprint(eid) != roster_fp:
+                raise _AbortConflict()
+            if len(roster_store.get_names(eid)) != int(fresh["roster_count"] or 0):
+                raise _AbortConflict()
+            if _is_expired(ev, now):
+                raise _AbortConflict()
+            for uid in cur_uids:
+                try:
+                    res = inspector(uid, eid) or {}
+                except Exception as exc:               # noqa: BLE001
+                    res = {"status": "failed", "reason": str(exc)[:120]}
+                st = str(res.get("status") or "pending").strip()
+                if st not in RESULT_STATUSES:
+                    st = "unreadable"
+                fp = str(res.get("result_fp") or "") if st in READY_STATUSES else ""
+                if expected.get(uid) != (st, fp):
+                    raise _AbortConflict()
+            for s in targets:
+                uid = s["user_id"]
+                st, fp = expected.get(uid, ("", ""))
+                if st not in READY_STATUSES or not fp:
+                    raise _AbortConflict()
+                exists = con.execute(
+                    "SELECT 1 FROM fair_result_sends WHERE user_id=? AND event_id=?"
+                    " AND roster_fp=? AND result_fp=?",
+                    (uid, eid, roster_fp, fp)).fetchone()
+                if exists is not None:
+                    skipped_already += 1
+                    continue
+                zero_hit = st == "zero_hit"
+                body_i = _zero_hit_body() if zero_hit else body
+                kind = "match_ready:%s:%s" % (roster_fp, fp)
+                cur = con.execute(
+                    "INSERT OR IGNORE INTO fair_user_notifications"
+                    "(user_id,event_id,kind,title,body,created_at)"
+                    " VALUES(?,?,?,?,?,?)",
+                    (uid, eid, kind, title, body_i, now_s))
+                if cur.rowcount:
+                    nid = int(cur.lastrowid or 0)
+                    wrote = 1
+                else:
+                    row = con.execute(
+                        "SELECT id FROM fair_user_notifications"
+                        " WHERE user_id=? AND event_id=? AND kind=?",
+                        (uid, eid, kind)).fetchone()
+                    nid = int(row["id"]) if row else 0
+                    wrote = 0
+                sres = con.execute(
+                    "INSERT OR IGNORE INTO fair_result_sends"
+                    "(user_id,event_id,roster_fp,result_fp,kind,title,body,"
+                    " zero_hit,notification_id,inbox_written,system_notified,"
+                    " created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (uid, eid, roster_fp, fp, kind, title, body_i,
+                     1 if zero_hit else 0, nid, wrote, wrote, now_s))
+                if sres.rowcount:
+                    inserted += 1
+    except _AbortConflict:
+        latest = overview_for_event(eid, inspector=inspector, now=now,
+                                    include_empty=True)
+        raise SnapshotConflict(snapshot=latest)
+    latest = overview_for_event(eid, inspector=inspector, now=now,
+                                include_empty=True)
+    already += skipped_already
+    if not targets:
+        skipped = ("already_notified"
+                   if fresh.get("pending_count") == 0 else "no_sendable")
+    elif inserted == 0:
+        skipped = "already_notified"
+    else:
+        skipped = ""
+    latest_metrics = (latest or {}).get("metrics") or {}
+    return {
+        "notified": inserted,
+        "recipients": len(targets),
+        "already": already,
+        "skipped": skipped,
+        "title": title,
+        "body": body,
+        "zero_hit_body": _zero_hit_body(),
+        "inbox_written": inserted,
+        "system_notified": inserted,
+        "read_count": int(latest_metrics.get("read") or 0),
+        "metrics": {
+            "inbox_written": inserted,
+            "system_notified": inserted,
+            "read": int(latest_metrics.get("read") or 0),
+            "unread": int(latest_metrics.get("unread") or 0),
+        },
+        "snapshot": latest,
+    }
 
 
 def notify_reserved(event_id, user_id, event_name="", now=None):
@@ -307,28 +721,32 @@ def notify_reserved(event_id, user_id, event_name="", now=None):
     return {"notified": 1, "id": nid, "title": title, "body": body}
 
 
-def reminder_recipient_ids(event_id):
-    """场次提醒收件人：本场预约者 + 全局开启「新场次提醒」的学生。"""
+def reminder_recipient_ids(event_id, audience="reserved"):
+    """场次提醒收件人：默认仅本场有效预约者；新场预约提醒可显式含新场订阅者。"""
     eid = str(event_id or "").strip()
     ids = []
     if eid:
         ids.extend(list_user_ids(eid))
-    for uid in new_event_subscriber_ids():
-        if uid not in ids:
-            ids.append(uid)
+    if audience == "new_event":
+        for uid in new_event_subscriber_ids():
+            if uid not in ids:
+                ids.append(uid)
+    elif audience != "reserved":
+        raise ValueError("未知提醒受众。")
     return ids
 
 
-def notify_reminder(event_id, title, body, message_id=0, now=None):
-    """场次提醒同时写个人通知，支持按消息 id 多次发送且逐人幂等。"""
+def notify_reminder(event_id, title, body, message_id=0, now=None,
+                    audience="reserved"):
+    """场次提醒写个人通知；支持按消息 id 多次发送且逐人幂等。"""
     eid = str(event_id or "").strip()
     if not eid:
         raise ValueError("缺少场次。")
     title = str(title or "").strip()
     body = str(body or "").strip()
-    users = reminder_recipient_ids(eid)
+    users = reminder_recipient_ids(eid, audience=audience)
     if not users:
-        return {"notified": 0, "recipients": 0}
+        return {"notified": 0, "recipients": 0, "audience": audience}
     kind = "reminder:%d" % int(message_id or 0)
     now_s = _now(now)
     inserted = 0
@@ -341,7 +759,8 @@ def notify_reminder(event_id, title, body, message_id=0, now=None):
                 " VALUES(?,?,?,?,?,?)",
                 (uid, eid, kind, title, body, now_s))
             inserted += int(bool(cur.rowcount))
-    return {"notified": inserted, "recipients": len(users)}
+    return {"notified": inserted, "recipients": len(users),
+            "audience": audience}
 
 
 def roster_fingerprint(fair_id):
@@ -370,39 +789,14 @@ def _ready_body(count):
     return "本场参会企业名单已就绪，匹配结果已生成。请打开本场查看你的岗位匹配排行。"
 
 
+def _zero_hit_body():
+    return "本场已匹配完，暂未找到符合条件的岗位。请打开本场查看企业名单与后续安排。"
+
+
 def notify_roster_ready(event_id, event_name="", count=None, fp="", now=None):
-    """名单重建完成后通知预约同学；同一名单指纹只发一次。"""
-    eid = str(event_id or "").strip()
-    if not eid:
-        raise ValueError("缺少场次。")
-    if not fp:
-        fp = roster_fingerprint(eid)
-    users = list_user_ids(eid)
-    if not users:
-        return {"notified": 0, "recipients": 0, "skipped": "no_subscribers",
-                "message": None}
-    with repository.connect() as con:
-        _ensure(con)
-        prev = con.execute(
-            "SELECT fp FROM fair_reservation_notices WHERE event_id=?",
-            (eid,)).fetchone()
-    if prev is not None and prev["fp"] == fp:
-        return {"notified": 0, "recipients": len(users),
-                "skipped": "already_notified", "message": None}
-    msg = message_store.create_message(
-        eid, _ready_title(event_name), _ready_body(count),
-        created_by="system", created_by_name="系统通知")
-    now_s = _now(now)
-    with repository.connect() as con:
-        _ensure(con)
-        con.execute(
-            "INSERT INTO fair_reservation_notices(event_id,fp,message_id,notified_at)"
-            " VALUES(?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET "
-            "fp=excluded.fp, message_id=excluded.message_id,"
-            " notified_at=excluded.notified_at",
-            (eid, fp, int(msg["id"]), now_s))
-    return {"notified": len(users), "recipients": len(users),
-            "skipped": "", "message": msg}
+    """已废弃：名单重建不再自动发公共「匹配结果已就绪」消息。"""
+    return {"notified": 0, "recipients": 0, "skipped": "deprecated",
+            "message": None}
 
 
 def _clean_uid(user_id):
@@ -449,7 +843,8 @@ def new_event_subscriber_ids():
 def _new_event_title(event_name):
     name = str(event_name or "").strip() or "新双选会"
     title = "新增双选会：%s" % name
-    return title if len(title) <= message_store.TITLE_MAX         else title[:message_store.TITLE_MAX - 1] + "…"
+    return title if len(title) <= message_store.TITLE_MAX \
+        else title[:message_store.TITLE_MAX - 1] + "…"
 
 
 def _new_event_body(event_name, school="", held_on=""):

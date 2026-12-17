@@ -90,41 +90,45 @@ class ReservationStoreTests(_IsoBase):
         self.assertEqual(auth_srv.get_event(self.e1)["name"], "南京大学冬季双选会")
         self.assertIsNone(auth_srv.get_event("EV-NOPE"))
 
-    def test_notify_roster_ready_dedupes_by_fingerprint(self):
+    def test_notify_roster_ready_is_deprecated_noop_and_keeps_old_messages(self):
+        RS.subscribe("u1", self.e1)
+        seed = message_store.create_message(
+            self.e1, "匹配结果已就绪：南京大学冬季双选会",
+            "旧版公共就绪通知（历史消息）")
         fp0 = RS.roster_fingerprint(self.e1)
         out0 = RS.notify_roster_ready(self.e1, event_name="南京大学冬季双选会",
                                       count=2, fp=fp0)
-        self.assertEqual(out0["skipped"], "no_subscribers")
+        self.assertEqual(out0["skipped"], "deprecated")
+        self.assertEqual(out0["notified"], 0)
         self.assertIsNone(out0["message"])
-        self.assertEqual(message_store.list_messages(self.e1), [])
+        self.assertEqual([m["id"] for m in message_store.list_messages(self.e1)],
+                         [seed["id"]])
 
-        RS.subscribe("u1", self.e1)
         roster_store.set_names(self.e1, ["甲", "乙"], {}, {})
         fp1 = RS.roster_fingerprint(self.e1)
         self.assertNotEqual(fp0, fp1)
         out1 = RS.notify_roster_ready(self.e1, event_name="南京大学冬季双选会",
                                       count=2, fp=fp1,
                                       now=datetime(2026, 12, 16, 3, 0))
-        self.assertEqual(out1["notified"], 1)
-        self.assertIn("匹配结果已就绪", out1["message"]["title"])
-        self.assertIn("南京大学冬季双选会", out1["message"]["title"])
-        self.assertIn("2 家", out1["message"]["body"])
-        self.assertEqual(out1["message"]["sender"], "系统通知")
-        msgs = message_store.list_messages(self.e1)
-        self.assertEqual(len(msgs), 1)
-
-        out2 = RS.notify_roster_ready(self.e1, event_name="南京大学冬季双选会",
-                                      count=2, fp=fp1)
-        self.assertEqual(out2["skipped"], "already_notified")
-        self.assertEqual(len(message_store.list_messages(self.e1)), 1)
+        self.assertEqual(out1["skipped"], "deprecated")
+        self.assertIsNone(out1["message"])
+        self.assertEqual([m["id"] for m in message_store.list_messages(self.e1)],
+                         [seed["id"]], "旧公共就绪消息不删除，也不再新增")
+        self.assertEqual(RS.list_user_notifications("u1"), [])
 
         roster_store.set_names(self.e1, ["甲", "乙", "丙"], {}, {})
         fp2 = RS.roster_fingerprint(self.e1)
-        self.assertNotEqual(fp1, fp2)
-        out3 = RS.notify_roster_ready(self.e1, event_name="南京大学冬季双选会",
+        out2 = RS.notify_roster_ready(self.e1, event_name="南京大学冬季双选会",
                                       count=3, fp=fp2)
-        self.assertEqual(out3["notified"], 1)
-        self.assertEqual(len(message_store.list_messages(self.e1)), 2)
+        self.assertEqual(out2["skipped"], "deprecated")
+        self.assertEqual([m["id"] for m in message_store.list_messages(self.e1)],
+                         [seed["id"]])
+        self.assertEqual(RS.list_user_notifications("u1"), [])
+        with repository.connect() as con:
+            n = con.execute(
+                "SELECT COUNT(*) FROM fair_reservation_notices WHERE event_id=?",
+                (self.e1,)).fetchone()[0]
+        self.assertEqual(n, 0)
 
 
 class FairOpsP2P4Tests(_IsoBase):
@@ -174,7 +178,7 @@ class FairOpsP2P4Tests(_IsoBase):
     def test_register_event_from_roster_final_keeps_task_open(self):
         OPS.apply_results(
             {"items": [_ev("z2", "南京大学冬季双选会", state="final", n=111,
-                           final_basis="deadline")],
+                           final_basis="announcement_list")],
              "scanned": 1, "errors": []}, now=datetime(2026, 12, 16, 1, 0))
         task = OPS.list_tasks("open")[0]
         self.assertEqual(task["kind"], "roster_final")
@@ -209,9 +213,9 @@ class FairOpsP2P4Tests(_IsoBase):
         r = OPS.apply_results(
             {"items": [_ev("z0", "已有场次"),
                        _ev("z8", "场次八", date="2026-12-20", state="final",
-                           final_basis="deadline"),
+                           final_basis="announcement_list"),
                        _ev("z7", "场次七", date="2026-12-21", state="final",
-                           final_basis="deadline")],
+                           final_basis="announcement_list")],
              "scanned": 3, "errors": []}, now=datetime(2026, 12, 16, 2, 0))
         tasks = {t["payload"]["zphid"]: t for t in r["tasks_created"]}
         e8 = OPS.register_event(tasks["z8"]["id"])["event_id"]
@@ -272,7 +276,7 @@ class FairOpsP2P4Tests(_IsoBase):
     def test_prefill_roster_diff_is_read_only(self):
         OPS.apply_results(
             {"items": [_ev("z2", "南京大学冬季双选会", state="final", n=111,
-                           final_basis="deadline")],
+                           final_basis="announcement_list")],
              "scanned": 1, "errors": []}, now=datetime(2026, 12, 16, 1, 0))
         task = OPS.list_tasks("open")[0]
         with self.assertRaises(ValueError):
@@ -314,10 +318,33 @@ class FairOpsP2P4Tests(_IsoBase):
         with self.assertRaises(ValueError):
             OPS.prefill_roster(task["id"], event_id="EV-NOPE", fetcher=fake)
 
+    def test_prefill_roster_by_event_after_task_closed(self):
+        OPS.apply_results(
+            {"items": [_ev("z2", "南京大学冬季双选会", state="final", n=3,
+                           final_basis="announcement_list")],
+             "scanned": 1, "errors": []}, now=datetime(2026, 12, 16, 1, 0))
+        task = OPS.list_tasks("open")[0]
+        eid = OPS.register_event(task["id"])["event_id"]
+        OPS.close_task(task["id"], "done")
+
+        def fake(*a, **k):
+            return {"success": True, "result": {
+                "pages": 1, "records": [{"dwmc": "甲企业"}, {"dwmc": "乙企业"}]}}
+
+        out = OPS.prefill_roster("", event_id=eid, fetcher=fake)
+        self.assertTrue(out["ok"])
+        self.assertIsNone(out["task_id"])
+        self.assertEqual(out["event_id"], eid)
+        self.assertEqual(out["zphid"], "z2")
+        self.assertEqual(out["names"], ["甲企业", "乙企业"])
+        self.assertEqual(roster_store.get_names(eid), [])
+        with self.assertRaises(ValueError):
+            OPS.prefill_roster("", event_id="EV-NOPE", fetcher=fake)
+
     def test_prefill_roster_requires_zphid(self):
         OPS.apply_results(
             {"items": [_ev("", "无编号场次", state="final", n=3,
-                           final_basis="deadline",
+                           final_basis="announcement_list",
                            url="https://example.com/fair/noz")],
              "scanned": 1, "errors": []}, now=datetime(2026, 12, 16, 1, 0))
         task = OPS.list_tasks("open")[0]
@@ -477,7 +504,7 @@ class P2P4ApiE2ETest(_IsoBase):
                        _ev("z9", "东南大学冬季双选会", date="2026-12-22",
                            meta="12-22 09:00 · 东南大学 · 体育馆"),
                        _ev("z2", "南京大学冬季双选会", date="2026-12-20",
-                           state="final", n=111, final_basis="deadline")],
+                           state="final", n=111, final_basis="announcement_list")],
              "scanned": 3, "errors": []}, now=t0)
         ids = {t["payload"]["zphid"]: t["id"] for t in r["tasks_created"]}
         code, d, _c = self._req("POST", "/api/fair/ops/tasks/register",
@@ -560,7 +587,7 @@ class P2P4ApiE2ETest(_IsoBase):
                                  {"id": alert_id}, cookie=mt)
         self.assertEqual(code, 400)
 
-    def test_rebuild_completion_notifies_subscribers_once_per_fp(self):
+    def test_rebuild_completion_precomputes_without_ready_notify(self):
         stu = self.cookies["stu_p2"]
         code, d, _c = self._req(
             "POST", "/api/fair/event-subscriptions",
@@ -590,43 +617,42 @@ class P2P4ApiE2ETest(_IsoBase):
         run_rebuild(self.e1)
         self.assertIsNone(S._ROSTER_REBUILD["error"])
         self.assertIsNone(S._ROSTER_REBUILD["notify_error"])
-        out1 = S._ROSTER_REBUILD["notify"]
-        self.assertEqual(out1["notified"], 1)
-        self.assertIn("匹配结果已就绪", out1["message"]["title"])
-        msgs = message_store.list_messages(self.e1)
-        self.assertEqual(len(msgs), 1)
-        self.assertIn("2 家", msgs[0]["body"])
+        self.assertIsNone(S._ROSTER_REBUILD["notify"])
+        self.assertEqual(message_store.list_messages(self.e1), [])
         code, rl, _c = self._req("GET", "/api/fair/roster?event_id=" + self.e1,
                                  cookie=self.cookies["maint_p2"])
         self.assertEqual(rl["subscribers"], 1)
-        self.assertEqual(rl["notify"]["notified"], 1)
+        self.assertIsNone(rl["notify"])
         code, m, _c = self._req(
             "GET", "/api/fair/messages?event_id=" + self.e1, cookie=stu)
         self.assertEqual(code, 200)
-        self.assertEqual(len(m["items"]), 2)
+        self.assertEqual(len(m["items"]), 1)
         ack = [x for x in m["items"] if x.get("kind") == "reserve_ack"]
-        pub = [x for x in m["items"] if x.get("kind") != "reserve_ack"]
         self.assertEqual(len(ack), 1)
         self.assertLess(ack[0]["id"], 0)
         self.assertEqual(ack[0]["category"], "reserve")
-        self.assertEqual(len(pub), 1)
-        self.assertIn("匹配结果已就绪", pub[0]["title"])
+        self.assertFalse(any(str(x.get("kind") or "").startswith("match_ready")
+                             for x in m["items"]))
 
         run_rebuild(self.e1)
-        out2 = S._ROSTER_REBUILD["notify"]
-        self.assertEqual(out2["skipped"], "already_notified")
-        self.assertEqual(len(message_store.list_messages(self.e1)), 1)
+        self.assertIsNone(S._ROSTER_REBUILD["notify"])
+        self.assertEqual(message_store.list_messages(self.e1), [])
 
         roster_store.set_names(self.e1, ["甲企业", "乙企业", "丙企业"], {}, {})
         run_rebuild(self.e1)
-        self.assertEqual(S._ROSTER_REBUILD["notify"]["notified"], 1)
-        self.assertEqual(len(message_store.list_messages(self.e1)), 2)
+        self.assertIsNone(S._ROSTER_REBUILD["notify"])
+        self.assertEqual(message_store.list_messages(self.e1), [])
+        code, m, _c = self._req(
+            "GET", "/api/fair/messages?event_id=" + self.e1, cookie=stu)
+        self.assertEqual(len([x for x in m["items"]
+                              if x.get("kind") == "reserve_ack"]), 1)
+        self.assertFalse(any(str(x.get("kind") or "").startswith("match_ready")
+                             for x in m["items"]))
 
         e2 = auth_srv.add_event("东南大学双选会", "东南大学", "2026-12-22")
         roster_store.set_names(e2, ["某企业"], {}, {})
         run_rebuild(e2)
-        self.assertEqual(S._ROSTER_REBUILD["notify"]["skipped"],
-                         "no_subscribers")
+        self.assertIsNone(S._ROSTER_REBUILD["notify"])
         self.assertEqual(message_store.list_messages(e2), [])
 
 

@@ -340,13 +340,16 @@ class FairNoticesTests(unittest.TestCase):
             got = N.run_search("")
         by_title = {it["title"]: it for it in got["items"]}
         z1 = by_title["甲大学双选会"]
-        self.assertEqual(z1["roster_state"], "final")
-        self.assertEqual(z1["final_basis"], "deadline")
+        self.assertEqual(z1["roster_state"], "closed")
+        self.assertEqual(z1["final_basis"], "")
+        self.assertFalse(z1["roster_complete"])
+        self.assertEqual(z1["roster_incomplete_reason"], "deadline_passed_no_list")
         self.assertEqual(z1["review_due"], "2026-12-15 23:59")
         self.assertTrue(z1["review_due_passed"])
         z2 = by_title["乙大学双选会"]
-        self.assertEqual(z2["roster_state"], "final")
-        self.assertEqual(z2["final_basis"], "deadline")
+        self.assertEqual(z2["roster_state"], "closed")
+        self.assertEqual(z2["final_basis"], "")
+        self.assertFalse(z2["roster_complete"])
         self.assertFalse(z2["review_due_passed"])
         z3 = by_title["丙大学双选会"]
         self.assertEqual(z3["roster_state"], "closed")
@@ -382,8 +385,10 @@ class FairNoticesTests(unittest.TestCase):
             got = N.run_search("")
         by_title = {it["title"]: it for it in got["items"]}
         final_dl = by_title["甲大学双选会"]
-        self.assertEqual(final_dl["roster_state"], "final")
-        self.assertEqual(final_dl["final_basis"], "deadline")
+        self.assertEqual(final_dl["roster_state"], "closed")
+        self.assertEqual(final_dl["final_basis"], "")
+        self.assertFalse(final_dl["roster_complete"])
+        self.assertEqual(final_dl["roster_incomplete_reason"], "deadline_passed_no_list")
         self.assertEqual(final_dl["signup_deadline"], "2026-12-15 15:00")
         self.assertTrue(final_dl["deadline_passed"])
         rolling = by_title["乙大学双选会"]
@@ -393,6 +398,8 @@ class FairNoticesTests(unittest.TestCase):
         final = by_title["丙大学双选会"]
         self.assertEqual(final["roster_state"], "final")
         self.assertEqual(final["final_basis"], "announcement_list")
+        self.assertTrue(final["roster_complete"])
+        self.assertEqual(final["roster_incomplete_reason"], "")
         self.assertTrue(final["deadline_passed"])
 
     def test_run_search_deadline_passed_without_roster_stays_closed(self):

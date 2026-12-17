@@ -2980,6 +2980,13 @@ body.student-home .sh-home{
 .v3-notify-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
 .v3-notify-copy strong{font-size:14px;line-height:1.35;color:#13231f}
 .v3-notify-copy em{font-style:normal;font-size:12px;line-height:1.5;color:#526e64}
+.v3-bg-notify{
+  display:block;width:100%;margin:0 0 16px;padding:11px 14px;
+  border:1px solid #cfe5da;border-radius:13px;background:#fff;color:#0b6a53;
+  font-family:inherit;font-size:13px;font-weight:600;line-height:1.3;cursor:pointer;
+}
+.v3-bg-notify.on{background:#e4f3ec;border-color:#9acbb8;color:#07553f}
+.v3-bg-notify:disabled{opacity:.6;cursor:default}
 .v3-find{
   display:flex;align-items:center;gap:10px;min-height:50px;padding:0 16px;
   background:#fff;border:1px solid #dce9e2;border-radius:15px;color:#537369;
@@ -4100,6 +4107,7 @@ body.cs-app-open .sh-collect-bar{display:none !important}
               <strong>新场次提醒</strong>
             </span>
           </label>
+          <button type="button" id="v3-bg-notify" class="v3-bg-notify" hidden>开启 30 分钟后台提醒</button>
           <div id="v3-event-list" class="v3-list" aria-live="polite"></div>
         </div>
       </div>
@@ -5009,10 +5017,313 @@ body.cs-app-open .sh-collect-bar{display:none !important}
       });
   }
 
+  var bgNotifyStatus = 'idle';
+  var bgNotifyBusy = false;
+  var bgNotifyRemaining = 0;
+  var bgNotifyReason = '';
+  var bgNotifyLegacyDeadline = 0;
+  var bgNotifyNoticeKey = '';
+
+  function bgNotifyBridge(){
+    try { return window.CareerSafariNotify || null; } catch(e){ return null; }
+  }
+  function bgNotifySupported(){
+    var b = bgNotifyBridge();
+    return !!(b && typeof b.startBackground === 'function' && typeof b.stopBackground === 'function');
+  }
+  function bgNotifyHasQuery(){
+    var b = bgNotifyBridge();
+    return !!(b && typeof b.getBackgroundState === 'function');
+  }
+  function bgNotifyEligible(){
+    return bgNotifySupported() && account && !isMaintUser() && selectedEventId && userRole() === 'student';
+  }
+  function bgNotifyActive(st){
+    return st === 'connecting' || st === 'running' || st === 'waiting' || st === 'blocked';
+  }
+  function bgNotifyMapStatus(st){
+    st = String(st || '');
+    if (st === 'running' || st === 'started') return 'running';
+    if (st === 'connecting' || st === 'waiting' || st === 'blocked') return st;
+    return 'idle';
+  }
+  function bgNotifyBlockedTip(reason){
+    if (reason === 'permission' || reason === 'system_off') return '通知未开启，请在系统设置中允许通知';
+    if (reason === 'channel_off') return '「场次提醒」渠道已关闭，请在系统设置中开启';
+    return '通知设置受阻，请在系统设置中检查通知权限与渠道';
+  }
+  function bgNotifyLabel(){
+    if (bgNotifyBusy){
+      if (bgNotifyStatus === 'connecting') return '正在连接…';
+      if (bgNotifyStatus === 'idle') return '正在开启…';
+      return '正在停止…';
+    }
+    if (bgNotifyStatus === 'connecting') return '正在连接…';
+    if (bgNotifyStatus === 'waiting') return '等待重连…（点击停止）';
+    if (bgNotifyStatus === 'blocked'){
+      if (bgNotifyReason === 'channel_off') return '场次提醒渠道已关闭 · 点击去设置';
+      if (bgNotifyReason === 'permission' || bgNotifyReason === 'system_off') return '通知未开启 · 点击去设置';
+      return '后台提醒受阻 · 点击去设置';
+    }
+    if (bgNotifyStatus === 'running'){
+      if (!bgNotifyRemaining) return '后台提醒中 · 点击停止';
+      var mins = Math.max(1, Math.ceil(bgNotifyRemaining / 60));
+      return '后台提醒中（约 ' + mins + ' 分钟）· 点击停止';
+    }
+    return '开启 30 分钟后台提醒';
+  }
+  function syncBgNotifyUI(){
+    var btn = byId('v3-bg-notify');
+    if (!btn) return;
+    if (!bgNotifyEligible()){
+      btn.hidden = true;
+      btn.disabled = true;
+      btn.classList.remove('on');
+      return;
+    }
+    btn.hidden = false;
+    btn.disabled = !!bgNotifyBusy;
+    btn.textContent = bgNotifyLabel();
+    if (bgNotifyActive(bgNotifyStatus) && bgNotifyStatus !== 'blocked') btn.classList.add('on');
+    else btn.classList.remove('on');
+  }
+  function bgNotifyNotice(key, text, level, ms){
+    if (bgNotifyNoticeKey === key) return;
+    bgNotifyNoticeKey = key;
+    notice(text, level || 'info', ms || 3000);
+  }
+  function bgNotifyParseNative(){
+    var b = bgNotifyBridge();
+    if (!b || typeof b.getBackgroundState !== 'function') return null;
+    try{
+      var raw = b.getBackgroundState();
+      var st = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+      if (st && typeof st === 'object' && st.supported !== false) return st;
+    }catch(e){}
+    return null;
+  }
+  function bgNotifyApplyState(st, fromCallback){
+    if (!fromCallback && bgNotifyBusy) return;
+    var prev = bgNotifyStatus;
+    var next = bgNotifyMapStatus(st && st.status);
+    var reason = String((st && st.reason) || '');
+    var rem = Math.max(0, Math.ceil(Number(st && st.remaining_sec || 0) || 0));
+    bgNotifyStatus = next;
+    bgNotifyReason = reason;
+    bgNotifyRemaining = bgNotifyActive(next) ? rem : 0;
+    if (next === 'running' && !bgNotifyHasQuery() && !fromCallback){
+      rem = Math.max(0, Math.ceil((bgNotifyLegacyDeadline - Date.now()) / 1000));
+      bgNotifyRemaining = rem;
+      if (rem <= 0){
+        bgNotifyStatus = 'idle';
+        bgNotifyRemaining = 0;
+        if (!fromCallback) bgNotifyBusy = false;
+      }
+    }
+    if (!fromCallback) bgNotifyBusy = false;
+    if (fromCallback){
+      bgNotifyBusy = false;
+      if (next === 'idle' && prev !== 'idle'){
+        if (reason === 'expired') bgNotifyNotice('bg_expired', '后台提醒已到期', 'info', 3000);
+        else bgNotifyNotice('bg_stopped', '已停止后台提醒', 'info', 2200);
+      }
+    }
+    syncBgNotifyUI();
+  }
+  function refreshBgNotifyState(silent){
+    if (silent && bgNotifyBusy) return;
+    if (!bgNotifySupported()){
+      bgNotifyStatus = 'idle';
+      bgNotifyRemaining = 0;
+      bgNotifyBusy = false;
+      syncBgNotifyUI();
+      return;
+    }
+    var st = bgNotifyParseNative();
+    if (st){
+      var prev = bgNotifyStatus;
+      bgNotifyApplyState(st, false);
+      if (!silent && prev !== 'idle' && bgNotifyStatus === 'idle'){
+        if (bgNotifyReason === 'expired') bgNotifyNotice('bg_expired', '后台提醒已到期', 'info', 3000);
+        else bgNotifyNotice('bg_stopped', '已停止后台提醒', 'info', 2200);
+      }
+      return;
+    }
+    // 旧桥没有状态查询：沿用旧回调的本地计时，仅作兼容兜底。
+    if (bgNotifyStatus === 'running' && bgNotifyLegacyDeadline > 0){
+      var rem = Math.max(0, Math.ceil((bgNotifyLegacyDeadline - Date.now()) / 1000));
+      bgNotifyRemaining = rem;
+      if (rem <= 0){
+        bgNotifyStatus = 'idle';
+        bgNotifyRemaining = 0;
+        bgNotifyBusy = false;
+        if (!silent) bgNotifyNotice('bg_expired', '后台提醒已到期', 'info', 3000);
+      }
+    }
+    syncBgNotifyUI();
+  }
+  function toggleBgNotify(){
+    var b = bgNotifyBridge();
+    if (!bgNotifySupported() || bgNotifyBusy) return;
+    refreshBgNotifyState(true);
+    if (bgNotifyStatus === 'blocked'){
+      if (b && typeof b.openNotificationSettings === 'function'){
+        try{ b.openNotificationSettings(); }catch(e){}
+      }
+      bgNotifyNotice('bg_blocked_' + bgNotifyReason,
+        bgNotifyBlockedTip(bgNotifyReason) + '；开启后会自动继续连接', 'warn', 4500);
+      return;
+    }
+    if (bgNotifyActive(bgNotifyStatus)){
+      bgNotifyBusy = true;
+      syncBgNotifyUI();
+      try{ b.stopBackground(); }catch(e){ bgNotifyBusy = false; refreshBgNotifyState(true); return; }
+      setTimeout(function(){
+        if (!bgNotifyBusy) return;
+        var st = bgNotifyParseNative();
+        if (st){
+          bgNotifyBusy = false;
+          var wasActive = bgNotifyActive(bgNotifyStatus);
+          bgNotifyApplyState(st, false);
+          if (wasActive && !bgNotifyActive(bgNotifyStatus)){
+            bgNotifyNotice('bg_stopped', '已停止后台提醒', 'info', 2200);
+          }
+        }else{
+          bgNotifyBusy = false;
+          bgNotifyStatus = 'idle';
+          bgNotifyRemaining = 0;
+          syncBgNotifyUI();
+        }
+      }, 2500);
+      return;
+    }
+    if (!bgNotifyEligible()){
+      notice('请先登录学生账号并选择场次', 'warn', 3000);
+      return;
+    }
+    bgNotifyBusy = true;
+    bgNotifyStatus = 'connecting';
+    bgNotifyRemaining = 30 * 60;
+    bgNotifyReason = '';
+    bgNotifyNoticeKey = '';
+    syncBgNotifyUI();
+    try{
+      b.startBackground(String(selectedEventId), 30);
+    }catch(e){
+      bgNotifyBusy = false;
+      bgNotifyStatus = 'idle';
+      bgNotifyRemaining = 0;
+      syncBgNotifyUI();
+      notice('当前版本不支持后台提醒', 'warn', 3000);
+      return;
+    }
+    setTimeout(function(){
+      if (!bgNotifyBusy) return;
+      var st = bgNotifyParseNative();
+      if (st){
+        bgNotifyBusy = false;
+        bgNotifyApplyState(st, false);
+        if (bgNotifyStatus === 'idle') notice('未能确认后台提醒状态，请重试', 'warn', 3500);
+      }else{
+        bgNotifyBusy = false;
+        syncBgNotifyUI();
+      }
+    }, 12000);
+  }
+  window.__csBgNotifyResult = function(status, info){
+    if (!status) return;
+    info = (info && typeof info === 'object') ? info : {};
+    var reason = String(info.reason || '');
+    var remaining = Math.max(0, Number(info.remaining_sec || 0) || 0);
+    var prev = bgNotifyStatus;
+    if (status === 'connecting'){
+      bgNotifyStatus = 'connecting';
+      bgNotifyReason = '';
+      bgNotifyRemaining = remaining > 0 ? remaining : 30 * 60;
+      bgNotifyBusy = false;
+      syncBgNotifyUI();
+      return;
+    }
+    if (status === 'started'){
+      bgNotifyStatus = 'running';
+      bgNotifyReason = '';
+      bgNotifyRemaining = remaining > 0 ? remaining : 30 * 60;
+      if (!bgNotifyHasQuery()) bgNotifyLegacyDeadline = Date.now() + bgNotifyRemaining * 1000;
+      bgNotifyBusy = false;
+      if (prev !== 'running'){
+        bgNotifyNotice('bg_started', '已开启后台提醒，30 分钟后自动停止', 'info', 3000);
+      }
+      syncBgNotifyUI();
+      return;
+    }
+    if (status === 'waiting'){
+      bgNotifyStatus = 'waiting';
+      bgNotifyReason = reason || 'network';
+      bgNotifyRemaining = remaining;
+      bgNotifyBusy = false;
+      bgNotifyNotice('bg_waiting', '网络不可用，等待重连…', 'info', 3000);
+      syncBgNotifyUI();
+      return;
+    }
+    if (status === 'blocked'){
+      bgNotifyStatus = 'blocked';
+      bgNotifyReason = reason;
+      bgNotifyRemaining = remaining;
+      bgNotifyBusy = false;
+      bgNotifyNotice('bg_blocked_' + reason, bgNotifyBlockedTip(reason), 'warn', 4500);
+      syncBgNotifyUI();
+      return;
+    }
+    if (status === 'stopped'){
+      bgNotifyStatus = 'idle';
+      bgNotifyRemaining = 0;
+      bgNotifyReason = reason;
+      bgNotifyBusy = false;
+      if (reason === 'invalid' || reason === 'session_invalid' || reason === 'account_changed'){
+        bgNotifyNotice('bg_invalid', '登录已失效，后台提醒已停止', 'warn', 4000);
+      }else if (reason === 'expired'){
+        bgNotifyNotice('bg_expired', '后台提醒已到期', 'info', 3000);
+      }else{
+        bgNotifyNotice('bg_stopped', '已停止后台提醒', 'info', 2200);
+      }
+      syncBgNotifyUI();
+      return;
+    }
+    bgNotifyBusy = false;
+    if (status === 'failed'){
+      bgNotifyStatus = 'idle';
+      bgNotifyRemaining = 0;
+      if (/401|403|no_cookie|not_login|no_user_id|not_student|invalid|account_changed/.test(reason)){
+        bgNotifyNotice('bg_failed_auth', '登录状态无效，未开启后台提醒', 'warn', 3800);
+      }else{
+        bgNotifyNotice('bg_failed_' + reason, '开启失败，请重试', 'warn', 3500);
+      }
+    }else if (status === 'permission'){
+      bgNotifyStatus = 'idle';
+      bgNotifyRemaining = 0;
+      notice('请在系统弹窗中允许通知', 'info', 3000);
+    }else if (status === 'denied'){
+      bgNotifyStatus = 'idle';
+      bgNotifyRemaining = 0;
+      notice('未获得通知权限，未开启后台提醒', 'warn', 3500);
+    }else if (status === 'untrusted'){
+      notice('当前页面不支持后台提醒', 'warn', 3500);
+    }else if (status === 'no_event'){
+      notice('请先选择场次', 'warn', 2600);
+    }else if (status === 'unavailable'){
+      notice('当前页面不可用，请稍后重试', 'warn', 3000);
+    }
+    syncBgNotifyUI();
+  };
+  setInterval(function(){
+    if (!bgNotifySupported() || document.hidden) return;
+    refreshBgNotifyState(true);
+  }, 5000);
+
   function syncNativeNotify(){
     try{
       var b = window.CareerSafariNotify;
-      if (!b) return;
+      if (!b){ refreshBgNotifyState(true); return; }
       if (account && !isMaintUser() && selectedEventId && userRole() === 'student'){
         if (typeof b.requestPermission === 'function') b.requestPermission();
         b.watch(String(selectedEventId));
@@ -5020,6 +5331,7 @@ body.cs-app-open .sh-collect-bar{display:none !important}
         b.unwatch();
       }
     }catch(e){}
+    refreshBgNotifyState(true);
   }
 
   function renderTopbarEvent(){
@@ -6128,6 +6440,8 @@ body.cs-app-open .sh-collect-bar{display:none !important}
       queryInput.addEventListener('input', renderSceneHome);
       var notifyToggle = byId('v3-new-event-notify');
       if (notifyToggle) notifyToggle.addEventListener('change', toggleNewEventPref);
+      var bgNotifyBtn = byId('v3-bg-notify');
+      if (bgNotifyBtn) bgNotifyBtn.addEventListener('click', toggleBgNotify);
       shHome.addEventListener('click', function(ev){
         if (closestAttr(ev.target, shHome, 'data-v3-retry-subs')){
           fetchSubs();
@@ -7723,7 +8037,11 @@ body.cs-app-open .sh-collect-bar{display:none !important}
   document.addEventListener('visibilitychange', function(){
     if (!document.hidden){
       loadMessages({silent:false});
+      refreshBgNotifyState(false);
     }
+  });
+  window.addEventListener('pageshow', function(){
+    refreshBgNotifyState(false);
   });
 
   /* ====================================

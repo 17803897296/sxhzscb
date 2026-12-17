@@ -80,6 +80,7 @@ import site_review           # noqa: E402  审核事实解析（CLI 与审核页
 import fair_search           # noqa: E402  同批次/同地点/同校场次检索（模拟目录）
 import fair_notices          # noqa: E402  南京双选会信息/公告公开检索（维护者手动触发）
 import fair_ops              # noqa: E402  维护者运营自动化：定时巡检 + 变化待办
+import fair_pipeline         # noqa: E402  名单审批 → 补全 → 逐人匹配 后台流水线
 import reservation_store     # noqa: E402  学生预约表 + 名单就绪通知
 import display_version       # noqa: E402  展示版本指纹：审核变化只刷新展示
 
@@ -136,21 +137,12 @@ def _up_lock(uid):
         return lk
 
 
-def _user_payload(user, event_id=None, *, build=True):
-    """按登录用户自己的画像算 payload，带盘缓存（画像变了或代码变了才重算）。
-
-    event_id 显式指定场次；不给则沿用「最近更新的一份」以兼容旧调用。
-    缓存按 用户 + 场次 分文件，切回上一场直接命中，不拿错场次的榜单。
-    build=False 时只读盘上已生成结果；缺结果返回 `_cache_missing`，
-    由调用方转后台预生成，不在学生请求里同步匹配。
-    """
+def _user_payload_spec(user, event_id=None):
+    """只读推导某用户该场结果的缓存路径、key 与输入指纹，不构建结果。"""
     uid = user["user_id"]
     prof = auth_srv.get_profile(uid, event_id) if event_id else auth_srv.get_profile(uid)
     if not prof:
-        return {"ok": False, "profile_missing": True,
-                "note": "这个账号还没有提交过这场画像" if event_id
-                        else "这个账号还没提交过画像"}
-    os.makedirs(PAYLOAD_DIR, exist_ok=True)
+        return {"profile_missing": True, "uid": uid}
     eid = str(prof["event_id"] or "")
     # 历史画像文档里的 fair_id 可能还是旧场次（换场沿用画像时只改了行上的
     # event_id）。本 payload 已按 event_id 取画像，文档口径必须同步盖成本场，
@@ -175,6 +167,30 @@ def _user_payload(user, event_id=None, *, build=True):
                           _ifp["archive_fp"], _ifp["profile_fp"],
                           _ifp["profile_doc_fp"], _ifp["code_fp"],
                           _ifp.get("match_ctx") or fair_bridge.match_context())
+    return {"profile_missing": False, "uid": uid, "prof": prof, "eid": eid,
+            "path": path, "ifp": _ifp, "key": key}
+
+
+def _user_payload(user, event_id=None, *, build=True):
+    """按登录用户自己的画像算 payload，带盘缓存（画像变了或代码变了才重算）。
+
+    event_id 显式指定场次；不给则沿用「最近更新的一份」以兼容旧调用。
+    缓存按 用户 + 场次 分文件，切回上一场直接命中，不拿错场次的榜单。
+    build=False 时只读盘上已生成结果；缺结果返回 `_cache_missing`，
+    由调用方转后台预生成，不在学生请求里同步匹配。
+    """
+    uid = user["user_id"]
+    spec = _user_payload_spec(user, event_id)
+    if spec.get("profile_missing"):
+        return {"ok": False, "profile_missing": True,
+                "note": "这个账号还没有提交过这场画像" if event_id
+                        else "这个账号还没提交过画像"}
+    os.makedirs(PAYLOAD_DIR, exist_ok=True)
+    prof = spec["prof"]
+    eid = spec["eid"]
+    path = spec["path"]
+    _ifp = spec["ifp"]
+    key = spec["key"]
     disp = display_version.for_event(eid)
 
     def _hit():
@@ -334,8 +350,32 @@ def _precompute_user_async(user, event_id, rejudge=False):
     return True
 
 
+def _gen_user_for_pipeline(uid, event_id):
+    """流水线逐人生成入口：复用既有生成，返回只读核对结果；不把异常当成功。"""
+    uid = str(uid or "").strip()
+    eid = str(event_id or "").strip()
+    if not uid or not eid:
+        return {"status": "unreadable", "reason": "missing_ids"}
+    try:
+        if not auth_srv.get_profile(uid, eid):
+            return _inspect_user_result(uid, eid)
+    except Exception:                                  # noqa: BLE001
+        traceback.print_exc()
+    if _claim_user_gen(uid, eid, rejudge=False):
+        _run_user_gen(uid, eid)
+    else:
+        # 同一用户正在别处生成：等它结束再核对产物，不重复并发写同一文件。
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            st = _user_gen_info(uid, eid)
+            if not st.get("busy") and not st.get("pending"):
+                break
+            time.sleep(0.05)
+    return _inspect_user_result(uid, eid)
+
+
 def _pregenerate_event_payloads(event_id):
-    """名单重建后，只为已预约本场且提交过画像的学生预生成匹配结果并落盘。"""
+    """名单重建后，只为已预约本场且提交过画像的学生预生成并核对产物。"""
     eid = str(event_id or "").strip()
     if not eid:
         return 0
@@ -355,7 +395,14 @@ def _pregenerate_event_payloads(event_id):
         if not _claim_user_gen(uid, eid, rejudge=False):
             continue
         _run_user_gen(uid, eid)
-        done += 1
+        # 生成函数返回错误/没产物都不算成功：以本场个人产物核对为准。
+        try:
+            info = _inspect_user_result(uid, eid) or {}
+        except Exception:                              # noqa: BLE001
+            traceback.print_exc()
+            continue
+        if info.get("status") in ("ready", "zero_hit"):
+            done += 1
     return done
 
 
@@ -465,7 +512,7 @@ def _message_category(kind, title="", is_public=False):
     t = str(title or "")
     if k == "new_event":
         return "new"
-    if k == "match_ready":
+    if k == "match_ready" or k.startswith("match_ready:"):
         return "ready"
     if k == "reserve_ack":
         return "reserve"
@@ -645,6 +692,135 @@ def _match_preview_item(row, idx):
         "inferred": bool(job and job.get("inferred")),
         "tags": _preview_tags(row, job),
     }
+
+
+def _result_fingerprint(payload, event_id):
+    """只按显著结果内容生成版本指纹，排除时间/代码/备注等非结果字段。"""
+    rows = [r for r in (payload.get("rows") or [])
+            if isinstance(r, dict) and not _preview_off_rank(r)]
+    sig = []
+    for r in rows:
+        job = _preview_primary_job(r) or {}
+        decision = r.get("decision") or {}
+        raw_matched = decision.get("matched_jobs")
+        if raw_matched is None:
+            raw_matched = r.get("matched_jobs") or []
+        matched = []
+        for x in raw_matched:
+            t = x if isinstance(x, str) else (x or {}).get("title")
+            if str(t or "").strip():
+                matched.append(str(t).strip())
+        intents = [str(m.get("job") or "").strip()
+                   for m in (r.get("intent_matches_backend") or [])
+                   if isinstance(m, dict) and str(m.get("job") or "").strip()]
+        infers = [str(m.get("job") or "").strip()
+                  for m in (r.get("infer_matches_backend") or [])
+                  if isinstance(m, dict) and str(m.get("job") or "").strip()]
+        hits = [str(x).strip() for x in (r.get("hits") or [])
+                if str(x or "").strip()]
+        sig.append([
+            str(r.get("name") or ""),
+            str(r.get("booth") or "").strip(),
+            _preview_score(r),
+            _preview_state(r),
+            _preview_fit_label(r),
+            str(job.get("title") or ""),
+            bool(job.get("inferred")),
+            _preview_tags(r, job),
+            sorted(hits), sorted(matched), sorted(intents), sorted(infers),
+        ])
+    blob = {"event_id": str(event_id or ""), "zero_hit": not sig, "rows": sig}
+    raw = json.dumps(blob, ensure_ascii=False, separators=(",", ":"),
+                     default=str)
+    return hashlib.blake2b(raw.encode("utf-8"), digest_size=12).hexdigest()
+
+
+def _inspect_user_result(uid, event_id):
+    """只读核对某预约者的当前结果状态；不构建、不重判、不修改任何文件。"""
+    uid = str(uid or "").strip()
+    eid = str(event_id or "").strip()
+    out = {"user_id": uid, "event_id": eid, "status": "pending",
+           "result_fp": "", "reason": ""}
+    if not eid:
+        out.update(status="roster_missing", reason="missing_event")
+        return out
+    try:
+        spec = _user_payload_spec({"user_id": uid}, eid)
+    except Exception as exc:                          # noqa: BLE001
+        out.update(status="unreadable",
+                   reason="spec_error:%s" % type(exc).__name__)
+        return out
+    if spec.get("profile_missing"):
+        out.update(status="profile_missing", reason="profile_missing")
+        return out
+    try:
+        names = roster_store.get_names(eid)
+    except Exception:                                 # noqa: BLE001
+        names = []
+    if not names:
+        out.update(status="roster_missing", reason="roster_not_published")
+        return out
+    path = spec["path"]
+    key = spec["key"]
+    _ifp = spec["ifp"]
+    try:
+        with open(path, encoding="utf-8") as f:
+            cached = json.load(f)
+    except FileNotFoundError:
+        gi = _user_gen_info(uid, eid)
+        if gi.get("busy") or gi.get("pending"):
+            out.update(status="pending", reason="generating")
+        elif gi.get("error"):
+            out.update(status="failed",
+                       reason=str(gi.get("error") or "生成失败")[:200])
+        else:
+            out.update(status="pending", reason="not_generated")
+        return out
+    except Exception:                                 # noqa: BLE001
+        out.update(status="unreadable", reason="cache_unreadable")
+        return out
+    if not isinstance(cached, dict):
+        out.update(status="unreadable", reason="cache_not_object")
+        return out
+    meta = cached.get("_user_meta")
+    if not isinstance(meta, dict):
+        out.update(status="unreadable", reason="meta_missing")
+        return out
+    if meta.get("key") != key:
+        out.update(status="stale", reason="result_version_changed")
+        return out
+    for field in ("input_fp", "roster_fp", "meta_fp", "profile_fp",
+                  "profile_doc_fp", "code_fp"):
+        if field in meta and str(meta.get(field) or "") != str(_ifp.get(field) or ""):
+            out.update(status="stale", reason="fingerprint_changed")
+            return out
+    if cached.get("ok") is False:
+        out.update(status="unreadable", reason="payload_not_ok")
+        return out
+    rows = cached.get("rows")
+    roster = cached.get("roster")
+    if not isinstance(rows, list) or not isinstance(roster, dict):
+        out.update(status="unreadable", reason="payload_structure_invalid")
+        return out
+    if roster.get("pending"):
+        out.update(status="pending", reason="roster_pending")
+        return out
+    try:
+        rcount = int(roster.get("count") or 0)
+    except (TypeError, ValueError):
+        rcount = 0
+    if rcount <= 0:
+        out.update(status="roster_missing", reason="roster_count_empty")
+        return out
+    visible = [r for r in rows
+               if isinstance(r, dict) and not _preview_off_rank(r)]
+    out.update({
+        "status": "ready" if visible else "zero_hit",
+        "result_fp": _result_fingerprint(cached, eid),
+        "roster_count": rcount,
+        "visible_rows": len(visible),
+    })
+    return out
 
 
 def _match_preview_for_user(user, event_id):
@@ -930,14 +1106,8 @@ _ROSTER_REBUILD = {"busy": False, "done": None, "error": None,
 
 
 def _roster_ready_notify(fid):
-    """名单重建完成后通知预约同学（同一名单指纹只发一次）。"""
-    names = roster_store.get_names(fid)
-    if not names:
-        return None
-    ev = auth_srv.get_event(fid) or {}
-    fp = reservation_store.roster_fingerprint(fid)
-    return reservation_store.notify_roster_ready(
-        fid, event_name=str(ev.get("name") or fid), count=len(names), fp=fp)
+    """已废弃：名单重建不再自动发「匹配结果已就绪」；发送只走审核后的个人消息。"""
+    return None
 
 
 def _roster_rebuild_worker(fid=""):
@@ -953,19 +1123,13 @@ def _roster_rebuild_worker(fid=""):
             _ROSTER_REBUILD["done"] = time.strftime("%Y-%m-%d %H:%M:%S")
             _fid = str(fid or _ROSTER_REBUILD.get("fair_id") or "").strip()
             if _fid:
-                # 名单变了：先为本场已提交画像的学生线上预生成结果，
-                # 再发「名单已更新」通知，手机收到后直接取现成结果。
+                # 名单变了只为本场已提交画像的学生预生成结果；通知必须由
+                # 维护者在企业端核对最新快照后显式发送，重建/失败都不得代发。
                 try:
                     _ROSTER_REBUILD["pregen"] = _pregenerate_event_payloads(_fid)
                 except Exception as exc:
                     traceback.print_exc()
                     _ROSTER_REBUILD["pregen_error"] = "%s: %s" % (
-                        type(exc).__name__, str(exc)[:200])
-                try:
-                    _ROSTER_REBUILD["notify"] = _roster_ready_notify(_fid)
-                except Exception as exc:
-                    traceback.print_exc()
-                    _ROSTER_REBUILD["notify_error"] = "%s: %s" % (
                         type(exc).__name__, str(exc)[:200])
         except Exception as e:
             _ROSTER_REBUILD["error"] = "%s: %s" % (type(e).__name__, str(e)[:200])
@@ -1371,12 +1535,39 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json(dict({"ok": True}, **fair_notices.status()))
                 return
+            if p == "/api/fair/pipeline":
+                # 维护者：名单审批后的后台流水线任务/进度/逐人结果（重新打开页面可看）。
+                if not self._maint_user():
+                    return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                tid = ((q.get("task_id") or q.get("id") or [""])[0] or "").strip()
+                eid = ((q.get("event_id") or q.get("fair_id") or [""])[0] or "").strip()
+                try:
+                    out = fair_pipeline.pipeline_overview(
+                        event_id=eid, task_id=tid,
+                        limit=(q.get("limit") or ["20"])[0])
+                except LookupError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 404)
+                    return
+                except Exception as exc:               # noqa: BLE001
+                    traceback.print_exc()
+                    self._json({"ok": False, "error": str(exc)[:200]}, 500)
+                    return
+                self._json(out)
+                return
             if p == "/api/fair/ops":
                 # 维护者：运营自动化巡检结果（健康状态 + 开着的待办 + 场次状态快照）。
                 if not self._maint_user():
                     return
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                self._json(fair_ops.get_overview((q.get("limit") or ["50"])[0]))
+                ov = fair_ops.get_overview((q.get("limit") or ["50"])[0])
+                try:
+                    ov["pipelines"] = fair_pipeline.list_tasks(
+                        "", limit=30)
+                except Exception:                      # noqa: BLE001
+                    traceback.print_exc()
+                    ov["pipelines"] = []
+                self._json(ov)
                 return
             if p == "/api/fair/users":
                 # 维护者：用户数据库（账号、角色、场次画像概要与会话概况）。
@@ -1386,11 +1577,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True, "count": len(items), "items": items})
                 return
             if p == "/api/fair/reservations":
-                # 维护者：按场次汇总学生预约（人数 + 展开名单 + 匹配结果发送状态）。
+                # 维护者：按有效预约逐人汇总全部场次（结果版本、画像、发送状态）。
                 if not self._maint_user():
                     return
-                items = reservation_store.overview_for_ops()
+                items = reservation_store.overview_for_ops(
+                    inspector=_inspect_user_result)
                 self._json({"ok": True, "items": items,
+                            "summary": reservation_store.summary_for_ops(items),
                             "total": sum(int(it["count"] or 0) for it in items)})
                 return
             if p == "/api/fair/event-subscriptions":
@@ -2102,11 +2295,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if p == "/api/fair/ops/tasks/prefill":
                 # 维护者：拉取来源名单并与本场现有名单对比（只读，不落库）。
+                # 既可传待办 id，也可只传 event_id（按场次来源关联取 zphid）。
                 if not self._maint_user():
                     return
                 try:
                     out = fair_ops.prefill_roster(
-                        body.get("id"),
+                        body.get("id") or body.get("task_id") or "",
                         body.get("event_id") or body.get("fair_id") or "")
                 except LookupError:
                     self._json({"ok": False, "error": "待办不存在。"}, 404)
@@ -2117,12 +2311,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(out)
                 return
             if p == "/api/fair/reservations/notify":
-                # 维护者：名单下发后，一键把匹配结果就绪通知发给本场预约学生。
+                # 维护者：核对审核快照后，只向当前可发的有效预约者写个人消息。
                 if not self._maint_user():
                     return
                 eid = str(body.get("event_id") or body.get("fair_id") or "").strip()
+                snapshot = str(body.get("snapshot") or body.get("snapshot_token")
+                               or "").strip()
                 try:
-                    out = reservation_store.notify_reservers(eid)
+                    out = reservation_store.notify_reservers(
+                        eid, snapshot=snapshot, inspector=_inspect_user_result)
+                except reservation_store.SnapshotConflict as exc:
+                    self._json({
+                        "ok": False, "code": "snapshot_changed",
+                        "error": str(exc),
+                        "event_id": eid, "snapshot": exc.snapshot,
+                    }, 409)
+                    return
                 except ValueError as exc:
                     self._json({"ok": False, "error": str(exc)}, 400)
                     return
@@ -2183,14 +2387,13 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception:                  # noqa: BLE001
                         traceback.print_exc()
                     try:
-                        names = roster_store.get_names(eid)
-                        if names:
-                            reservation_store.notify_reservers(
-                                eid, count=len(names),
-                                user_ids=[_u["user_id"]])
-                        else:
-                            reservation_store.notify_reserved(
-                                eid, _u["user_id"])
+                        fair_pipeline.on_reservation(_u["user_id"], eid)
+                    except Exception:                  # noqa: BLE001
+                        traceback.print_exc()
+                    try:
+                        # 预约回执保留；匹配结果必须等维护者审核发送，不再提前通知。
+                        reservation_store.notify_reserved(
+                            eid, _u["user_id"])
                     except Exception:              # noqa: BLE001
                         traceback.print_exc()
                 self._json({"ok": True, "event_id": eid,
@@ -2252,7 +2455,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"ok": False, "error": str(exc)}, 400)
                     return
                 notified = reservation_store.notify_reminder(
-                    eid, item["title"], item["body"], message_id=item["id"])
+                    eid, item["title"], item["body"], message_id=item["id"],
+                    audience="reserved")
                 self._json(dict({"ok": True, "item": item}, **notified), 201)
                 return
             if p == "/api/fair/users/role":
@@ -2392,6 +2596,10 @@ class Handler(BaseHTTPRequestHandler):
                         traceback.print_exc()
                     if _reserved:
                         _precompute_user_async(user, eid, rejudge=True)
+                        try:
+                            fair_pipeline.on_profile_saved(user["user_id"], eid)
+                        except Exception:              # noqa: BLE001
+                            traceback.print_exc()
                     self._json({"ok": True, "saved": True, "owner": "user",
                                 "user_id": user["user_id"], "event_id": eid,
                                 "fair_id": eid, "major": persona,
@@ -2424,6 +2632,102 @@ class Handler(BaseHTTPRequestHandler):
                     allow_relax=bool(body.get("allow_relax")),
                     experiences=body.get("experiences") or [])
                 self._json(out)
+                return
+            if p == "/api/fair/roster/draft":
+                # 维护者：来源名单草稿（绑定场次/来源/当前版本/内容摘要，去重）。
+                if not self._maint_user():
+                    return
+                try:
+                    out = fair_pipeline.create_draft(
+                        task_id=body.get("task_id") or body.get("id") or "",
+                        event_id=body.get("event_id") or body.get("fair_id") or "",
+                        zphid=body.get("zphid") or "")
+                except LookupError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 404)
+                    return
+                except fair_pipeline.PipelineError as exc:
+                    out = {"ok": False, "code": exc.code,
+                           "error": str(exc)}
+                    out.update(exc.extra)
+                    self._json(out, 400)
+                    return
+                except Exception as exc:               # noqa: BLE001
+                    traceback.print_exc()
+                    self._json({"ok": False, "code": "draft_failed",
+                                "error": str(exc)[:200]}, 500)
+                    return
+                self._json({"ok": True, "draft": out,
+                            "draft_id": out["id"], "preview": out["preview"],
+                            "needs_confirm": out["needs_confirm"],
+                            "duplicate": out["status"] == "approved"}, 200)
+                return
+            if p == "/api/fair/roster/approve":
+                # 维护者：一次审批来源名单 → 冻结场次版本 → 自动跑补全/匹配任务。
+                _u = self._maint_user()
+                if not _u:
+                    return
+                try:
+                    out = fair_pipeline.approve_draft(
+                        draft_id=body.get("draft_id") or "",
+                        task_id=body.get("task_id") or body.get("id") or "",
+                        event_id=body.get("event_id") or body.get("fair_id") or "",
+                        zphid=body.get("zphid") or "",
+                        confirm_anomalies=bool(body.get("confirm_anomalies")),
+                        reviewer=_u.get("user_id", ""))
+                except LookupError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 404)
+                    return
+                except fair_pipeline.ConfirmRequired as exc:
+                    out = {"ok": False, "code": exc.code, "error": str(exc)}
+                    out.update(exc.extra)
+                    self._json(out, 409)
+                    return
+                except fair_pipeline.Conflict as exc:
+                    out = {"ok": False, "code": exc.code, "error": str(exc)}
+                    out.update(exc.extra)
+                    self._json(out, 409)
+                    return
+                except fair_pipeline.PipelineError as exc:
+                    out = {"ok": False, "code": exc.code, "error": str(exc)}
+                    out.update(exc.extra)
+                    self._json(out, 400)
+                    return
+                except ValueError as exc:
+                    self._json({"ok": False, "error": str(exc)[:240]}, 400)
+                    return
+                except Exception as exc:               # noqa: BLE001
+                    traceback.print_exc()
+                    self._json({"ok": False, "code": "approve_failed",
+                                "error": str(exc)[:200]}, 500)
+                    return
+                self._json(out, 200)
+                return
+            if p == "/api/fair/pipeline/retry":
+                # 维护者：重试失败任务/失败学生（旧版本拒绝，重新审批）。
+                if not self._maint_user():
+                    return
+                try:
+                    out = fair_pipeline.retry_task(
+                        body.get("task_id") or body.get("id") or 0,
+                        body.get("user_ids") if body.get("user_ids") is not None
+                        else None)
+                except LookupError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 404)
+                    return
+                except fair_pipeline.Conflict as exc:
+                    out = {"ok": False, "code": exc.code, "error": str(exc)}
+                    out.update(exc.extra)
+                    self._json(out, 409)
+                    return
+                except fair_pipeline.PipelineError as exc:
+                    self._json({"ok": False, "code": exc.code,
+                                "error": str(exc)}, 400)
+                    return
+                except Exception as exc:               # noqa: BLE001
+                    traceback.print_exc()
+                    self._json({"ok": False, "error": str(exc)[:200]}, 500)
+                    return
+                self._json({"ok": True, "task": out, "task_id": out["id"]}, 200)
                 return
             if p == "/api/fair/roster":
                 # 维护者导入的名单按场次落库 → 后台按名单重建 payload。
@@ -2738,6 +3042,13 @@ def main():
             print("  运营巡检：每 %d 分钟自动检查公告与名单状态" % _ops_min)
         except Exception as exc:
             print("  运营巡检启动失败：%s" % exc)
+    # 第二批：恢复上次未完成的名单审批流水线（running→queued，逐人匹配可续跑）。
+    try:
+        _resumed = fair_pipeline.resume_all()
+        if _resumed:
+            print("  名单流水线：已恢复 %d 个未完成任务" % len(_resumed))
+    except Exception as exc:
+        print("  名单流水线恢复失败：%s" % exc)
     ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
 
 

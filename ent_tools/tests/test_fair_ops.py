@@ -66,8 +66,9 @@ class OpsDiffTests(_IsoBase):
         got = {"scanned": 4, "errors": [], "items": [
             _ev("z1", "进行中场次", state="rolling", n=30),
             _ev("z2", "已定稿场次", state="final", n=111,
-                final_basis="deadline", signup_deadline="2026-12-15 18:00"),
-            _ev("z3", "往期已定稿", date="2026-12-01", state="final", n=80),
+                final_basis="announcement_list", signup_deadline="2026-12-15 18:00"),
+            _ev("z3", "往期已定稿", date="2026-12-01", state="final", n=80,
+                final_basis="announcement_list"),
             _notice("https://example.com/n1", "某双选会公告"),
         ]}
         res = OPS.apply_results(got, now=now)
@@ -95,7 +96,7 @@ class OpsDiffTests(_IsoBase):
             {"items": [_ev("z1", "南大双选会", state="rolling", n=20)],
              "scanned": 1, "errors": []}, now=t0)
         got = {"items": [_ev("z1", "南大双选会", state="final", n=111,
-                             final_basis="deadline",
+                             final_basis="announcement_list",
                              signup_deadline="2026-12-15 18:00")],
                "scanned": 1, "errors": []}
         r1 = OPS.apply_results(got, now=datetime(2026, 12, 16, 2, 0))
@@ -165,7 +166,7 @@ class OpsDiffTests(_IsoBase):
     def test_close_task_transitions_and_validation(self):
         OPS.apply_results(
             {"items": [_ev("z1", "定稿场次", state="final", n=5,
-                           final_basis="deadline")],
+                           final_basis="announcement_list")],
              "scanned": 1, "errors": []}, now=datetime(2026, 12, 16, 1, 0))
         tid = OPS.list_tasks("open")[0]["id"]
         r1 = OPS.close_task(tid, "dismissed")
@@ -182,7 +183,7 @@ class OpsDiffTests(_IsoBase):
         eid = auth_srv.add_event("隔离场次", "测试大学", "2026-12-20")
         OPS.apply_results(
             {"items": [_ev("z1", "南京大学冬季双选会", state="final", n=88,
-                           final_basis="deadline")],
+                           final_basis="announcement_list")],
              "scanned": 1, "errors": []}, now=datetime(2026, 12, 16, 1, 0))
         task = OPS.list_tasks("open")[0]
         with self.assertRaises(ValueError):
@@ -229,7 +230,7 @@ class OpsDiffTests(_IsoBase):
     def test_format_report_lists_health_tasks_and_events(self):
         OPS.apply_results(
             {"items": [_ev("z1", "定稿场次", state="final", n=12,
-                           final_basis="deadline")],
+                           final_basis="announcement_list")],
              "scanned": 1, "errors": []}, now=datetime(2026, 12, 16, 1, 0))
         text = OPS.format_report()
         self.assertIn("最近巡检", text)
@@ -291,7 +292,7 @@ class OpsApiE2ETest(_IsoBase):
     def test_ops_endpoints_require_maintainer_and_full_flow(self):
         fixture = {"scanned": 1, "errors": [], "items": [
             _ev("z1", "南京大学冬季双选会", state="final", n=66,
-                final_basis="deadline")]}
+                final_basis="announcement_list")]}
         code, _d, _c = self._req("GET", "/api/fair/ops")
         self.assertEqual(code, 401)
         code, _d, _c = self._req("GET", "/api/fair/ops",
@@ -344,7 +345,7 @@ class OpsApiE2ETest(_IsoBase):
         OPS.apply_results(
             {"items": fixture["items"] + [
                 _ev("z2", "东南大学双选会", state="final", n=40,
-                    final_basis="deadline")],
+                    final_basis="announcement_list")],
              "scanned": 2, "errors": []}, now=datetime(2026, 12, 16, 4, 0))
         code, ov, _c = self._req("GET", "/api/fair/ops",
                                  cookie=self.cookies["maintainer"])
