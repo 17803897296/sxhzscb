@@ -1500,7 +1500,7 @@ def main():
         lib_jobs = sum(1 for entry in LIB.values() if entry["jobs"])
         print("企业库：%d 家（%d 家有岗位，搜索时直接离线命中）" % (lib_total, lib_jobs))
     print("服务已起：http://%s:%d/" % (args.host, args.port))
-    print("  网页：/fair.html  /index.html  /start.html")
+    print("  网页：/portal.html  /fair.html  /match.html  /login.html")
     print("  接口：POST /api/lookup")
     srv.serve_forever()
 

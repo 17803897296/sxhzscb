@@ -206,7 +206,8 @@ def history_map(exclude_fair_id=""):
             _ensure(con)
             marks = ",".join("?" * len(items))
             rows = con.execute(
-                "SELECT record_id,fair_id,company,kind,approved_facts_json"
+                "SELECT record_id,fair_id,company,kind,photo_path,raw_text,"
+                "approved_facts_json"
                 " FROM fair_site_records WHERE review_status='approved'"
                 " AND fair_id IN (%s) ORDER BY fair_id DESC, created_at DESC" % marks,
                 tuple(items)).fetchall()
@@ -228,8 +229,17 @@ def history_map(exclude_fair_id=""):
         facts = _clean_facts(facts)
         if not facts:
             continue
-        source = date + " " + name + (
-            " · 现场照片" if r["kind"] == "photo" else " · 现场记录")
+        has_photo = r["kind"] == "photo" or bool(str(r["photo_path"] or "").strip())
+        has_text = bool(str(r["raw_text"] or "").strip())
+        if has_photo and has_text:
+            src_label = "现场照片与文字"
+        elif has_photo:
+            src_label = "现场照片"
+        elif has_text:
+            src_label = "现场文字"
+        else:
+            src_label = "现场记录"
+        source = date + " " + name + " · " + src_label
         bucket = out.setdefault(r["company"], [])
         for f in facts:
             bucket.append({

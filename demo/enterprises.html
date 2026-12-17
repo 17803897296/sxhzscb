@@ -7,30 +7,32 @@
   
   <style>
     /* ============================================================
-       企业端：名单导入工作台
-       定位：我们自己（采集 / 组委会）用，不是企业 HR 的自助入口。
-       所以这一页只做一件事 —— 把参会名单交上来，让搜索按名单
-       逐家补齐档案与岗位。岗位信息统一从采集端来。
-       视觉沿用工作台的暖灰背景、白卡和蓝色主操作。
+       双选会企业端 · 运营工作台（FairWing 青绿品牌）
+       名单导入、南京全市公告、场次提醒与用户数据库。
        ============================================================ */
     :root {
-      --bg: #f6f7fc;
+      --bg: #F5F7F4;
       --surface: #ffffff;
-      --surface-2: #f8fbff;
-      --ink: #17233b;
-      --ink-2: #3b4b65;
-      --muted: #64748b;
-      --faint: #64748b;
-      --line: rgba(53,64,111,.12);
-      --line-2: rgba(53,64,111,.18);
-      --accent: #4966d8;
-      --accent-ink: #3854bf;
-      --accent-soft: #edf0ff;
-      --ok: #38624a;
-      --ok-soft: #f0f6f2;
-      --radius: 18px;
-      --shadow: 0 4px 24px rgba(0,0,0,.04);
-      --ease: .25s cubic-bezier(.25,.1,.25,1);
+      --surface-2: #F9FBFA;
+      --overview: #E3F4ED;
+      --ink: #173C39;
+      --ink-2: #3C5C58;
+      --muted: #526D69;
+      --faint: #6B8581;
+      --line: #DCE7E2;
+      --line-2: #C9DBD5;
+      --accent: #14B6A6;
+      --accent-ink: #0B8F84;
+      --accent-deep: #08776C;
+      --accent-soft: #E3F4ED;
+      --orange: #FE7B20;
+      --ok: #08776C;
+      --ok-soft: #E3F4ED;
+      --err: #A63229;
+      --err-soft: #FBEAE7;
+      --radius: 15px;
+      --shadow: 0 3px 9px rgba(25,68,53,.012);
+      --ease: .22s cubic-bezier(.22,.8,.26,1);
     }
     * { box-sizing: border-box; }
     html { -webkit-text-size-adjust: 100%; }
@@ -39,927 +41,699 @@
       background: var(--bg);
       color: var(--ink);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC",
-                   "Microsoft YaHei", sans-serif;
-      font-size: 14px;
+                   "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-size: 15px;
       line-height: 1.6;
       font-variant-numeric: tabular-nums;
     }
-    button, input, textarea { font: inherit; }
-    button, a, input, textarea { transition: all var(--ease); }
-    button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, input, textarea, select { font: inherit; }
+    button, a, input, textarea, select { transition: border-color var(--ease), background-color var(--ease), color var(--ease), box-shadow var(--ease), transform var(--ease); }
+    button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    [hidden] { display: none !important; }
 
     .app {
-      width: min(952px, calc(100% - 48px));
+      width: min(1220px, 93%);
       margin: 0 auto;
-      padding: 32px 0 56px;
+      padding: 28px 0 56px;
     }
 
-    /* ── 顶栏 ─────────────────────────────────────────────── */
-    .topbar { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,.72);
-      backdrop-filter: blur(20px) saturate(180%); border-bottom: 1px solid var(--line); }
-    .topbar-in { max-width: 1120px; margin: 0 auto; padding: 12px 24px;
-      display: flex; align-items: center; gap: 20px; }
-    .brand { display: flex; align-items: center; gap: 9px; font-weight: 700;
-      font-size: 15px; letter-spacing: -.02em; }
-    .brand .mark { width: 22px; height: 22px; border-radius: 7px; background: #ebe8f6;
-      display: grid; place-items: center; color: var(--ink-2); font-size: 12px; font-weight: 700; }
-    .fair-tag { margin-left: 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
-      color: var(--ink-2); background: var(--bg); border: 1px solid var(--line);
-      border-radius: 20px; padding: 2px 8px; }
-    .toplink { margin-left: auto; margin-right: 14px; font-size: 12.5px;
-      color: var(--muted); text-decoration: none; }
-    .toplink:hover { color: var(--accent); }
-
+    /* ── 顶栏：全页只出现一只纸翼鸟 ───────────────────────── */
+    .topbar {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(245,247,244,.92);
+      backdrop-filter: blur(16px) saturate(150%);
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar-in {
+      width: min(1220px, 93%); margin: 0 auto; padding: 11px 0;
+      display: flex; align-items: center; gap: 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
+    .brand .mark { width: 30px; height: 30px; flex: none; display: block; }
+    .brand .mark svg { display: block; width: 100%; height: 100%; }
+    .fair-tag {
+      margin-left: 2px; padding: 2px 9px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent-deep);
+      font-size: 12px; font-weight: 650; letter-spacing: .03em;
+    }
     html.embedded .topbar { display: none; }
+    html.embedded .app { padding-top: 18px; }
+
     /* ── 标题区 ───────────────────────────────────────────── */
-    .hero { margin-bottom: 24px; }
+    .hero { margin-bottom: 18px; }
     .hero h1 { display: flex; align-items: center; }
-    .hero .work-title-icon { background:#e4edff; color:#38549a; }
+    .hero .work-title-icon { background: var(--accent-soft); color: var(--accent-deep); }
     .hero p {
-      margin: 7px 0 0;
-      max-width: 66ch;
+      margin: 6px 0 0 50px;
+      max-width: 72ch;
       color: var(--muted);
-      font-size: 13.5px;
-      line-height: 1.8;
+      font-size: 14px;
+      line-height: 1.65;
     }
-    .hero p + p { margin-top: 6px; font-size: 13px; }
-    .hero p b { color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+    .work-title {
+      margin: 0; color: var(--ink);
+      font-size: clamp(25px, 2.7vw, 30px);
+      font-weight: 700; line-height: 1.25; letter-spacing: -.02em;
+    }
+    .work-title-icon {
+      display: inline-grid; place-items: center; width: 38px; height: 38px;
+      vertical-align: middle; margin-right: 12px; border-radius: 11px;
+    }
+    .work-title-icon svg {
+      width: 20px; height: 20px; fill: none; stroke: currentColor;
+      stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+    }
 
-    /* 流程：三个小步骤，弱化存在感但明确顺序 */
-    .flow {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin: 16px 0 0;
-      padding: 0;
-      list-style: none;
-      flex-wrap: wrap;
-    }
-    .flow li {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 12.5px;
-      color: var(--muted);
-      padding: 2px 0;
-    }
-    .flow li i {
-      font-style: normal;
+    /* ── 概览与当前场次 ───────────────────────────────────── */
+    .ops-overview {
       display: grid;
-      place-items: center;
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      background: var(--accent-soft);
-      color: var(--accent);
-      font-size: 11px;
-      font-weight: 650;
-      flex: none;
-    }
-    .flow li[aria-current] { color: var(--accent-ink); font-weight:650; }
-    .flow li[aria-current] i { background: var(--accent); color: #fff; }
-    .flow li + li::before { content:""; width:clamp(6px,3vw,34px); height:1px; background:var(--line-2); }
-    @media(max-width:400px){.flow,.flow li{gap:4px}.flow li + li::before{width:5px}}
-
-    /* ── 主卡容器（match.js 把名单块挂进 #chat）─────────────── */
-    #chat { min-height: 200px; }
-    #matchbox { margin: 0 !important; }
-
-    /* match.js 自带了一套基础样式，这里按企业端场景重排：
-       更大的卡、更松的行距、把「搜索」立成主操作。 */
-    #matchbox .mb-card {
-      background: var(--surface);
-      border: 0;
+      grid-template-columns: minmax(0, 1.7fr) repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      align-items: stretch;
+      padding: 16px 18px;
+      background: var(--overview);
+      border: 1px solid #CFE8DF;
       border-radius: var(--radius);
-      padding: 28px;
+      margin: 0 0 20px;
+    }
+    .ops-event {
+      display: flex; flex-direction: column; gap: 6px;
+      min-width: 0;
+    }
+    .ops-label { color: var(--muted); font-size: 13px; font-weight: 650; letter-spacing: .02em; }
+    .ops-event-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+    .ops-event select {
+      flex: 1 1 260px; min-width: 0; width: 100%; min-height: 44px;
+      padding: 8px 36px 8px 13px;
+      border: 1px solid var(--line-2); border-radius: 9px;
+      background-color: var(--surface); color: var(--ink);
+      font-size: 15px; font-weight: 600; cursor: pointer;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23526D69' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 11px center; background-size: 14px;
+    }
+    .ops-event select:disabled { background-color: #F2F6F4; color: var(--muted); cursor: not-allowed; }
+    .ops-event-meta { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .ov-cell {
+      display: flex; flex-direction: column; justify-content: center; gap: 3px;
+      min-width: 0; padding: 10px 14px;
+      background: rgba(255,255,255,.72);
+      border: 1px solid rgba(201,219,213,.65);
+      border-radius: 12px;
+    }
+    .ov-k { color: var(--muted); font-size: 13px; line-height: 1.4; }
+    .ov-v { color: var(--ink); font-size: 23px; font-weight: 700; line-height: 1.25; letter-spacing: -.01em; }
+    .ov-v.ov-small { font-size: 18px; }
+    .ov-sub { color: var(--muted); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+    .ops-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      align-self: flex-start;
+      padding: 2px 0;
+      color: var(--accent-deep); font-size: 18px; font-weight: 700; line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+    .ops-pill::before {
+      content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%;
+      background: currentColor; opacity: .75;
+    }
+    .ops-pill.muted { color: var(--muted); font-weight: 600; font-size: 15px; }
+
+    /* ── 学生预约（按场次展开名单） ───────────────────────── */
+    .reserve-card { margin: 0 0 20px; }
+    .reserve-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding-right: 2px; }
+    .reserve-item { flex:none; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); overflow: hidden; }
+    .reserve-item.open { border-color: #CFE8DF; background: var(--surface); }
+    .reserve-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 13px; }
+    .reserve-main { flex: 1 1 220px; min-width: 0; }
+    .reserve-name { color: var(--ink); font-size: 15px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+    .reserve-meta { margin-top: 2px; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .reserve-count { flex: none; padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-deep); font-size: 14px; font-weight: 700; white-space: nowrap; }
+    .reserve-count.zero { background: #EDF2F0; color: var(--muted); font-weight: 600; }
+    .reserve-state { flex: 0 1 auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .reserve-state.ok { color: var(--ok); font-weight: 600; }
+    .reserve-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+    .reserve-toggle { min-height: 36px; padding: 0 11px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--ink-2); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .reserve-toggle:hover { border-color: var(--accent); color: var(--accent-deep); }
+    .reserve-send { min-height: 36px; padding: 0 12px; border: 1px solid var(--accent-deep); border-radius: 8px; background: var(--accent-deep); color: #fff; font-size: 13px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+    .reserve-send:hover:not(:disabled) { background: #06645B; border-color: #06645B; }
+    .reserve-send:disabled { opacity: .52; cursor: not-allowed; }
+    .reserve-send.is-done { border-color: var(--line); background: var(--surface-2); color: var(--muted); }
+    .reserve-people { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding: 10px 13px 12px; }
+    .reserve-person { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+    .reserve-person-main { flex: 1 1 220px; min-width: 0; }
+    .reserve-person-name { color: var(--ink); font-size: 14px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+    .reserve-person-meta { margin-top: 2px; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .reserve-person-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .reserve-tag { padding: 1px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-deep); font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .reserve-tag.muted { background: #EDF2F0; color: var(--muted); }
+    .reserve-tag.sent { background: #E7F6EF; color: #0E7A4D; }
+    .reserve-empty { color: var(--muted); font-size: 13px; line-height: 1.55; }
+
+    /* ── 运营待办（自动巡检 → 变化待办 → 人工确认） ─────────── */
+    .ops-ops-card { margin: 0 0 20px; }
+    .ops-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .ops-task-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+    .ops-task {
+      display: flex; gap: 12px; align-items: flex-start;
+      justify-content: space-between; flex-wrap: wrap;
+      padding: 12px 14px; border: 1px solid var(--line-2);
+      border-radius: 12px; background: var(--surface);
+    }
+    .ops-task-main { flex: 1 1 260px; min-width: 0; }
+    .ops-task-title { font-size: 15px; font-weight: 700; color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
+    .ops-task-meta { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .ops-task-link { display: inline-block; margin-top: 4px; color: var(--accent-deep); font-size: 13px; font-weight: 600; text-decoration: none; }
+    .ops-task-link:hover { text-decoration: underline; }
+    .ops-task-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    /* ── 主栅格：左宽名单，右堆公告与提醒 ─────────────────── */
+    .ops-main {
+      display: grid;
+      grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .ops-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+    .ops-card {
+      display: flex; flex-direction: column;
+      min-width: 0; padding: 25px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
       box-shadow: var(--shadow);
     }
-    #matchbox .mb-card > h3 { margin:0 0 12px; }
-    #matchbox h3 {
-      margin: 0 0 16px;
-      font-size: 16.5px;
-      font-weight: 660;
-      letter-spacing: -.005em;
-      display: flex;
-      align-items: center;
-      gap: 10px;
+    .roster-card { padding: 25px; }
+    .roster-head {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 12px; margin-bottom: 14px;
     }
-    #matchbox .mb-sub {
-      /* 副标题与页头说明重复，页面这一层已经讲清了，收掉更干净 */
-      display: none;
-      margin: 0 0 18px;
-      color: var(--muted);
-      font-size: 12.8px;
-      line-height: 1.75;
-      padding-left: 13px;
+    .roster-head h2 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.35; letter-spacing: -.01em; }
+    .roster-head p { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+    .roster-status { margin: 0 0 10px; }
+    #chat .mb-card > h3, #chat .mb-sub { display: none; }
+    #chat { min-height: 240px; }
+    #matchbox { margin: 0 !important; }
+    #matchbox .mb-card {
+      background: transparent; border: 0; border-radius: 0;
+      padding: 0; box-shadow: none;
     }
-
-    /* 企业端把网址、粘贴、上传收成一个聊天式输入框。原始控件保留供逻辑使用。 */
     #matchbox .mb-inputs { display: none; }
+
+    .ops-card-head {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 12px; margin-bottom: 14px;
+    }
+    .ops-card-head h2 {
+      display: flex; align-items: center; gap: 8px; margin: 0;
+      font-size: 20px; font-weight: 700; line-height: 1.35; letter-spacing: -.01em;
+    }
+    .ops-card-head h2 .dot {
+      display: grid; place-items: center; width: 24px; height: 24px; flex: none;
+      border-radius: 7px; background: var(--accent-soft); color: var(--accent-deep);
+      font-size: 13px;
+    }
+    .ops-card-head p {
+      margin: 5px 0 0 32px; color: var(--muted); font-size: 14px; line-height: 1.55;
+    }
+    .ops-badge {
+      flex: none; padding: 2px 9px;
+      border: 1px solid var(--line); border-radius: 999px;
+      background: var(--surface-2); color: var(--muted);
+      font-size: 13px; font-weight: 600; white-space: nowrap;
+    }
+    .ops-input, .ops-textarea {
+      width: 100%; border: 1px solid var(--line-2); border-radius: 9px;
+      background: var(--surface); color: var(--ink);
+      font-size: 15px; line-height: 1.5;
+    }
+    .ops-input { min-height: 44px; padding: 9px 13px; }
+    .ops-textarea { min-height: 108px; padding: 9px 13px; resize: vertical; }
+    .ops-input::placeholder, .ops-textarea::placeholder { color: var(--faint); }
+    .ops-input:focus, .ops-textarea:focus {
+      outline: none; border-color: var(--accent); background: #fff;
+      box-shadow: 0 0 0 3px rgba(20,182,166,.16);
+    }
+    .ops-search-row { display: flex; gap: 10px; }
+    .ops-search-row .ops-input { flex: 1; min-width: 0; }
+    .btn-primary, .btn-ghost {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      flex: none; min-height: 44px; padding: 9px 15px;
+      border-radius: 9px; font-size: 14px; font-weight: 650;
+      line-height: 1.3; cursor: pointer; white-space: nowrap;
+    }
+    .btn-primary { border: 1px solid var(--accent-deep); background: var(--accent-deep); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: #06645B; border-color: #06645B; }
+    .btn-primary:disabled { opacity: .62; cursor: wait; }
+    .btn-ghost { border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); }
+    .btn-ghost:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-deep); }
+    .btn-primary svg { width: 16px; height: 16px; flex: none; }
+    .btn-sm { min-height: 44px; padding: 9px 15px; font-size: 14px; }
+    .ops-status {
+      min-height: 20px; margin-top: 9px;
+      color: var(--muted); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere;
+    }
+    .ops-status.ok { color: var(--ok); }
+    .ops-status.err { color: var(--err); }
+    .ops-status.busy { color: var(--muted); }
+    .ops-list-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line);
+      color: var(--ink-2); font-size: 14px; font-weight: 650;
+    }
+    .ops-list-note { color: var(--muted); font-size: 13px; font-weight: 400; }
+
+    /* ── 名单导入区域（#matchbox 为 match.js 挂载点） ───────── */
+    #matchbox .roster-default-note {
+      display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px;
+      margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.6;
+    }
+    #matchbox .roster-default-note button.roster-default-link {
+      display: inline; height: auto; min-height: 0; padding: 0; border: 0;
+      border-radius: 4px; background: transparent; color: var(--accent-deep);
+      font-size: inherit; font-weight: 650; line-height: inherit; white-space: nowrap;
+      box-shadow: none; transform: none; text-decoration: underline; text-underline-offset: 3px;
+    }
+    #matchbox .roster-default-note button.roster-default-link:hover:not(:disabled) {
+      background: transparent; color: #06645B; box-shadow: none; transform: none;
+    }
     #matchbox .roster-composer {
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      background: var(--surface-2);
-      transition: all var(--ease);
-      overflow: hidden;
+      border: 1px solid var(--line-2); border-radius: 12px;
+      background: var(--surface); overflow: hidden;
     }
     #matchbox .roster-composer:focus-within {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-soft);
+      border-color: var(--accent); box-shadow: 0 0 0 3px rgba(20,182,166,.16);
     }
-    #matchbox .composer-toolbar {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 5px 12px 12px;
-    }
-    #matchbox .composer-hint { color: var(--faint); font-size: 12px; }
-    #matchbox .mb-plus {
-      flex: none;
-      padding: 0 12px;
-      width: auto;
-      min-height: 40px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: 10px;
-      border: 1px solid var(--line);
-      background: var(--surface);
-      color: var(--ink-2);
-      font-size: 13px;
-      font-weight: 600;
-      line-height: 1;
-      cursor: pointer;
-      user-select: none;
-      transition: all var(--ease);
-    }
-    #matchbox .mb-plus:hover {
-      background: #eeebf8;
-      color: var(--ink);
-    }
-    #matchbox .mb-plus:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    #matchbox #murl { display: none; }
-
-    /* 已选文件的小 chip */
-    #matchbox .chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--accent-soft);
-      color: var(--accent);
-      border-radius: 999px;
-      font-size: 12px;
-      padding: 5px 10px;
-      margin: 0 6px 8px 0;
-    }
-    #matchbox .chip b { font-weight: 600; }
-    #matchbox .chip i { font-style: normal; cursor: pointer; opacity: .6; }
-    #matchbox .chip i:hover { opacity: 1; }
-
-    /* 文本框随内容增长，大名单仍可在框内滚动。 */
     #matchbox .roster-composer textarea {
-      width: 100%;
-      min-height: 110px;
-      max-height: 260px;
-      border: 0;
-      border-radius: 0;
-      padding: 19px 20px 8px;
-      background: transparent;
-      font-size: 15px;
-      line-height: 1.65;
-      color: var(--ink);
-      resize: none;
-      outline: none;
-      box-shadow: none;
+      width: 100%; min-height: 150px; max-height: 300px;
+      border: 0; border-radius: 0; padding: 16px 16px 10px;
+      background: transparent; font-size: 15px; line-height: 1.65;
+      color: var(--ink); resize: vertical; outline: none; box-shadow: none;
     }
-    #matchbox .roster-composer textarea::placeholder { color: var(--muted); }
-
-    /* 按钮组：搜索是主操作 */
-    #matchbox .mb-row {
-      display: flex;
-      gap: 10px;
-      margin-top: 12px;
-      flex-wrap: wrap;
-      align-items: center;
+    #matchbox .roster-composer textarea::placeholder { color: var(--faint); }
+    #matchbox .composer-toolbar {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px 12px 12px;
     }
-    #matchbox button {
-      cursor: pointer;
-      border: 0;
-      border-radius: 10px;
-      padding: 0 18px;
-      height: 42px;
-      font-size: 13.5px;
-      font-weight: 620;
-      transition: all var(--ease);
+    #matchbox .composer-toolbar .mb-label {
+      display: flex; align-items: center; gap: 8px; margin: 0 0 0 auto;
+      font-size: 13px; color: var(--muted);
     }
-    #matchbox button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow); }
-    #matchbox button:active:not(:disabled) { transform: translateY(0); }
-    #matchbox .mb-ghost {
-      background: var(--surface);
-      color: var(--ink-2);
-      border: 1px solid var(--line-2);
-    }
-    #matchbox .mb-ghost:hover { background: var(--bg); border-color: var(--line); }
-    #matchbox #mlookup {
-      background: var(--accent);
-      color: #fff;
-      border-radius: 10px;
-      margin-left: 0;
-    }
-    #matchbox #mlookup:hover { background: var(--accent-ink); }
-    #matchbox .mb-go { background: var(--accent); color: #fff; flex: 1; min-width: 160px; }
-    #matchbox .mb-go:hover { background: var(--accent-ink); }
-    #matchbox .mb-fast { background: var(--ok-soft); color: var(--ok); }
-    #matchbox .mb-fast:hover { background: #d9ebe1; }
-    #matchbox .mb-view {
-      background: transparent;
-      color: var(--accent);
-      border: 1px solid var(--line);
-      margin-left: auto;
-    }
-    #matchbox .mb-view:hover { background: var(--bg); }
-    #matchbox .mb-view:disabled {
-      background: transparent;
-      color: var(--muted);
-      border-color: var(--line);
-      cursor: not-allowed;
-    }
-
-    /* 说明与状态 */
-    #matchbox .note,
-    #matchbox #mhint {
-      font-size: 12.3px;
-      color: var(--muted);
-      line-height: 1.8;
-    }
-    #matchbox #mhint {
-      margin-top: 14px;
-      padding: 0 2px;
-      background: transparent;
-      border: 0;
-    }
-    #matchbox #mthink:empty { display: none; }
-    #matchbox #mstat {
-      margin-top: 12px;
-      padding: 11px 14px;
-      border-radius: 10px;
-      background: var(--surface-2);
-      border: 1px solid var(--line);
-      font-size: 12.5px;
-      color: var(--ink-2);
-      line-height: 1.75;
-    }
-    #matchbox #mstat:empty { display: none; }
-    #matchbox #mstat b { font-weight: 650; color: var(--ink); }
-    /* 状态条按结果换色：搜完是绿的，出问题是黄的，进行中保持中性 */
-    #matchbox #mstat.ok {
-      background: #f4faf6;
-      border-color: #d6ecdd;
-      color: #2c6b47;
-    }
-    #matchbox #mstat.warn {
-      background: #fdf9ee;
-      border-color: #eadfc2;
-      color: #7a5b14;
-    }
-
-    /* 进度条：页面脚本插在 #mstat 前面，按「104 / 145」算宽度 */
-    .mb-progress {
-      margin-top: 14px;
-      display: none;
-      align-items: center;
-      gap: 12px;
-    }
-    .mb-progress.on { display: flex; }
-    .mb-progress .track {
-      flex: 1;
-      height: 6px;
-      border-radius: 999px;
-      background: #ebe8f6;
-      overflow: hidden;
-    }
-    .mb-progress .bar {
-      height: 100%;
-      width: 0;
-      border-radius: 999px;
-      background: var(--accent);
-      transition: width .35s ease;
-    }
-    .mb-progress .pct {
-      flex: none;
-      font-size: 12px;
-      color: var(--muted);
-      font-variant-numeric: tabular-nums;
-      min-width: 40px;
-      text-align: right;
-    }
-
-    /* 名单行数：始终显示，空态是 0 家，别让人以为这块没作用 */
+    #matchbox .composer-toolbar .mb-label > span:first-child { display: none; }
     .mb-count {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--muted);
-      background: var(--bg);
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      padding: 3px 10px;
-      font-variant-numeric: tabular-nums;
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 13px; color: var(--muted);
+      background: var(--surface-2); border: 1px solid var(--line);
+      border-radius: 999px; padding: 2px 10px;
     }
-    .mb-count b { color: var(--accent); font-weight: 650; }
-    .mb-label {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin: 0 0 0 auto;
-      font-size: 12.5px;
-      color: var(--muted);
+    .mb-count b { color: var(--accent-deep); font-weight: 700; }
+    #matchbox .composer-toolbar .mb-plus {
+      flex: none; display: inline-flex; align-items: center; justify-content: center;
+      width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
+      border-radius: 50%; border: 1px solid var(--line-2);
+      background: var(--surface); color: var(--accent-deep);
+      font-size: 25px; font-weight: 400; line-height: 1; cursor: pointer; user-select: none;
     }
-    .mb-label > span:first-child { display: none; }
+    #matchbox .composer-toolbar .mb-plus:hover { background: var(--accent-soft); border-color: var(--accent); }
+    #matchbox .composer-toolbar #mlookup {
+      flex: none; margin-left: 0; display: inline-flex; align-items: center; justify-content: center;
+      width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
+      border: 0; border-radius: 50%; background: var(--accent-deep); color: #fff;
+      font-size: 0; line-height: 0; gap: 0; overflow: hidden;
+    }
+    #matchbox .composer-toolbar #mlookup > * { display: none; }
+    #matchbox .composer-toolbar #mlookup:not(.is-searching)::before {
+      content:"核对名单"; font:600 14px/1.2 system-ui,sans-serif;
+    }
+    #matchbox .composer-toolbar #mlookup:hover:not(:disabled) { background: #06645B; transform: none; box-shadow: none; }
+    #matchbox .composer-toolbar #mlookup:disabled { opacity: .55; cursor: not-allowed; }
+    #matchbox .composer-toolbar #mlookup.is-searching::before {
+      content:""; width: 18px; height: 18px; background: none; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;
+      animation: roster-search-spin .8s linear infinite;
+    }
+    @keyframes roster-search-spin { to { transform: rotate(360deg); } }
+    #matchbox .mb-plus:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #matchbox #murl, #matchbox .mb-inputs { display: none; }
+    #matchbox #mfilelist:empty { display: none; }
+    #matchbox .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--accent-soft); color: var(--accent-deep);
+      border-radius: 999px; font-size: 13px; padding: 4px 10px; margin: 0 6px 8px 0;
+    }
+    #matchbox .chip b { font-weight: 650; }
+    #matchbox .mb-row { display: none; }
+    #matchbox #mhint { display: none; }
+    #matchbox #mthink:empty { display: none; }
+    #matchbox .note { font-size: 14px; color: var(--muted); line-height: 1.65; }
+    #matchbox #mstat {
+      display: block; margin-top: 14px; padding: 11px 13px;
+      border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line);
+      font-size: 14px; color: var(--ink-2); line-height: 1.65; overflow-wrap: anywhere;
+    }
+    #matchbox #mstat:empty { display: block; padding: 0; border: 0; background: transparent; }
+    #matchbox #mstat b { font-weight: 700; color: var(--ink); }
+    #matchbox #mstat.ok { background: var(--accent-soft); border-color: #CDEADF; color: var(--ink-2); }
+    #matchbox #mstat.warn { background: var(--err-soft); border-color: #EFC9C3; color: var(--err); }
+    #matchbox #mstat.warn b { color: var(--err); }
+    #matchbox #mstat a { color: var(--accent-deep); font-weight: 650; }
+    /* 进度条保持紧凑，置于状态行下方 */
+    .mb-progress { display: none; align-items: center; gap: 10px; margin-top: 12px; }
+    .mb-progress.on { display: flex; }
+    .mb-progress .track { flex: 1; height: 5px; border-radius: 999px; background: var(--accent-soft); overflow: hidden; }
+    .mb-progress .bar { height: 100%; width: 0; border-radius: 999px; background: var(--accent); transition: width .35s ease; }
+    .mb-progress .pct { flex: none; min-width: 40px; text-align: right; font-size: 13px; color: var(--muted); }
 
-    /* ── 底部说明 ─────────────────────────────────────────── */
-    .foot {
-      margin-top: 26px;
-      padding: 16px 18px;
-      border-radius: 12px;
-      background: var(--bg);
-      border: 1px solid var(--line);
-      color: var(--muted);
-      font-size: 12.6px;
-      line-height: 1.85;
-    }
-    .foot b { color: var(--ink-2); font-weight: 600; }
-    .foot .row { display: flex; gap: 9px; }
-    .foot .row + .row { margin-top: 6px; }
-    .foot .dot {
-      flex: none;
-      width: 5px;
-      height: 5px;
-      border-radius: 50%;
-      background: #c3cbd8;
-      margin-top: 9px;
-    }
-    .foot .sign {
-      margin-top: 12px;
-      padding-top: 10px;
-      border-top: 1px dashed var(--line);
-      color: var(--faint);
-      font-size: 11.5px;
-    }
-
-    .offline-note {
-      margin: 0;
-      padding: 14px 16px;
-      border: 1px solid #eadfc2;
-      border-radius: 12px;
-      background: #fdf9ee;
-      color: #7a5b14;
-      font-size: 13px;
-      line-height: 1.8;
-    }
-
-    @media (max-width: 640px) {
-      .topbar-in { padding: 10px 14px; gap: 9px; }
-      .brand { font-size: 14px; white-space: nowrap; }
-      .fair-tag { font-size: 10px; padding: 1px 6px; white-space: nowrap; margin-left: 0; }
-      .toplink { margin-right: 0; font-size: 12px; white-space: nowrap; }
-      .app { width: calc(100% - 28px); padding-top: 20px; }
-      .flow li { font-size: 12px; }
-      #matchbox .mb-card { padding: 20px; }
-      #matchbox .composer-hint { display: none; }
-      #matchbox .roster-composer textarea { min-height: 105px; }
-      #matchbox .mb-view { margin-left: 0; }
-      #matchbox .mb-row { gap:6px; }
-      #matchbox .mb-row button { padding-inline:10px; }
-      #matchbox .composer-toolbar { flex-wrap:wrap; gap:5px; padding-inline:8px; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      *,*::before,*::after { transition:none!important; animation:none!important; }
-      #matchbox button:hover:not(:disabled) { transform:none; }
-    }
-
-    /* URL 高亮：仅显示层，不改变原 textarea 或提交逻辑 */
+    /* 网址高亮镜像 */
     #matchbox .roster-url-editor { position: relative; }
     #matchbox .roster-url-editor textarea { position: relative; z-index: 1; }
     #matchbox .roster-url-editor.url-highlight textarea {
       color: transparent !important; caret-color: var(--ink);
       -webkit-text-fill-color: transparent;
     }
-    #matchbox .roster-url-editor textarea::placeholder {
-      color: var(--muted); -webkit-text-fill-color: var(--muted);
-    }
+    #matchbox .roster-url-editor textarea::placeholder { color: var(--faint); -webkit-text-fill-color: var(--faint); }
     #matchbox .roster-url-mirror {
       position: absolute; z-index: 0; pointer-events: none;
       overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word;
       color: var(--ink); box-sizing: border-box;
     }
-    #matchbox .roster-url-mirror .url { color: var(--accent); }
+    #matchbox .roster-url-mirror .url { color: var(--accent-deep); }
     #matchbox .roster-url-icon {
-      display: none; position: absolute; left: 20px; top: 22px;
-      width: 19px; height: 19px; color: var(--accent);
-      z-index: 2; pointer-events: none;
+      display: none; position: absolute; left: 16px; top: 20px;
+      width: 19px; height: 19px; color: var(--accent-deep); z-index: 2; pointer-events: none;
     }
-    #matchbox .roster-url-icon svg { width: 100%; height: 100%; display:block; }
+    #matchbox .roster-url-icon svg { width: 100%; height: 100%; display: block; }
     #matchbox .roster-url-editor.leading-url .roster-url-icon { display: block; }
-    #matchbox .roster-url-editor.leading-url textarea { padding-left: 48px; }
-  
-    /* 圆形上传入口：仅修改外观，保留原上传事件 */
-    #matchbox .composer-toolbar .mb-plus {
-      width: 38px;
-      height: 38px;
-      min-width: 38px;
-      min-height: 38px;
-      padding: 0;
-      border-radius: 50%;
-      font-size: 26px;
-      font-weight: 400;
-      line-height: 1;
-    }
+    #matchbox .roster-url-editor.leading-url textarea { padding-left: 46px; }
 
-    /* 默认名单：融入导入卡片，不再占用独立按钮区域 */
-    #matchbox .roster-default-note {
-      display: flex;
-      align-items: baseline;
-      flex-wrap: wrap;
-      gap: 4px 10px;
-      margin: -4px 0 15px;
-      color: var(--muted);
-      font-size: 12.8px;
-      line-height: 1.75;
+    /* ── 公告列表 ─────────────────────────────────────────── */
+    .notice-list, .msg-history {
+      display: flex; flex-direction: column; gap: 10px;
+      margin-top: 10px; padding-right: 2px; max-height: 340px; overflow: auto;
     }
-    #matchbox .roster-default-note button.roster-default-link {
-      display: inline;
-      height: auto;
-      min-height: 0;
-      padding: 0;
-      border: 0;
-      border-radius: 4px;
-      background: transparent;
-      color: var(--accent);
-      font-size: inherit;
-      font-weight: 500;
-      line-height: inherit;
-      white-space: nowrap;
-      box-shadow: none;
-      transform: none;
-    }
-    #matchbox .roster-default-note button.roster-default-link:hover:not(:disabled) {
-      background: transparent;
-      color: var(--accent-ink);
-      text-decoration: underline;
-      box-shadow: none;
-      transform: none;
-    }
-    #matchbox .roster-default-note button.roster-default-link:disabled {
-      opacity: .5;
-      cursor: default;
-    }
-        /* 隐藏独立进度条 */
-    #matchbox .mb-progress {
-        display: none !important;
-    }
-
-    /* 隐藏正常搜索过程中的状态提示 */
-    #matchbox #mstat {
-        display: none !important;
-    }
-
-    /* 仅搜索失败时显示错误提示 */
-    #matchbox #mstat.warn {
-        display: block !important;
-    }
-
-    /* 搜索按钮：保留原始文字与事件，仅用图标呈现状态 */
-    #matchbox .composer-toolbar #mlookup {
-      flex: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 38px;
-      height: 38px;
-      min-width: 38px;
-      min-height: 38px;
-      padding: 0;
-      border-radius: 50%;
-      font-size: 0;
-      line-height: 0;
-      gap: 0;
-      overflow: hidden;
-    }
-    #matchbox .composer-toolbar #mlookup > * { display: none; }
-    #matchbox .composer-toolbar #mlookup::before {
-      content: "";
-      display: block;
-      width: 20px;
-      height: 20px;
-      flex: none;
-      background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M5 12l7-7 7 7'/%3E%3C/svg%3E");
-    }
-    #matchbox .composer-toolbar #mlookup.is-searching::before {
-      width: 18px;
-      height: 18px;
-      background: none;
-      border: 2px solid rgba(255,255,255,.35);
-      border-top-color: #fff;
-      border-radius: 50%;
-      animation: roster-search-spin .8s linear infinite;
-    }
-    #matchbox .composer-toolbar #mlookup.is-searching {
-      cursor: wait;
-      transform: none;
-      box-shadow: none;
-      opacity: 1;
-      background: var(--accent);
-    }
-    @keyframes roster-search-spin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) {
-      #matchbox .composer-toolbar #mlookup.is-searching::before { animation: none; }
-    }
-        /* 隐藏企业数量显示 */
-    #matchbox .composer-toolbar .mb-label {
-        display: none !important;
-    }
-
-    /* 发送按钮保持右对齐 */
-    #matchbox .composer-toolbar #mlookup {
-        margin-left: auto;
-    }
-
-    /* ── 运营台：场次条 / 功能卡 ─────────────────────────── */
-    [hidden] { display: none !important; }
-    .ops-bar {
-      display: flex;
-      align-items: center;
-      gap: 12px 16px;
-      flex-wrap: wrap;
-      margin: 0 0 16px;
-      padding: 12px 16px;
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      box-shadow: var(--shadow);
-    }
-    .ops-event {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex: 1 1 300px;
-      min-width: 0;
-    }
-    .ops-label {
-      flex: none;
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: .03em;
-      white-space: nowrap;
-    }
-    .ops-event select {
-      flex: 1;
-      min-width: 0;
-      height: 36px;
-      padding: 0 34px 0 12px;
-      border: 1px solid var(--line-2);
-      border-radius: 10px;
-      background: var(--surface-2);
-      color: var(--ink);
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      appearance: none;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-      background-repeat: no-repeat;
-      background-position: right 11px center;
-      background-size: 13px;
-    }
-    .ops-event select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    .ops-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      flex: none;
-      margin-left: auto;
-      padding: 5px 11px;
-      border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent-ink);
-      font-size: 12px;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .ops-pill::before {
-      content: "";
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: currentColor;
-      opacity: .7;
-    }
-    .ops-pill.muted { background: var(--bg); color: var(--muted); }
-
-    .ops-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.04fr) minmax(0, .96fr);
-      gap: 16px;
-      margin-top: 18px;
-    }
-    .ops-card {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      padding: 22px;
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      box-shadow: var(--shadow);
-    }
-    .ops-card-head {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-    .ops-card-head h2 {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin: 0;
-      font-size: 15.5px;
-      font-weight: 660;
-      letter-spacing: -.01em;
-    }
-    .ops-card-head h2 .dot {
-      display: grid;
-      place-items: center;
-      width: 22px;
-      height: 22px;
-      border-radius: 7px;
-      background: var(--accent-soft);
-      color: var(--accent);
-      font-size: 12px;
-      flex: none;
-    }
-    .ops-card-head p {
-      margin: 5px 0 0 30px;
-      color: var(--muted);
-      font-size: 12.3px;
-      line-height: 1.6;
-    }
-    .ops-badge {
-      flex: none;
-      padding: 3px 9px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      background: var(--bg);
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .ops-search-row { display: flex; gap: 8px; }
-    .ops-input,
-    .ops-textarea {
-      width: 100%;
-      border: 1px solid var(--line-2);
-      border-radius: 11px;
-      background: var(--surface-2);
-      color: var(--ink);
-      transition: all var(--ease);
-    }
-    .ops-input { height: 40px; padding: 0 12px; font-size: 13px; }
-    .ops-textarea {
-      min-height: 76px;
-      padding: 10px 12px;
-      font-size: 13px;
-      line-height: 1.65;
-      resize: vertical;
-    }
-    .ops-input::placeholder,
-    .ops-textarea::placeholder { color: var(--muted); }
-    .ops-input:focus,
-    .ops-textarea:focus {
-      outline: none;
-      border-color: var(--accent);
-      background: #fff;
-      box-shadow: 0 0 0 3px var(--accent-soft);
-    }
-    .btn-primary {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      flex: none;
-      height: 40px;
-      padding: 0 18px;
-      border: 0;
-      border-radius: 11px;
-      background: var(--accent);
-      color: #fff;
-      font-size: 13px;
-      font-weight: 650;
-      cursor: pointer;
-    }
-    .btn-primary:hover:not(:disabled) {
-      background: var(--accent-ink);
-      transform: translateY(-1px);
-      box-shadow: var(--shadow);
-    }
-    .btn-primary:disabled { opacity: .6; cursor: wait; transform: none; box-shadow: none; }
-    .btn-primary svg { width: 15px; height: 15px; flex: none; }
-    .ops-status {
-      min-height: 18px;
-      margin-top: 9px;
-      color: var(--muted);
-      font-size: 12.2px;
-      line-height: 1.6;
-      overflow-wrap: anywhere;
-    }
-    .ops-status.ok { color: var(--ok); }
-    .ops-status.err { color: #a4493f; }
-    .notice-list,
-    .msg-history {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-top: 10px;
-      padding-right: 2px;
-      max-height: 320px;
-      overflow: auto;
-    }
+    .notice-list > *, .msg-history > * { flex-shrink:0; }
     .notice-item {
       display: block;
-      padding: 11px 12px;
-      border: 1px solid var(--line);
-      border-radius: 11px;
-      background: var(--surface-2);
-      color: inherit;
-      text-decoration: none;
+      border: 1px solid var(--line); border-radius: 11px;
+      background: var(--surface-2); color: inherit; text-decoration: none;
     }
-    .notice-item:hover {
-      border-color: rgba(73,102,216,.4);
-      background: #fff;
-      transform: translateY(-1px);
-      box-shadow: 0 4px 14px rgba(30,40,80,.06);
+    .notice-item:hover { border-color: var(--accent); background: #fff; }
+    .notice-main { display: block; padding: 12px 13px 9px; color: inherit; text-decoration: none; }
+    .notice-main:focus-visible { outline-offset: -2px; border-radius: 11px; }
+    .notice-actions {
+      display: flex; align-items: center; gap: 8px;
+      padding: 0 13px 11px;
     }
+    .notice-db {
+      padding: 1px 7px; border-radius: 6px;
+      background: var(--accent-soft); color: var(--muted); font-size: 12px; font-weight: 600;
+    }
+    .notice-db.missing { background: #FFF3E6; color: #9A4B00; }
+    .notice-add {
+      margin-left: auto; height: 30px; padding: 0 12px;
+      border: 1px solid var(--accent); border-radius: 8px;
+      background: var(--accent-soft); color: var(--accent-deep);
+      font-size: 13px; font-weight: 650; cursor: pointer; white-space: nowrap;
+    }
+    .notice-add:hover:not(:disabled) { background: var(--accent); color: #fff; }
+    .notice-add:disabled { opacity: .6; cursor: default; }
+    .notice-add.added { border-color: var(--line); background: var(--surface-2); color: var(--muted); }
     .notice-title {
-      display: block;
-      color: var(--ink);
-      font-size: 13px;
-      font-weight: 600;
-      line-height: 1.55;
-      overflow-wrap: anywhere;
+      display: block; color: var(--ink); font-size: 15px; font-weight: 650;
+      line-height: 1.5; overflow-wrap: anywhere;
     }
     .notice-meta {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-top: 5px;
-      color: var(--muted);
-      font-size: 11.5px;
-      flex-wrap: wrap;
+      display: flex; align-items: center; gap: 8px; margin-top: 5px;
+      color: var(--muted); font-size: 13px; flex-wrap: wrap;
     }
+    .notice-fold { margin: 2px 0 4px 12px; font-size: 12px; color: #6B7A75; }
+    .notice-fold summary { cursor: pointer; }
+    .notice-fold-body { margin-top: 4px; line-height: 1.6; word-break: break-all; }
     .notice-src {
-      max-width: 100%;
-      padding: 1px 7px;
-      border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent-ink);
-      font-weight: 600;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      max-width: 100%; padding: 1px 7px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent-deep); font-weight: 600;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .notice-kind {
-      flex: none;
-      padding: 1px 6px;
-      border-radius: 6px;
-      background: var(--accent-soft);
-      color: var(--accent-ink);
-      font-size: 10.5px;
-      font-weight: 700;
-      letter-spacing: .02em;
+      flex: none; padding: 1px 7px; border-radius: 6px;
+      background: var(--accent-soft); color: var(--accent-deep); font-size: 13px; font-weight: 650;
     }
-    .notice-kind.notice {
-      background: rgba(120, 130, 155, .14);
-      color: var(--muted);
+    .notice-kind.notice { background: #EDF2F0; color: var(--muted); }
+    .notice-info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .notice-arrow { margin-left: auto; color: var(--muted); font-size: 14px; }
+    .notice-roster {
+      flex: none; padding: 1px 7px; border-radius: 6px;
+      background: #E7F6EF; color: #0E7A4D; font-size: 12px; font-weight: 650;
     }
-    .notice-info {
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    .notice-roster.pending { background: #FFF3E6; color: #9A4B00; }
+    .notice-copy {
+      display: block; margin: 7px 0 0; color: var(--ink); font-size: 13px;
+      line-height: 1.55; opacity: .82; overflow-wrap: anywhere;
+    }
+    .empty-note {
+      padding: 16px 12px; border: 1px dashed var(--line-2); border-radius: 11px;
+      background: var(--surface-2); color: var(--muted); font-size: 14px; text-align: center;
+    }
+
+    /* ── 提醒表单与历史 ───────────────────────────────────── */
+    .msg-scope {
+      display: flex; align-items: center; gap: 7px;
+      margin: 0 0 2px; padding: 8px 11px;
+      background: var(--accent-soft); border-radius: 9px;
+      color: var(--accent-deep); font-size: 13px; font-weight: 600;
+    }
+    .msg-scope::before {
+      content: ""; width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor;
+    }
+    .msg-form { display: flex; flex-direction: column; gap: 10px; }
+    .msg-form-foot {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; align-items: flex-start;
+    }
+    .msg-form-foot .ops-status { flex: 1; margin-top: 4px; }
+    .msg-item {
+      padding: 12px 13px; border: 1px solid var(--line); border-radius: 11px;
+      background: var(--surface-2);
+    }
+    .msg-item-title { color: var(--ink); font-size: 15px; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
+    .msg-item-body { margin-top: 3px; color: var(--ink-2); font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .msg-item-meta { margin-top: 6px; color: var(--muted); font-size: 13px; }
+
+    /* ── 用户数据库 ───────────────────────────────────────── */
+    .userdb-card { margin-top: 20px; }
+    .userdb-head-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+    .userdb-tools {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      margin: 2px 0 4px;
+    }
+    .userdb-tools .ops-input { flex: 1 1 220px; }
+    .userdb-tools select.ops-input { flex: 0 1 160px; }
+    .userdb-check {
+      display: inline-flex; align-items: center; gap: 7px;
+      min-height: 44px; padding: 0 4px; color: var(--ink-2); font-size: 14px; cursor: pointer;
+    }
+    .userdb-check input { width: 17px; height: 17px; accent-color: var(--accent-deep); }
+    .userdb-filter-note { color: var(--muted); font-size: 13px; }
+    .userdb-table-wrap {
+      margin-top: 8px; border: 1px solid var(--line); border-radius: 11px;
+      overflow: auto; max-height: 440px; background: var(--surface);
+    }
+    .userdb-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .userdb-table thead th {
+      position: sticky; top: 0; z-index: 1;
+      padding: 11px 12px; background: #EDF4F1; color: var(--ink-2);
+      font-size: 13px; font-weight: 650; text-align: left; white-space: nowrap;
+      border-bottom: 1px solid var(--line);
+    }
+    .userdb-table tbody td {
+      padding: 13px 12px; border-bottom: 1px solid var(--line);
+      vertical-align: top; color: var(--ink-2); line-height: 1.55;
+    }
+    .userdb-table tbody tr:last-child td { border-bottom: 0; }
+    .userdb-table tbody tr:hover td { background: #FAFCFB; }
+    .user-name { display: block; color: var(--ink); font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+    .user-account { display: block; color: var(--muted); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+    .user-meta { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+    .role-pill {
+      display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent-deep); font-size: 13px; font-weight: 650;
       white-space: nowrap;
     }
-    .notice-arrow { margin-left: auto; color: var(--muted); font-size: 13px; }
-    .empty-note {
-      padding: 16px 10px;
-      border: 1px dashed var(--line-2);
-      border-radius: 11px;
-      background: var(--surface-2);
-      color: var(--muted);
-      font-size: 12.3px;
-      text-align: center;
+    .role-pill.muted { background: var(--accent-soft); color: var(--accent-deep); }
+    .role-edit { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .role-select {
+      height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
+      background: var(--surface); color: var(--ink); font-size: 13px;
     }
-    .msg-form { display: flex; flex-direction: column; gap: 8px; }
-    .msg-form-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
+    .role-apply {
+      height: 32px; padding: 0 10px; border: 1px solid var(--accent); border-radius: 8px;
+      background: var(--accent-soft); color: var(--accent-deep);
+      font-size: 13px; font-weight: 650; cursor: pointer; white-space: nowrap;
     }
-    .msg-form-foot .ops-status { flex: 1; margin-top: 0; }
-    .msg-item {
-      padding: 11px 12px;
-      border: 1px solid var(--line);
-      border-radius: 11px;
-      background: var(--surface-2);
+    .role-apply:hover:not(:disabled) { background: var(--accent); color: #fff; }
+    .role-select:disabled, .role-apply:disabled { opacity: .55; cursor: not-allowed; }
+    .profile-state {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 7px;
+      background: var(--accent-soft); color: var(--accent-deep); font-size: 13px; font-weight: 600;
     }
-    .msg-item-title {
-      color: var(--ink);
-      font-size: 13px;
-      font-weight: 600;
-      line-height: 1.5;
-      overflow-wrap: anywhere;
-    }
-    .msg-item-body {
-      margin-top: 3px;
-      color: var(--ink-2);
-      font-size: 12.3px;
-      line-height: 1.65;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-    .msg-item-meta { margin-top: 6px; color: var(--muted); font-size: 11.2px; }
-    .userdb-card { margin-top: 16px; }
-    .userdb-head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-    .btn-sm { height: 32px; padding: 0 12px; font-size: 12px; border-radius: 9px; }
-    .userdb-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-top: 4px;
-      padding-right: 2px;
-      max-height: 360px;
-      overflow: auto;
-    }
-    .user-item {
-      padding: 12px;
-      border: 1px solid var(--line);
-      border-radius: 11px;
-      background: var(--surface-2);
-    }
-    .user-item-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .user-name {
-      min-width: 0;
-      color: var(--ink);
-      font-size: 13px;
-      font-weight: 650;
-      overflow-wrap: anywhere;
-    }
-    .user-account {
-      margin-left: 6px;
-      color: var(--muted);
-      font-size: 11.5px;
-      font-weight: 500;
-    }
-    .role-pill {
-      flex: none;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent-ink);
-      font-size: 11px;
-      font-weight: 650;
-    }
-    .role-pill.muted { background: rgba(120, 130, 155, .14); color: var(--muted); }
-    .user-meta {
-      margin-top: 5px;
-      color: var(--muted);
-      font-size: 11.5px;
-      line-height: 1.55;
-      overflow-wrap: anywhere;
-    }
+    .profile-state.none { background: #EDF2F0; color: var(--muted); font-weight: 500; }
     .user-profiles { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
     .profile-chip {
-      padding: 3px 8px;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      background: var(--bg);
-      color: var(--ink-2);
-      font-size: 11px;
-      line-height: 1.45;
+      padding: 3px 8px; border: 1px solid var(--line); border-radius: 8px;
+      background: var(--surface-2); color: var(--ink-2); font-size: 13px; line-height: 1.45;
     }
-    @media (max-width: 760px) {
-      .ops-grid { grid-template-columns: 1fr; }
-      .ops-card { padding: 18px; }
-      .ops-pill { margin-left: 0; }
+    .userdb-table details summary {
+      cursor: pointer; color: var(--accent-deep); font-size: 13px; font-weight: 650;
+      list-style: none; white-space: nowrap;
+    }
+    .userdb-table details summary::-webkit-details-marker { display: none; }
+    .userdb-table details summary::after { content: " ▾"; }
+    .userdb-table details[open] summary::after { content: " ▴"; }
+    .userdb-table details .user-meta { white-space: normal; }
+
+    /* ── 确认对话框 ───────────────────────────────────────── */
+    .ops-confirm {
+      width: min(560px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line);
+      border-radius: 15px; background: var(--surface); color: var(--ink);
+      box-shadow: 0 18px 48px rgba(23,60,57,.2);
+    }
+    .ops-confirm::backdrop { background: rgba(23,60,57,.32); }
+    .ops-confirm-box { padding: 22px 24px 18px; }
+    .ops-confirm-box h3 { margin: 0 0 10px; font-size: 20px; font-weight: 700; line-height: 1.35; }
+    .ops-confirm-body { display: flex; flex-direction: column; gap: 7px; max-height: 52vh; overflow: auto; }
+    .ops-confirm-body p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+    .ops-confirm-body p.strong { color: var(--ink); font-weight: 650; }
+    .ops-confirm-body p.warn { color: var(--err); }
+    .ops-confirm-body .preview-box {
+      padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px;
+      background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .ops-confirm-actions {
+      display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;
+    }
+    .ops-confirm-actions button { min-width: 96px; }
+
+    /* ── 离线与旧流程兼容 ─────────────────────────────────── */
+    .offline-note {
+      margin: 0; padding: 14px 16px; border: 1px solid #EAD8C8; border-radius: 11px;
+      background: #FDF8F1; color: #8A4B12; font-size: 14px; line-height: 1.7;
+    }
+    #mcontentsdialog { --ink: #173C39; --muted: #526D69; --line: #DCE7E2; --bg: #F5F7F4; --surface: #fff; }
+    #mcontentsdialog .mc-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* ── 响应式 ───────────────────────────────────────────── */
+    @media (max-width: 950px) {
+      .ops-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ops-event { grid-column: 1 / -1; }
+      .ops-main { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 640px) {
+      .topbar-in { padding: 9px 0; }
+      .brand { font-size: 14px; }
+      .fair-tag { font-size: 12px; }
+      .app { width: 93%; padding-top: 18px; }
+      .hero p { margin-left: 0; }
+      .ops-card, .roster-card { padding: 16px; }
+      .ops-card-head { flex-wrap: wrap; }
+      .ops-card-head p { margin-left: 0; }
+      .ops-overview { padding: 12px; gap: 10px; }
+      .ov-v { font-size: 18px; }
+      .ops-pill { font-size: 17px; }
+      .ops-search-row { flex-wrap: nowrap; }
+      #matchbox .composer-toolbar { flex-wrap: nowrap; gap: 7px; padding: 7px 8px 10px; }
+      #matchbox .composer-toolbar .mb-plus,
+      #matchbox .composer-toolbar #mlookup { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+      #matchbox .roster-composer textarea { min-height: 130px; }
+      .msg-form-foot { flex-direction: column; align-items: stretch; }
+      .msg-form-foot .btn-primary { width: 100%; }
+      .reserve-actions { width: 100%; flex-wrap:wrap; }
+      .reserve-send { flex: 1; }
+      .userdb-head-actions { width: 100%; justify-content: space-between; }
+      .userdb-table thead { display: none; }
+      .userdb-table, .userdb-table tbody, .userdb-table tr, .userdb-table td { display: block; width: 100%; }
+      .userdb-table tbody tr { padding: 11px 12px; border-bottom: 1px solid var(--line); }
+      .userdb-table tbody tr:last-child { border-bottom: 0; }
+      .userdb-table tbody td { display: flex; gap: 10px; padding: 3px 0; border: 0; }
+      .userdb-table tbody td::before {
+        content: attr(data-label); flex: none; width: 72px; color: var(--muted);
+        font-size: 13px; font-weight: 600; padding-top: 1px;
+      }
+      .userdb-table tbody td > * { min-width: 0; }
+      .userdb-table tbody td > .role-pill,
+      .userdb-table tbody td > .profile-state { align-self: flex-start; }
+    }
+    @media (max-width: 540px) {
+      .ops-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ops-event { grid-column: 1 / -1; }
+      .ops-event-controls { flex-direction: column; align-items: stretch; }
+      .ops-event select { flex: 0 0 auto; width: 100%; }
+      .ops-event-meta { width: 100%; }
+      .ops-search-row .btn-primary { padding-inline: 12px; }
+      .userdb-tools .ops-input,
+      .userdb-tools select.ops-input { flex: 1 1 100%; }
+      .userdb-check { min-height: 40px; }
+      .ops-confirm-actions { flex-direction: column-reverse; }
+      .ops-confirm-actions button { width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+      #matchbox .composer-toolbar #mlookup.is-searching::before { animation: none; }
+    }
+    /* 工作区按任务切换。所选场次和本场数据始终可见。 */
+    .work-nav { display:flex;gap:24px;margin:0 0 18px;border-bottom:1px solid var(--line); }
+    .work-nav button {
+      display:flex;align-items:center;justify-content:center;gap:5px;position:relative;
+      cursor:pointer;min-height:48px;padding:0 4px;background:none;
+      line-height:1.3;color:var(--muted);border:0;border-bottom:3px solid transparent;
+      font-family:inherit;font-size:15px;font-weight:600;
+    }
+    .work-nav button[aria-pressed=true]{color:var(--accent-deep);border-color:currentColor}
+    .work-nav button:hover{color:var(--accent-deep)}
+    .work-nav button{transition:none}
+    .ops-head-actions{min-width:0}
+    #reserveCard .reserve-state{white-space:normal;overflow-wrap:anywhere}
+    #reserveCard .reserve-actions button{min-height:42px}
+    @media(max-width:640px){.reserve-main{flex-basis:100%}}
+    #taskCount{border-radius:10px;background:var(--accent-soft);color:var(--accent-deep);font-size:12px;padding:2px 6px}
+    .ops-overview{grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(0,1fr));margin-bottom:10px}
+    .ov-cell{background:none;border:0;border-left:1px solid #c6e1d8;border-radius:0}
+    .ov-cell .ops-pill::before{display:none}
+    .ov-cell .ops-pill,.ov-cell .ov-v{font-size:20px}
+    .ov-cell .ov-small{font-size:16px}
+    .ops-event-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+    .ops-event select{max-width:100%;text-overflow:ellipsis}
+    .ops-event-controls .ops-event-meta{font-size:12px}
+    #reserveCard .reserve-meta{line-height:1.6}
+    #rosterStatus:empty,#reserveStatus:empty,#matchbox #mstat:empty{display:none}
+    #matchbox .roster-default-note{justify-content:space-between;align-items:center}
+    #matchbox .roster-default-note button.roster-default-link{min-height:36px;text-decoration:none}
+    #reserveCard .ops-head-actions{flex-wrap:wrap}
+    #reserveCard .reserve-name{overflow-wrap:anywhere}
+    #matchbox .composer-toolbar #mlookup{width:94px;border-radius:12px}
+    #patrolWork{grid-template-columns:repeat(2,minmax(0,1fr))}
+    #opsCard,#reserveCard,#userDbCard{margin:0}
+    @media(max-width:970px){
+      .ops-overview{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+      .ops-event{grid-column:1/-1}
+      .ov-cell{padding:2px 6px}
+      .ov-cell:nth-child(2){border-left:none}
+      #patrolWork,#eventWork{grid-template-columns:minmax(0,1fr)}
+    }
+    @media(max-width:640px){
+      .hero{margin-bottom:12px}
+      .work-nav{justify-content:space-between;gap:2px;margin-bottom:12px}
+      .work-nav button{font-size:clamp(12px,3.55vw,14px);padding:0 2px}
+      #taskCount{position:absolute;top:-4px;right:-6px;font-size:10px}
+      .ov-cell .ops-pill,.ov-cell .ov-v{font-size:17px}
+      .ov-cell .ov-small{font-size:13px}
+      .ov-cell .ov-sub{display:none}
+      .ops-overview{gap:12px 3px}
+      .ops-event-controls{gap:6px}
+      .ops-event select{font-size:14px}
+      #matchbox .composer-toolbar #mlookup{width:84px}
     }
   </style>
   <script>if (window.self !== window.top) document.documentElement.classList.add("embedded");</script>
@@ -967,84 +741,193 @@
 <body>
 <div class="topbar">
   <div class="topbar-in">
-    <div class="brand"><span class="mark">C</span>CareerSafari<span class="fair-tag">双选会</span></div>
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 1000 1000" focusable="false">
+          <defs><linearGradient id="fairWingBg" x1=".2" y1="0" x2=".73" y2="1"><stop stop-color="#14B6A6"/><stop offset="1" stop-color="#007165"/></linearGradient></defs>
+          <rect width="1000" height="1000" rx="228" fill="url(#fairWingBg)"/>
+          <path fill="#9ce9d6" d="M421 510 401 191Q402 174 416 189L664 425 510 561Z"/>
+          <path fill="#c4f5e6" d="M516 600 310 854Q300 864 303 846L362 623Z"/>
+          <path fill="#FFFFFF" d="M112 483 Q98 472 118 473L422 478 614 365Q714 290 798 381L827 422 762 465Q736 478 683 558Q590 692 392 652L158 724Q142 728 155 714L276 607Z"/>
+          <path fill="#b1eddb" d="M421 477 614 364 504 561Z"/>
+          <path fill="#fff" d="M504 561 173 201Q159 185 179 190L494 279Q529 289 550 318L600 374Z"/>
+          <path fill="#d6f7ed" d="M503 560 173 201Q159 185 179 190L548 383Z"/>
+          <path fill="#FE7B20" d="M789 372 924 420Q938 428 921 434L756 471Z"/>
+          <circle cx="734" cy="402" r="22" fill="#075851"/>
+        </svg>
+      </span>
+      <span>双选会助手</span>
+      <span class="fair-tag">企业端</span>
+    </div>
   </div>
 </div>
 <main class="app">
   <section class="hero">
-    <h1 class="work-title"><span class="work-title-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 20V6l9-2v16m0-11h5v11M8 9v1m3-2v1m-3 4v1m3-2v1"/></svg></span>双选会企业</h1>
-    <p class="work-intro">管理每场双选会的参会名单、南京双选会公告查询与场次提醒。</p>
+    <h1 class="work-title"><span class="work-title-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 20V6l9-2v16m0-11h5v11M8 9v1m3-2v1m-3 4v1m3-2v1"/></svg></span>场次工作台</h1>
   </section>
 
-  <section class="ops-bar" aria-label="当前场次">
+  <section class="ops-overview" aria-label="当前场次与概览">
     <div class="ops-event" id="eventField" hidden>
       <label class="ops-label" for="eventPick">当前场次</label>
-      <select id="eventPick" aria-label="选择双选会场次"></select>
-    </div>
-    <span class="ops-pill muted" id="rosterPill">名单读取中…</span>
-  </section>
-
-  <!-- 名单导入块挂在这里（rosterOnly 模式）。企业岗位信息统一由采集端
-       从公开来源获取，这一页不再接受企业自助粘贴岗位。 -->
-  <section id="chat"></section>
-
-  <section class="ops-grid">
-    <article class="ops-card" id="noticeCard">
-      <header class="ops-card-head">
-        <div>
-          <h2><span class="dot" aria-hidden="true">⌕</span>南京双选会信息与公告</h2>
-          <p>手动查询南京高校双选会举办信息与公告</p>
-        </div>
-        <span class="ops-badge" id="noticeStamp" hidden></span>
-      </header>
-      <div class="ops-search-row">
-        <input class="ops-input" id="noticeQ" type="search" maxlength="40"
-               placeholder="学校或关键词（留空查南京高校）" aria-label="学校或关键词">
-        <button class="btn-primary" id="noticeGo" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <span id="noticeGoLabel">查询</span>
-        </button>
+      <div class="ops-event-controls">
+        <select id="eventPick" aria-label="选择双选会场次"></select>
+        <span class="ops-event-meta" id="eventMeta"></span>
       </div>
-      <div class="ops-status" id="noticeStatus" role="status"></div>
-      <div class="notice-list" id="noticeList"></div>
-    </article>
-
-    <article class="ops-card" id="msgCard">
-      <header class="ops-card-head">
-        <div>
-          <h2><span class="dot" aria-hidden="true">✦</span>场次提醒</h2>
-          <p>发送到当前场次学生的消息中心</p>
-        </div>
-      </header>
-      <form class="msg-form" id="msgForm">
-        <input class="ops-input" id="msgTitle" maxlength="80" required
-               placeholder="标题（如：今晚 8 点名单更新）" aria-label="提醒标题">
-        <textarea class="ops-textarea" id="msgBody" maxlength="500"
-                  placeholder="内容（可选）" aria-label="提醒内容"></textarea>
-        <div class="msg-form-foot">
-          <div class="ops-status" id="msgStatus" role="status"></div>
-          <button class="btn-primary" id="msgSend" type="submit">发送提醒</button>
-        </div>
-      </form>
-      <div class="msg-history" id="msgHistory"></div>
-    </article>
+    </div>
+    <div class="ov-cell">
+      <span class="ov-k">本场名单</span>
+      <span class="ops-pill muted" id="rosterPill">名单读取中…</span>
+    </div>
+    <div class="ov-cell">
+      <span class="ov-k">本场预约</span>
+      <strong class="ov-v" id="ovSubs">—</strong>
+      <span class="ov-sub" id="ovSubsSub">名单发布后通知</span>
+    </div>
+    <div class="ov-cell">
+      <span class="ov-k">最近提醒</span>
+      <strong class="ov-v ov-small" id="ovMsg">—</strong>
+      <span class="ov-sub" id="ovMsgSub">暂无记录</span>
+    </div>
   </section>
+  <nav class="work-nav" aria-label="工作区">
+    <button type="button" data-work="event" aria-pressed="true" aria-controls="eventWork">名单与提醒</button>
+    <button type="button" data-work="reserve" aria-pressed="false" aria-controls="reserveCard">学生预约</button>
+    <button type="button" data-work="patrol" aria-pressed="false" aria-controls="patrolWork">公告巡检<span id="taskCount" hidden></span></button>
+    <button type="button" data-work="users" aria-pressed="false" aria-controls="userDbCard">账号管理</button>
+  </nav>
 
-  <article class="ops-card userdb-card" id="userDbCard">
+  <article class="ops-card reserve-card" id="reserveCard" hidden aria-label="学生预约">
     <header class="ops-card-head">
       <div>
-        <h2><span class="dot" aria-hidden="true">◉</span>用户数据库</h2>
-        <p>查看已注册账号、角色与各场次画像状态</p>
+        <h2><span class="dot" aria-hidden="true">◎</span>学生预约</h2>
+        <p>名单发布后，可向预约学生发送匹配结果。</p>
+      </div>
+      <div class="ops-head-actions">
+        <span class="ops-badge" id="reserveBadge" hidden></span>
+        <label class="userdb-check"><input type="checkbox" id="reserveAll"> 全部场次</label>
+        <button class="btn-ghost btn-sm" id="reserveRefresh" type="button">刷新</button>
+      </div>
+    </header>
+    <div class="ops-status" id="reserveStatus" role="status">正在加载预约…</div>
+    <div class="reserve-list" id="reserveList"></div>
+  </article>
+
+  <div class="ops-main" id="eventWork">
+    <!-- 名单导入块挂在这里（rosterOnly 模式）。企业岗位信息统一由采集端
+         从公开来源获取，这一页不再接受企业自助粘贴岗位。 -->
+    <section id="chat" class="ops-card roster-card" aria-label="导入参会名单">
+      <header class="roster-head">
+        <div>
+          <h2>导入参会名单</h2>
+          <p id="rosterTarget">目标学校：加载中…</p>
+        </div>
+
+      </header>
+      <div class="ops-status roster-status" id="rosterStatus" role="status"></div>
+    </section>
+
+    <aside class="ops-side" aria-label="场次提醒">
+      <article class="ops-card" id="msgCard">
+        <header class="ops-card-head">
+          <div>
+            <h2><span class="dot" aria-hidden="true">✦</span>场次提醒</h2>
+            <p>发到本场学生消息中心</p>
+          </div>
+        </header>
+        <form class="msg-form" id="msgForm">
+          <div class="msg-scope" id="msgScope">请先选择场次</div>
+          <input class="ops-input" id="msgTitle" maxlength="80" required
+                 placeholder="提醒标题" aria-label="提醒标题">
+          <textarea class="ops-textarea" id="msgBody" maxlength="500"
+                    placeholder="内容（可选）" aria-label="提醒内容"></textarea>
+          <div class="msg-form-foot">
+            <div class="ops-status" id="msgStatus" role="status"></div>
+            <button class="btn-primary" id="msgSend" type="submit">发送提醒</button>
+          </div>
+        </form>
+        <div class="ops-list-head"><span>本场历史提醒</span></div>
+        <div class="msg-history" id="msgHistory" aria-live="polite"></div>
+      </article>
+    </aside>
+  </div>
+
+  <div id="patrolWork" class="ops-main" hidden>
+  <article class="ops-card ops-ops-card" id="opsCard" aria-label="运营待办">
+    <header class="ops-card-head">
+      <div>
+        <h2><span class="dot" aria-hidden="true">◷</span>运营待办</h2>
+        <p>核对各校公告和名单变化</p>
+      </div>
+      <div class="ops-head-actions">
+        <span class="ops-badge" id="opsBadge" hidden></span>
+        <button class="btn-primary btn-sm" id="opsPatrol" type="button">立即巡检</button>
+      </div>
+    </header>
+    <div class="ops-status" id="opsStatus" role="status">加载中…</div>
+    <div class="ops-task-list" id="opsTaskList"></div>
+  </article>
+
+      <article class="ops-card" id="noticeCard">
+        <header class="ops-card-head">
+          <div>
+            <h2><span class="dot" aria-hidden="true">⌕</span>全市高校公告</h2>
+            <p>搜索南京高校公告，添加到所选场次。</p>
+          </div>
+          <span class="ops-badge" id="noticeStamp" hidden></span>
+        </header>
+        <div class="ops-search-row">
+          <input class="ops-input" id="noticeQ" type="search" maxlength="40"
+                 placeholder="学校或关键词（留空查全部）" aria-label="学校或关键词">
+          <button class="btn-primary" id="noticeGo" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span id="noticeGoLabel">查询</span>
+          </button>
+        </div>
+        <div class="ops-status" id="noticeStatus" role="status"></div>
+        <div class="notice-list" id="noticeList"></div>
+      </article>
+
+  </div>
+
+  <article class="ops-card userdb-card" id="userDbCard" hidden>
+    <header class="ops-card-head">
+      <div>
+        <h2><span class="dot" aria-hidden="true">◉</span>账号管理</h2>
+        <p>管理全平台账号与角色</p>
       </div>
       <div class="userdb-head-actions">
         <span class="ops-badge" id="userDbBadge" hidden></span>
         <button class="btn-primary btn-sm" id="userDbRefresh" type="button">刷新</button>
       </div>
     </header>
+    <div class="userdb-tools">
+      <input class="ops-input" id="userDbSearch" type="search" maxlength="60"
+             placeholder="搜索昵称、账号、学校或专业" aria-label="搜索用户">
+      <select class="ops-input" id="userDbRole" aria-label="按角色筛选">
+        <option value="">全部角色</option>
+        <option value="student">学生</option>
+        <option value="maintainer">维护者</option>
+        <option value="admin">管理员</option>
+        <option value="reviewer">审核员</option>
+      </select>
+      <label class="userdb-check"><input type="checkbox" id="userDbProfileOnly"> 有本场画像</label>
+      <span class="userdb-filter-note" id="userDbFilterNote" role="status"></span>
+    </div>
     <div class="ops-status" id="userDbStatus" role="status"></div>
     <div class="userdb-list" id="userDbList"></div>
   </article>
 </main>
+
+<dialog id="opsConfirm" class="ops-confirm" aria-labelledby="opsConfirmTitle">
+  <div class="ops-confirm-box">
+    <h3 id="opsConfirmTitle">请确认</h3>
+    <div class="ops-confirm-body" id="opsConfirmBody"></div>
+    <div class="ops-confirm-actions">
+      <button type="button" class="btn-ghost" id="opsConfirmCancel">取消</button>
+      <button type="button" class="btn-primary" id="opsConfirmOk">确认</button>
+    </div>
+  </div>
+</dialog>
 
 <script>
   window.fairEventId = function () {
@@ -1060,6 +943,79 @@
     } catch (e) {}
     try { return localStorage.getItem("fair_event_id") || ""; } catch (e) { return ""; }
   };
+</script>
+
+<script>
+  (function () {
+    const dialog = document.getElementById("opsConfirm");
+    const titleEl = document.getElementById("opsConfirmTitle");
+    const bodyEl = document.getElementById("opsConfirmBody");
+    const okBtn = document.getElementById("opsConfirmOk");
+    const cancelBtn = document.getElementById("opsConfirmCancel");
+    let active = null;
+
+    function closeDialog(result) {
+      if (!active) return;
+      const cur = active;
+      active = null;
+      cur.cleanup();
+      try { if (dialog.open && typeof dialog.close === "function") dialog.close(); else dialog.removeAttribute("open"); } catch (e) {}
+      try { if (cur.prev && typeof cur.prev.focus === "function") cur.prev.focus(); } catch (e) {}
+      cur.resolve(result);
+    }
+
+    window.__opsAskConfirm = function (opts) {
+      opts = opts || {};
+      return new Promise(resolve => {
+        if (active) closeDialog(false);
+        const prev = document.activeElement;
+        titleEl.textContent = opts.title || "请确认";
+        bodyEl.replaceChildren();
+        const lines = Array.isArray(opts.lines) ? opts.lines : [];
+        for (const line of lines) {
+          if (line && typeof line === "object" && line.box) {
+            const box = document.createElement("div");
+            box.className = "preview-box";
+            box.textContent = String(line.text == null ? "" : line.text);
+            bodyEl.appendChild(box);
+          } else {
+            const p = document.createElement("p");
+            if (line && typeof line === "object") {
+              p.textContent = String(line.text == null ? "" : line.text);
+              if (line.cls) p.className = line.cls;
+            } else {
+              p.textContent = String(line == null ? "" : line);
+            }
+            bodyEl.appendChild(p);
+          }
+        }
+        okBtn.textContent = opts.okLabel || "确认";
+        cancelBtn.textContent = opts.cancelLabel || "取消";
+
+        function onOk() { closeDialog(true); }
+        function onCancel() { closeDialog(false); }
+        function onCancelEvent(ev) { ev.preventDefault(); closeDialog(false); }
+        function onBackdrop(ev) { if (ev.target === dialog) closeDialog(false); }
+        function cleanup() {
+          okBtn.removeEventListener("click", onOk);
+          cancelBtn.removeEventListener("click", onCancel);
+          dialog.removeEventListener("cancel", onCancelEvent);
+          dialog.removeEventListener("click", onBackdrop);
+        }
+        okBtn.addEventListener("click", onOk);
+        cancelBtn.addEventListener("click", onCancel);
+        dialog.addEventListener("cancel", onCancelEvent);
+        dialog.addEventListener("click", onBackdrop);
+        active = { resolve, cleanup, prev };
+        if (typeof dialog.showModal === "function") {
+          try { dialog.showModal(); } catch (e) { dialog.setAttribute("open", ""); }
+        } else {
+          dialog.setAttribute("open", "");
+        }
+        try { cancelBtn.focus(); } catch (e) {}
+      });
+    };
+  })();
 </script>
 
 <script>
@@ -1113,8 +1069,8 @@
       const urlInput = document.getElementById("murl");
       const searchButton = document.getElementById("mlookup");
       const searchStatus = document.getElementById("mstat");
-      document.getElementById("mhint").textContent =
-        "";
+      const hint = document.getElementById("mhint");
+      if (hint) hint.textContent = "";
       const card = box.querySelector(".mb-card") || box;
       const inputs = box.querySelector(".mb-inputs");
       const plus = document.getElementById("mfiles").previousElementSibling;
@@ -1131,14 +1087,38 @@
         const defaultNote = document.createElement("div");
         defaultNote.className = "roster-default-note";
         const copy = document.createElement("span");
-        copy.textContent = countMatch
-          ? "系统提供 " + countMatch[1] + " 家企业的默认参会名单，也可导入其他名单。"
-          : "系统提供默认参会名单，也可导入其他名单。";
+        copy.textContent = "粘贴名单或网址，也可上传文件";
         defaultButton.classList.add("roster-default-link");
-        defaultButton.textContent = "";
+        defaultButton.textContent = countMatch ? "载入默认名单（" + countMatch[1] + " 家）" : "载入默认名单";
         defaultButton.title = "将默认名单载入下方输入框";
         defaultNote.append(copy, defaultButton);
         card.insertBefore(defaultNote, composer);
+
+        let allowDefaultClick = false;
+        card.addEventListener("click", async ev => {
+          if (ev.target !== defaultButton && !defaultButton.contains(ev.target)) return;
+          if (allowDefaultClick) return;
+          const currentCount = ta.value.split(/\r?\n/).filter(x => x.trim()).length;
+          if (!currentCount) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          const ask = window.__opsAskConfirm
+            ? window.__opsAskConfirm({
+                title: "替换当前输入的名单？",
+                lines: [
+                  "当前输入框里有 " + currentCount + " 行内容。",
+                  "用系统默认名单会覆盖这些内容；取消不会改动输入框。"
+                ],
+                okLabel: "用默认名单替换",
+                cancelLabel: "保留当前内容"
+              })
+            : Promise.resolve(window.confirm("用系统默认名单覆盖输入框里的 " + currentCount + " 行内容？"));
+          let ok = false;
+          try { ok = await ask; } catch (e) { ok = false; }
+          if (!ok) return;
+          allowDefaultClick = true;
+          try { defaultButton.click(); } finally { allowDefaultClick = false; }
+        }, true);
       }
 
       // 仅增强原有输入框的显示，不接管搜索或上传。
@@ -1206,7 +1186,7 @@
       plus.addEventListener("keydown", event => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          document.getElementById("mfiles").click();
+          if (!document.getElementById("mfiles").disabled) document.getElementById("mfiles").click();
         }
       });
       toolbar.appendChild(searchButton);
@@ -1216,8 +1196,8 @@
         const busy = /正在|搜索中|提取中|读取中|处理中|查询中|加载中|整理中|保存中/.test(text);
         searchButton.classList.toggle("is-searching", busy);
         searchButton.setAttribute("aria-busy", String(busy));
-        searchButton.setAttribute("aria-label", busy ? text : "搜索企业");
-        searchButton.title = busy ? text : "搜索企业";
+        searchButton.setAttribute("aria-label", busy ? text : "核对名单");
+        searchButton.title = busy ? text : "核对名单";
       }
       new MutationObserver(syncSearchIcon).observe(searchButton, {
         childList: true, subtree: true, characterData: true,
@@ -1230,38 +1210,53 @@
       ta.addEventListener("keydown", event => {
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
           event.preventDefault();
-          searchButton.click();
+          if (!searchButton.disabled) searchButton.click();
         }
       });
       searchButton.addEventListener("click", async event => {
+        if (searchButton.disabled) return;
         const entered = ta.value.trim();
         const url = urlInput.value.trim() || (/^https?:\/\/\S+$/i.test(entered) ? entered : "");
+        if (!url && !entered) {
+          event.stopImmediatePropagation();
+          searchStatus.className = "note warn";
+          searchStatus.textContent = "请粘贴名单、上传文件或选择默认名单。";
+          ta.focus();
+          return;
+        }
         if (!url) return;
         event.stopImmediatePropagation();
         let launched = false;
         searchButton.disabled = true;
+        const originalEvent = window.__fairEventContext?.eventId;
         searchButton.textContent = "正在读取网址…";
+        searchStatus.className = "note";
         searchStatus.textContent = "正在从网页提取参会企业名单…";
         try {
           const response = await fetch("/api/roster-url", {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ url })
           });
-          const result = await response.json();
-          if (!result.ok || !result.names?.length) {
-            searchStatus.textContent = result.error || "没有从网页提取到企业名单";
+          let result = null;
+          try { result = await response.json(); } catch (e) {}
+          if (!response.ok || !result || !result.ok || !result.names?.length) {
+            searchStatus.className = "note warn";
+            searchStatus.textContent = (result && result.error) || "没有从网页提取到企业名单";
             return;
           }
+          if (originalEvent !== window.__fairEventContext?.eventId) return;
           ta.value = result.names.join("\n");
           ta.dispatchEvent(new Event("input", { bubbles: true }));
           window.__rosterUrlImport = { text: ta.value.trim(), names: result.names };
           urlInput.value = "";
-          searchStatus.textContent = "已从网址提取 " + result.names.length + " 家，开始搜索。";
+          searchStatus.className = "note";
+          searchStatus.textContent = "已从网址提取 " + result.names.length + " 家，准备写入本场名单。";
           searchButton.disabled = false;
           searchButton.click();
           launched = true;
         } catch (error) {
-          searchStatus.textContent = "读取网址失败：" + error.message;
+          searchStatus.className = "note warn";
+          searchStatus.textContent = "读取网址失败：" + (error && error.message ? error.message : "请检查服务连接");
         } finally {
           if (!launched) {
             searchButton.disabled = false;
@@ -1297,6 +1292,10 @@
 
       // 进度条：从 #mstat 的「104 / 145」解析，搜索中显示
       const stat = document.getElementById("mstat");
+      if (stat) {
+        stat.setAttribute("role", "status");
+        stat.setAttribute("aria-live", "polite");
+      }
       const prog = document.createElement("div");
       prog.className = "mb-progress";
       prog.innerHTML = '<div class="track"><div class="bar"></div></div>'
@@ -1304,18 +1303,12 @@
       if (stat && stat.parentElement) stat.parentElement.insertBefore(prog, stat);
       const bar = prog.querySelector(".bar");
       const pct = prog.querySelector(".pct");
-      const steps = document.querySelectorAll(".flow li");
 
       function sync() {
         const txt = (stat && stat.textContent) || "";
-        const currentStep = /搜索完成/.test(txt) ? 2 : searchButton.disabled || /失败|中断|连不上/.test(txt) ? 1 : 0;
-        steps.forEach((step, i) => {
-          if (i === currentStep) step.setAttribute("aria-current", "step");
-          else step.removeAttribute("aria-current");
-        });
         if (stat) {
-          stat.classList.toggle("ok", /搜索完成|已放入/.test(txt));
-          stat.classList.toggle("warn", /⚠|失败|连不上/.test(txt));
+          stat.classList.toggle("ok", /搜索完成/.test(txt) && !/写入失败|未确认保存/.test(txt));
+          stat.classList.toggle("warn", /⚠|失败|连不上|中断|已取消/.test(txt));
         }
         const m = txt.match(/(\d+)\s*\/\s*(\d+)/);
         if (m && +m[2] > 0) {
@@ -1341,6 +1334,7 @@
         new MutationObserver(sync).observe(stat, { childList: true, subtree: true, characterData: true });
         sync();
       }
+      if (typeof window.__fairApplyRosterAvailability === "function") window.__fairApplyRosterAvailability();
     }
   })();
 </script>
@@ -1350,7 +1344,14 @@
     const $ = id => document.getElementById(id);
     const eventField = $("eventField");
     const eventPick = $("eventPick");
+    const eventMeta = $("eventMeta");
     const rosterPill = $("rosterPill");
+    const ovSubs = $("ovSubs");
+    const ovSubsSub = $("ovSubsSub");
+    const rosterTarget = $("rosterTarget");
+    const rosterStatus = $("rosterStatus");
+    const ovMsg = $("ovMsg");
+    const ovMsgSub = $("ovMsgSub");
     const noticeQ = $("noticeQ");
     const noticeGo = $("noticeGo");
     const noticeGoLabel = $("noticeGoLabel");
@@ -1358,6 +1359,7 @@
     const noticeList = $("noticeList");
     const noticeStamp = $("noticeStamp");
     const msgForm = $("msgForm");
+    const msgScope = $("msgScope");
     const msgTitle = $("msgTitle");
     const msgBody = $("msgBody");
     const msgSend = $("msgSend");
@@ -1367,15 +1369,65 @@
     const userDbBadge = $("userDbBadge");
     const userDbStatus = $("userDbStatus");
     const userDbList = $("userDbList");
+    const userDbSearch = $("userDbSearch");
+    const userDbRole = $("userDbRole");
+    const userDbProfileOnly = $("userDbProfileOnly");
+    const userDbFilterNote = $("userDbFilterNote");
+    const opsPatrol = $("opsPatrol");
+    const opsBadge = $("opsBadge");
+    const opsStatus = $("opsStatus");
+    const opsTaskList = $("opsTaskList");
+    const reserveBadge = $("reserveBadge");
+    const reserveRefresh = $("reserveRefresh");
+    const reserveStatus = $("reserveStatus");
+    const reserveList = $("reserveList");
     const ROLE_LABELS = { maintainer: "维护者", admin: "管理员", reviewer: "审核员", student: "学生" };
 
+    const eventMap = new Map();
+    let eventsLoaded = false;
+    let activeEid = "";
     let noticeTimer = null;
+    let noticeSeq = 0;
     let msgLoadSeq = 0;
+    let rosterSeq = 0;
+    let rosterBusy = false;
+    let msgSending = false;
+    let allUsers = [];
+    let usersLoaded = false;
+    let msgSuccessTimer = null;
+    let noticeSuccessTimer = null;
+    let rosterStatusTimer = null;
+    let meRole = "";
+    let meUid = "";
+    let sentTitles = new Set();
+    let opsLoading = false;
+    let opsPollTimer = null;
+    let reserveItems = [];
+    let reserveLoading = false;
+    let reserveLoaded = false;
+    const reserveOpen = new Set();
+    const reserveSending = new Set();
+    const workButtons = document.querySelectorAll(".work-nav button");
+    function showWork(key) {
+      workButtons.forEach(button => {
+        const selected = button.dataset.work === key;
+        button.setAttribute("aria-pressed", String(selected));
+        $(button.getAttribute("aria-controls")).hidden = !selected;
+      });
+      if (key === "users" && !usersLoaded && !userDbRefresh.disabled) loadUsers();
+      if (key === "reserve") loadReservations(reserveLoaded);
+    }
+    workButtons.forEach(button => button.addEventListener("click", () => showWork(button.dataset.work)));
+    $("reserveAll").addEventListener("change", renderReservations);
+    function fileReadPending() {
+      return Array.from(document.querySelectorAll("#mfilelist .chip")).some(chip =>
+        !chip.querySelector("b")?.nextSibling || chip.textContent.endsWith("解析中…"));
+    }
 
     function setStatus(el, text, kind) {
       if (!el) return;
       el.textContent = text || "";
-      el.className = "ops-status" + (kind ? " " + kind : "");
+      el.className = (el === rosterStatus ? "ops-status roster-status" : "ops-status") + (kind ? " " + kind : "");
     }
 
     function syncUrlEvent(eid) {
@@ -1391,26 +1443,511 @@
       return (typeof window.fairEventId === "function" ? window.fairEventId() : "") || "";
     }
 
+    function eventLabel(meta, eid) {
+      const m = meta || {};
+      return [m.held_on || "", m.name || ""].filter(Boolean).join(" · ") || eid || "未选择场次";
+    }
+
+    function shortTime(value) {
+      const t = String(value || "");
+      if (!t) return "";
+      if (t.length >= 16 && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(t)) {
+        return t.slice(5, 16).replace("T", " ");
+      }
+      return t;
+    }
+
+    function notifyParent(eid) {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "fair:event", eventId: eid }, "*");
+      }
+    }
+
+    function setContext(eid, meta) {
+      const m = Object.assign({}, meta || {});
+      window.__fairEventContext = { eventId: eid || "", meta: m };
+      if (!eid) setStatus(rosterStatus, "未获取到场次，请刷新后重试。", "err");
+      if (eventMeta) {
+        eventMeta.textContent = eid
+          ? [m.school, m.held_on].filter(Boolean).join(" · ")
+          : "未读取到场次，请刷新重试。";
+      }
+      if (rosterTarget) {
+        rosterTarget.textContent = eid
+          ? eventLabel(m, eid)
+          : "未选择场次";
+      }
+      if (msgScope) {
+        msgScope.textContent = eid ? "发送到：" + eventLabel(m, eid) : "请先选择场次";
+      }
+      if (typeof window.__fairApplyRosterAvailability === "function") {
+        window.__fairApplyRosterAvailability();
+      }
+      renderUsers();
+      if (reserveLoaded) renderReservations();
+    }
+
+    window.__fairApplyRosterAvailability = function () {
+      const hasEvent = !!activeEid && eventsLoaded;
+      const search = document.getElementById("mlookup");
+      const ta = document.getElementById("mnames");
+      const files = document.getElementById("mfiles");
+      const fill = document.getElementById("mfill");
+      if (!hasEvent) {
+        [search, ta, files, fill].forEach(el => { if (el) el.disabled = true; });
+        return;
+      }
+      if (ta) ta.disabled = false;
+      if (files) files.disabled = false;
+      if (fill && !rosterBusy) fill.disabled = false;
+      if (search && !rosterBusy && search.getAttribute("aria-busy") !== "true") {
+        search.disabled = false;
+      }
+    };
+
+    function applyBusyLocks() {
+      const locked = rosterBusy || msgSending;
+      eventPick.disabled = !eventsLoaded || locked;
+      msgTitle.disabled = msgSending;
+      msgBody.disabled = msgSending;
+      msgSend.disabled = msgSending || !activeEid;
+      if (typeof window.__fairApplyRosterAvailability === "function") {
+        window.__fairApplyRosterAvailability();
+      }
+      syncNoticeButtons();
+    }
+
+    window.__rosterConfirm = async function (info) {
+      if (typeof window.__opsAskConfirm !== "function") return false;
+      const eid = String((info && info.eventId) || "").trim();
+      if (!eid) return false;
+      const meta = eventMap.get(eid) || {};
+      const names = Array.isArray(info.names) ? info.names : [];
+      const sample = names.slice(0, 3).join("、");
+      const rawLines = Number(info.rawLines || 0);
+      const lines = [
+        { text: "场次：" + eventLabel(meta, eid), cls: "strong" },
+        "名单：" + names.length + " 家"
+          + (rawLines && rawLines !== names.length ? "（输入 " + rawLines + " 行）" : ""),
+        "企业样例：" + (sample || "—") + (names.length > 3 ? " 等" : ""),
+        "将搜索补全企业档案并替换本场现有名单。"
+      ];
+      return await window.__opsAskConfirm({
+        title: "导入本场名单？",
+        lines,
+        okLabel: "搜索并写入本场",
+        cancelLabel: "取消"
+      });
+    };
+
     async function refreshRosterPill() {
       const eid = currentEid();
+      const seq = ++rosterSeq;
+      if (!eid) {
+        rosterPill.classList.add("muted");
+        rosterPill.textContent = "未选择场次";
+        if (ovSubs) ovSubs.textContent = "—";
+        if (ovSubsSub) ovSubsSub.textContent = "名单发布后通知";
+        return;
+      }
       try {
         const r = await fetch(
-          "/api/fair/roster" + (eid ? "?event_id=" + encodeURIComponent(eid) : ""),
+          "/api/fair/roster" + "?event_id=" + encodeURIComponent(eid),
           { credentials: "same-origin", cache: "no-store" }
         );
-        const d = await r.json();
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (seq !== rosterSeq || currentEid() !== eid) return;
         if (r.ok && d && d.ok) {
           rosterPill.classList.remove("muted");
-          rosterPill.textContent = (d.count ? "本场名单 " + d.count + " 家" : "本场名单未导入")
+          rosterPill.textContent = (d.count ? d.count + " 家" : "未导入")
             + (d.rebuilding ? " · 重建中" : "");
+          if (ovSubs) ovSubs.textContent = (Number(d.subscribers) || 0) + " 人";
+          if (ovSubsSub) {
+            ovSubsSub.textContent = d.count
+              ? (d.notify && d.notify.notified ? "已发就绪通知" : "匹配完成后通知")
+              : "名单发布后通知";
+          }
         } else {
+          const err = r.status === 401 ? "登录已失效" : r.status === 403 ? "无权查看名单" : "名单不可用";
           rosterPill.classList.add("muted");
-          rosterPill.textContent = "名单不可用";
+          rosterPill.textContent = err;
         }
       } catch (e) {
+        if (seq !== rosterSeq || currentEid() !== eid) return;
         rosterPill.classList.add("muted");
         rosterPill.textContent = "名单不可用";
       }
+    }
+
+    function reserveEventTitle(it) {
+      const m = it || {};
+      return [m.held_on || "", m.event_name || eventMap.get(m.event_id)?.name || m.school || "未命名场次"]
+        .filter(Boolean).join(" · ");
+    }
+
+    function reserveEl(tag, cls, text) {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text !== undefined && text !== null) el.textContent = String(text);
+      return el;
+    }
+
+    function reserveStateInfo(it) {
+      const count = Number(it.count) || 0;
+      const roster = Number(it.roster_count) || 0;
+      const sent = Number(it.sent_count) || 0;
+      const pending = Number(it.pending_count) || 0;
+      let text = "";
+      let kind = "";
+      if (count > 0) {
+        if (roster <= 0) {
+          text = "名单未下发";
+        } else if (sent > 0 && pending > 0) {
+          text = "已发送 " + sent + " / " + count + " 人";
+          kind = "ok";
+        } else if (sent > 0) {
+          text = "已发送 " + sent + " 人";
+          kind = "ok";
+        } else {
+          text = "名单已下发，待发送";
+        }
+      }
+      return { text, kind };
+    }
+
+    function reserveSendButtonState(it) {
+      const eid = String(it.event_id || "");
+      if (reserveSending.has(eid)) {
+        return { text: "发送中…", disabled: true, cls: "" };
+      }
+      if (!(Number(it.roster_count) > 0)) {
+        return { text: "名单未下发", disabled: true, cls: "" };
+      }
+      if (!(Number(it.count) > 0)) {
+        return { text: "发送匹配结果", disabled: true, cls: "" };
+      }
+      if (!(Number(it.pending_count) > 0)) {
+        return { text: "已发送", disabled: true, cls: " is-done" };
+      }
+      return { text: "发送匹配结果", disabled: false, cls: "" };
+    }
+
+    function renderReservations() {
+      reserveList.replaceChildren();
+      const all = $("reserveAll").checked;
+      const visible = all ? reserveItems : reserveItems.filter(it => String(it.event_id) === activeEid);
+      const total = visible.reduce((n, it) => n + (Number(it.count) || 0), 0);
+      if (reserveLoaded) {
+        reserveBadge.hidden = false;
+        reserveBadge.textContent = (all ? "全部 " : "本场 ") + total + (all ? " 人次" : " 人");
+      } else {
+        reserveBadge.hidden = true;
+      }
+      if (!visible.length) {
+        reserveList.appendChild(reserveEl(
+          "div", "empty-note",
+          reserveLoaded ? (all ? "暂无预约记录。" : "本场暂无预约记录。") : "正在加载预约…"));
+        return;
+      }
+      visible.forEach((it, idx) => {
+        const eid = String(it.event_id || "");
+        const open = reserveOpen.has(eid);
+        const subs = Array.isArray(it.subscribers) ? it.subscribers : [];
+        const count = Number(it.count) || 0;
+        const box = reserveEl("div", "reserve-item" + (open ? " open" : ""));
+        box.dataset.eventId = eid;
+
+        const row = reserveEl("div", "reserve-row");
+        const main = reserveEl("div", "reserve-main");
+        main.append(
+          reserveEl("div", "reserve-name", reserveEventTitle(it)),
+          reserveEl("div", "reserve-meta",
+            [it.school || "", it.roster_count
+              ? "名单 " + it.roster_count + " 家"
+              : "名单未下发"].filter(Boolean).join(" · "))
+        );
+        const countEl = reserveEl("span", "reserve-count" + (count ? "" : " zero"),
+          count + " 人预约");
+        const st = reserveStateInfo(it);
+        const stateEl = reserveEl("span", "reserve-state" + (st.kind ? " " + st.kind : ""),
+          st.text);
+
+        const actions = reserveEl("div", "reserve-actions");
+        const panelId = "reservePeople-" + idx;
+        const toggle = reserveEl("button", "reserve-toggle", open ? "收起名单" : "展开名单");
+        toggle.type = "button";
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.setAttribute("aria-controls", panelId);
+        toggle.addEventListener("click", () => {
+          if (reserveOpen.has(eid)) reserveOpen.delete(eid);
+          else reserveOpen.add(eid);
+          renderReservations();
+        });
+        const send = reserveEl("button", "reserve-send", "");
+        const sendState = reserveSendButtonState(it);
+        send.type = "button";
+        send.textContent = sendState.text;
+        send.className = "reserve-send" + sendState.cls;
+        send.disabled = sendState.disabled;
+        if (sendState.disabled && !reserveSending.has(eid)) {
+          send.title = !(Number(it.roster_count) > 0)
+            ? "请先在「名单与提醒」导入本场企业名单"
+            : (!(Number(it.count) > 0)
+              ? "本场暂无学生预约"
+              : "本场预约学生的匹配结果已全部发送");
+        }
+        send.addEventListener("click", () => sendReservationResults(it));
+        actions.append(toggle, send);
+        row.append(main, countEl, stateEl, actions);
+        box.appendChild(row);
+
+        if (open) {
+          const panel = reserveEl("div", "reserve-people");
+          panel.id = panelId;
+          if (!subs.length) {
+            panel.appendChild(reserveEl("div", "reserve-empty", "暂无学生预约本场。"));
+          } else {
+            subs.forEach(sub => {
+              const person = reserveEl("div", "reserve-person");
+              const pm = reserveEl("div", "reserve-person-main");
+              pm.append(
+                reserveEl("div", "reserve-person-name",
+                  sub.nickname || sub.account || "未命名用户"),
+                reserveEl("div", "reserve-person-meta",
+                  [
+                    sub.account ? "@" + sub.account : "",
+                    [sub.school, sub.major].filter(Boolean).join(" · "),
+                    sub.created_at ? "预约于 " + sub.created_at : ""
+                  ].filter(Boolean).join(" · "))
+              );
+              const tags = reserveEl("div", "reserve-person-tags");
+              tags.appendChild(reserveEl("span",
+                "reserve-tag" + (sub.has_profile ? "" : " muted"),
+                sub.has_profile
+                  ? "本场画像 " + (Number(sub.profile_completeness) || 0) + "%"
+                  : "本场未填画像"));
+              tags.appendChild(reserveEl("span",
+                "reserve-tag" + (sub.sent ? " sent" : " muted"),
+                sub.sent
+                  ? "已发送" + (sub.sent_at ? " " + shortTime(sub.sent_at) : "")
+                  : "未发送"));
+              person.append(pm, tags);
+              panel.appendChild(person);
+            });
+          }
+          box.appendChild(panel);
+        }
+        reserveList.appendChild(box);
+      });
+    }
+
+    async function loadReservations(quiet) {
+      if (reserveLoading) return;
+      reserveLoading = true;
+      reserveRefresh.disabled = true;
+      reserveRefresh.textContent = "刷新中…";
+      if (!quiet) setStatus(reserveStatus, "正在加载预约…", "busy");
+      try {
+        const r = await fetch("/api/fair/reservations", {
+          credentials: "same-origin", cache: "no-store"
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权查看学生预约。"
+            : (d && d.error) || "预约加载失败。";
+          setStatus(reserveStatus, err, "err");
+          return;
+        }
+        reserveItems = Array.isArray(d.items) ? d.items : [];
+        reserveLoaded = true;
+        renderReservations();
+        setStatus(reserveStatus, "", "");
+      } catch (e) {
+        setStatus(reserveStatus, "预约加载失败，请检查服务连接。", "err");
+      } finally {
+        reserveLoading = false;
+        reserveRefresh.disabled = false;
+        reserveRefresh.textContent = "刷新";
+      }
+    }
+
+    async function sendReservationResults(it) {
+      const eid = String(it && it.event_id || "");
+      if (!eid || reserveSending.has(eid)) return;
+      const count = Number(it.count) || 0;
+      const pending = Number(it.pending_count) || 0;
+      const sent = Number(it.sent_count) || 0;
+      let ok = true;
+      if (typeof window.__opsAskConfirm === "function") {
+        try {
+          ok = await window.__opsAskConfirm({
+            title: "发送匹配结果？",
+            lines: [
+              { text: "场次：" + reserveEventTitle(it), cls: "strong" },
+              "本场企业名单：" + (Number(it.roster_count) || 0) + " 家已下发",
+              sent > 0
+                ? "预约学生：" + count + " 人（已发送 " + sent + " 人，本次发送 " + pending + " 人）"
+                : "预约学生：" + count + " 人",
+              "发送后，预约学生会在消息中心收到本场匹配结果已就绪的通知。"
+            ],
+            okLabel: "发送给 " + pending + " 人",
+            cancelLabel: "取消"
+          });
+        } catch (e) { ok = false; }
+      }
+      if (!ok) return;
+      reserveSending.add(eid);
+      renderReservations();
+      setStatus(reserveStatus, "正在向预约学生发送匹配结果…", "busy");
+      try {
+        const r = await fetch("/api/fair/reservations/notify", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event_id: eid })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权发送匹配结果。"
+            : (d && d.error) || "发送失败，请稍后重试。";
+          setStatus(reserveStatus, err, "err");
+          return;
+        }
+        const n = Number(d.notified) || 0;
+        setStatus(reserveStatus, n > 0
+          ? "已向 " + n + " 名预约学生发送匹配结果。"
+          : "这些预约学生的匹配结果此前已发送。", "ok");
+        await loadReservations(true);
+      } catch (e) {
+        setStatus(reserveStatus, "发送失败，请检查服务连接。", "err");
+      } finally {
+        reserveSending.delete(eid);
+        renderReservations();
+      }
+    }
+
+    document.addEventListener("roster-busy", ev => {
+      const detail = (ev && ev.detail) || {};
+      rosterBusy = !!detail.busy;
+      applyBusyLocks();
+      if (rosterBusy) {
+        clearTimeout(rosterStatusTimer);
+        setStatus(rosterStatus, "正在写入本场名单…", "busy");
+      } else if (rosterStatus.classList.contains("busy")) {
+        setStatus(rosterStatus, "", "");
+      }
+    });
+
+    document.addEventListener("roster-saved", async ev => {
+      const detail = (ev && ev.detail) || {};
+      if (!activeEid || detail.eventId !== activeEid) return;
+      clearTimeout(rosterStatusTimer);
+      setStatus(rosterStatus, "正在刷新名单数量…", "busy");
+      await refreshRosterPill();
+      loadOps(true);
+      loadReservations(true);
+      if (!activeEid || detail.eventId !== activeEid) return;
+      setStatus(rosterStatus, "本场名单已更新，关联待办已自动刷新。", "ok");
+      rosterStatusTimer = setTimeout(() => {
+        if (rosterStatus.classList.contains("ok")) setStatus(rosterStatus, "", "");
+      }, 2000);
+    });
+
+    function noticeReminderTitle(title) {
+      const t = String(title || "").trim() || "双选会提醒";
+      return t.length > 80 ? t.slice(0, 79) + "…" : t;
+    }
+
+    const FAIR_COPY = {
+      final: {
+        tag: "名单已定稿",
+        text: "企业名单已定稿。预约后，匹配结果将在数小时内送达。",
+        action: "预约并接收匹配",
+        added: "已预约",
+        done: "预约成功。我们正在按你的画像筛选参会企业，数小时内送达匹配结果，请留意消息通知。"
+      },
+      closed: {
+        tag: "报名已截止",
+        text: "报名已截止，学校正在审核并公布最终名单。预约后，名单定稿后第一时间把匹配结果送达给你。",
+        action: "预约并关注名单",
+        added: "已预约",
+        done: "预约成功。我们会持续关注名单审核与公布，名单定稿后第一时间送达匹配结果。"
+      },
+      rolling: {
+        tag: "名单更新中",
+        text: "企业名单正在陆续报名，尚未最终定稿。预约后，我们会持续关注名单更新，名单定稿后第一时间把匹配结果送达给你。",
+        action: "预约并关注名单",
+        added: "已预约",
+        done: "预约成功。我们会持续关注名单更新，名单定稿后第一时间送达匹配结果。"
+      },
+      pending: {
+        tag: "名单待公布",
+        text: "企业名单暂未公布。预约后，我们会持续关注这场双选会的名单动态，名单一经公布，第一时间把匹配结果送达给你。",
+        action: "预约并关注名单",
+        added: "已预约",
+        done: "预约成功。我们会持续关注名单动态，名单公布后第一时间送达匹配结果。"
+      }
+    };
+
+    function fairCopy(it) {
+      if (!it || it.kind === "notice") return null;
+      if (it.roster_state === "final") return FAIR_COPY.final;
+      if (it.roster_state === "closed") return FAIR_COPY.closed;
+      if (it.roster_state === "rolling") return FAIR_COPY.rolling;
+      if (it.roster_state === "empty") return FAIR_COPY.pending;
+      if (it.has_roster === true) return FAIR_COPY.rolling;
+      if (it.has_roster === false) return FAIR_COPY.pending;
+      return null;
+    }
+
+    function deadlineLabel(it) {
+      const raw = String(it && it.signup_deadline || "").trim();
+      return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw) ? raw.slice(5, 16) : "";
+    }
+
+    function reviewDueLabel(it) {
+      const raw = String(it && it.review_due || "").trim();
+      return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw) ? raw.slice(5, 10) : "";
+    }
+
+    function noticeReminderBody(it) {
+      const cp = fairCopy(it);
+      if (cp) return cp.text.slice(0, 500);
+      return it && it.meta ? String(it.meta).slice(0, 500) : "";
+    }
+
+    function normFairName(text) {
+      return String(text || "").toLowerCase()
+        .replace(/\d{4}\s*届?/g, "")
+        .replace(/[\s\u3000·•\-—_（）()【】\[\]《》「」『』"'“”‘’，,。.：:、!！?？]/g, "");
+    }
+
+    function noticeInDb(title) {
+      const t = normFairName(title);
+      if (!t) return false;
+      for (const ev of eventMap.values()) {
+        const n = normFairName(ev && ev.name);
+        if (!n) continue;
+        if (t === n || t.includes(n) || n.includes(t)) return true;
+      }
+      return false;
+    }
+
+    function syncNoticeButtons() {
+      noticeList.querySelectorAll("[data-notice-add]").forEach(btn => {
+        const title = btn.getAttribute("data-notice-title") || "";
+        const added = sentTitles.has(title);
+        btn.disabled = added || !activeEid || msgSending || rosterBusy;
+        btn.classList.toggle("added", added);
+        const addedLabel = btn.getAttribute("data-added-label") || "已加入";
+        const idleLabel = btn.getAttribute("data-add-label") || "加入提醒";
+        btn.textContent = added ? addedLabel : idleLabel;
+      });
     }
 
     function renderNoticeState(d) {
@@ -1420,25 +1957,38 @@
         const empty = document.createElement("div");
         empty.className = "empty-note";
         empty.textContent = d.busy
-          ? "正在检索…"
+          ? "正在检索公告…"
           : (d.error || "暂无结果，点击查询获取最新公告。");
         noticeList.appendChild(empty);
       } else {
         for (const it of items) {
-          const a = document.createElement("a");
-          a.className = "notice-item";
-          a.href = it.url;
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
+          const url = typeof it.url === "string" ? it.url.trim() : "";
+          const hasUrl = /^https?:\/\//i.test(url);
+          const item = document.createElement("div");
+          item.className = "notice-item";
+          const main = document.createElement(hasUrl ? "a" : "div");
+          main.className = "notice-main";
+          if (hasUrl) {
+            main.href = url;
+            main.target = "_blank";
+            main.rel = "noopener noreferrer";
+          }
           const title = document.createElement("span");
           title.className = "notice-title";
-          title.textContent = it.title || it.url;
+          title.textContent = it.title || url || "未命名公告";
           const meta = document.createElement("span");
           meta.className = "notice-meta";
+          const cp = fairCopy(it);
           const kind = document.createElement("span");
           kind.className = "notice-kind" + (it.kind === "notice" ? " notice" : "");
           kind.textContent = it.kind === "notice" ? "公告" : "双选会";
           meta.appendChild(kind);
+          if (cp) {
+            const rosterTag = document.createElement("span");
+            rosterTag.className = "notice-roster" + (cp === FAIR_COPY.final ? "" : " pending");
+            rosterTag.textContent = cp.tag;
+            meta.appendChild(rosterTag);
+          }
           if (it.meta) {
             const info = document.createElement("span");
             info.className = "notice-info";
@@ -1446,15 +1996,60 @@
             info.title = it.meta;
             meta.appendChild(info);
           }
-          const src = document.createElement("span");
-          src.className = "notice-src";
-          src.textContent = it.source || "网页";
-          const arrow = document.createElement("span");
-          arrow.className = "notice-arrow";
-          arrow.textContent = "↗";
-          meta.append(src, arrow);
-          a.append(title, meta);
-          noticeList.appendChild(a);
+          if (hasUrl) {
+            const arrow = document.createElement("span");
+            arrow.className = "notice-arrow";
+            arrow.textContent = "↗";
+            meta.appendChild(arrow);
+          }
+          main.append(title, meta);
+          if (cp) {
+            const copy = document.createElement("span");
+            copy.className = "notice-copy";
+            copy.textContent = cp.text;
+            main.appendChild(copy);
+          }
+          item.appendChild(main);
+
+          const extra = [];
+          const dl = deadlineLabel(it);
+          if (dl) extra.push("报名截止：" + dl);
+          if (it.roster_state === "closed") {
+            const rd = reviewDueLabel(it);
+            if (rd) extra.push("预计审核完成：" + rd);
+          }
+          if (it.source) extra.push("来源：" + String(it.source));
+          if (hasUrl) extra.push("链接：" + url);
+          if (extra.length) {
+            const fold = document.createElement("details");
+            fold.className = "notice-fold";
+            const sum = document.createElement("summary");
+            sum.textContent = "内部信息";
+            const box = document.createElement("div");
+            box.className = "notice-fold-body";
+            box.textContent = extra.join(" · ");
+            fold.append(sum, box);
+            item.appendChild(fold);
+          }
+
+          const actions = document.createElement("div");
+          actions.className = "notice-actions";
+          const inDb = noticeInDb(it.title || "");
+          const dbTag = document.createElement("span");
+          dbTag.className = "notice-db" + (inDb ? "" : " missing");
+          dbTag.textContent = inDb ? "已在场次库" : "未在场次库";
+          const addBtn = document.createElement("button");
+          addBtn.type = "button";
+          addBtn.className = "notice-add";
+          addBtn.setAttribute("data-notice-add", "1");
+          addBtn.setAttribute("data-notice-title", noticeReminderTitle(it.title || url || "双选会提醒"));
+          addBtn.setAttribute("data-add-label", cp ? cp.action : "加入提醒");
+          addBtn.setAttribute("data-added-label", cp ? cp.added : "已加入");
+          addBtn.textContent = cp ? cp.action : "加入提醒";
+          addBtn.addEventListener("click", () => addNoticeReminder(it, addBtn));
+          actions.append(dbTag, addBtn);
+          item.appendChild(actions);
+          noticeList.appendChild(item);
         }
       }
       const hasStamp = !!(d.fetched_at && items.length);
@@ -1462,15 +2057,69 @@
       if (hasStamp) noticeStamp.textContent = String(d.fetched_at).slice(5, 16);
       noticeGo.disabled = !!d.busy;
       noticeGoLabel.textContent = d.busy ? "查询中…" : "查询";
-      if (d.busy) setStatus(noticeStatus, "正在检索南京高校双选会信息与公告…", "");
+      if (d.busy) setStatus(noticeStatus, "正在检索公告…", "busy");
       else if (d.error) setStatus(noticeStatus, d.error, "err");
       else if (d.fetched_at) setStatus(noticeStatus, "共 " + items.length + " 条 · " + d.fetched_at, "ok");
       else setStatus(noticeStatus, "", "");
+      syncNoticeButtons();
+    }
+
+    async function addNoticeReminder(it, btn) {
+      const target = currentEid();
+      if (!target || !eventMap.has(target)) {
+        setStatus(noticeStatus, "请先选择场次。", "err");
+        return;
+      }
+      if (msgSending || rosterBusy) return;
+      const cp = fairCopy(it || {});
+      const title = noticeReminderTitle(it.title || it.url || "双选会提醒");
+      const body = noticeReminderBody(it || {});
+      const busyText = cp ? "正在预约…" : "正在加入提醒…";
+      const doneText = cp ? cp.done : "已加入本场提醒。";
+      msgSending = true;
+      applyBusyLocks();
+      setStatus(noticeStatus, busyText, "busy");
+      try {
+        const r = await fetch("/api/fair/messages", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event_id: target, title, body })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (currentEid() !== target) {
+          setStatus(noticeStatus, "已切换场次，请回原场次核对。", "err");
+          return;
+        }
+        if (!r.ok || !d || !d.ok) {
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权发送提醒。"
+            : (d && d.error) || "加入失败，请稍后重试。";
+          setStatus(noticeStatus, err, "err");
+          return;
+        }
+        sentTitles.add(title);
+        clearTimeout(noticeSuccessTimer);
+        setStatus(noticeStatus, doneText, "ok");
+        noticeSuccessTimer = setTimeout(() => {
+          if (noticeStatus.textContent === doneText) setStatus(noticeStatus, "", "");
+        }, cp ? 6000 : 2000);
+        await loadMessages();
+      } catch (e) {
+        if (currentEid() === target) {
+          setStatus(noticeStatus, "网络中断，请刷新核对是否已加入。", "err");
+        }
+      } finally {
+        msgSending = false;
+        applyBusyLocks();
+      }
     }
 
     async function refreshNotices(trigger) {
       clearTimeout(noticeTimer);
       noticeTimer = null;
+      const seq = ++noticeSeq;
       try {
         const r = await fetch(
           trigger ? "/api/fair/notices/search" : "/api/fair/notices",
@@ -1481,18 +2130,24 @@
             body: JSON.stringify({ query: noticeQ.value.trim() })
           } : { credentials: "same-origin", cache: "no-store" }
         );
-        const d = await r.json();
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (seq !== noticeSeq) return;
         if (!r.ok || !d || !d.ok) {
           noticeGo.disabled = false;
           noticeGoLabel.textContent = "查询";
-          setStatus(noticeStatus, (d && d.error) || "查询失败，请稍后重试。", "err");
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权查询公告。"
+            : (d && d.error) || "查询失败，请稍后重试。";
+          setStatus(noticeStatus, err, "err");
           return;
         }
         renderNoticeState(d);
         if (d.busy) {
-          noticeTimer = setTimeout(() => refreshNotices(false), 1200);
+          noticeTimer = setTimeout(() => { if (seq === noticeSeq) refreshNotices(false); }, 1200);
         }
       } catch (e) {
+        if (seq !== noticeSeq) return;
         noticeGo.disabled = false;
         noticeGoLabel.textContent = "查询";
         setStatus(noticeStatus, "查询失败，请检查服务连接。", "err");
@@ -1503,7 +2158,7 @@
       if (noticeGo.disabled) return;
       noticeGo.disabled = true;
       noticeGoLabel.textContent = "查询中…";
-      setStatus(noticeStatus, "正在检索南京高校双选会信息与公告…", "");
+      setStatus(noticeStatus, "正在检索公告…", "busy");
       refreshNotices(true);
     });
     noticeQ.addEventListener("keydown", ev => {
@@ -1513,16 +2168,30 @@
       }
     });
 
+    function messageEmptyNote(text) {
+      const empty = document.createElement("div");
+      empty.className = "empty-note";
+      empty.textContent = text;
+      return empty;
+    }
+
     function renderMessages(items) {
       msgHistory.replaceChildren();
+      sentTitles = new Set(items.map(it => noticeReminderTitle(it.title || "")));
+      syncNoticeButtons();
       if (!items.length) {
-        const empty = document.createElement("div");
-        empty.className = "empty-note";
-        empty.textContent = "当前场次暂无提醒";
-        msgHistory.appendChild(empty);
+        msgHistory.appendChild(messageEmptyNote(activeEid ? "当前场次暂无提醒" : "请先选择场次"));
+        ovMsg.textContent = "—";
+        ovMsgSub.textContent = activeEid ? "暂无记录" : "未选择场次";
         return;
       }
-      for (const it of items.slice().reverse()) {
+      const sorted = items.slice().sort((a, b) =>
+        String(a.created_at || "").localeCompare(String(b.created_at || "")));
+      const latest = sorted[sorted.length - 1] || {};
+      const stamp = shortTime(latest.created_at);
+      ovMsg.textContent = stamp || "已记录";
+      ovMsgSub.textContent = "最近一条提醒";
+      for (const it of sorted.slice().reverse()) {
         const el = document.createElement("div");
         el.className = "msg-item";
         const title = document.createElement("div");
@@ -1555,25 +2224,34 @@
           "/api/fair/messages?event_id=" + encodeURIComponent(eid) + "&after=0&limit=20",
           { credentials: "same-origin", cache: "no-store" }
         );
-        const d = await r.json();
-        if (seq !== msgLoadSeq) return;
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (seq !== msgLoadSeq || currentEid() !== eid) return;
         if (!r.ok || !d || !d.ok) {
-          setStatus(msgStatus, (d && d.error) || "提醒加载失败。", "err");
+          renderMessages([]);
+          ovMsgSub.textContent = "加载失败";
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权查看该场提醒。"
+            : (d && d.error) || "提醒加载失败。";
+          setStatus(msgStatus, err, "err");
           return;
         }
         renderMessages(Array.isArray(d.items) ? d.items : []);
       } catch (e) {
-        if (seq === msgLoadSeq) setStatus(msgStatus, "提醒加载失败。", "err");
+        if (seq !== msgLoadSeq || currentEid() !== eid) return;
+        renderMessages([]);
+        ovMsgSub.textContent = "加载失败";
+        setStatus(msgStatus, "提醒加载失败，请检查服务连接。", "err");
       }
     }
 
     msgForm.addEventListener("submit", async ev => {
       ev.preventDefault();
-      if (msgSend.disabled) return;
+      if (msgSending || rosterBusy) return;
       const title = msgTitle.value.trim();
       const body = msgBody.value.trim();
-      const eid = currentEid();
-      if (!eid) {
+      const target = currentEid();
+      if (!target || !eventMap.has(target)) {
         setStatus(msgStatus, "请先选择场次。", "err");
         return;
       }
@@ -1582,79 +2260,271 @@
         msgTitle.focus();
         return;
       }
+      msgSending = true;
       msgSend.disabled = true;
       msgSend.textContent = "发送中…";
-      setStatus(msgStatus, "", "");
+      applyBusyLocks();
+      setStatus(msgStatus, "正在发送到本场消息中心…", "busy");
       try {
         const r = await fetch("/api/fair/messages", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ event_id: eid, title, body })
+          body: JSON.stringify({ event_id: target, title, body })
         });
-        const d = await r.json();
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (currentEid() !== target) {
+          setStatus(msgStatus, "已切换场次，请回原场次核对。", "err");
+          return;
+        }
         if (!r.ok || !d || !d.ok) {
-          setStatus(msgStatus, (d && d.error) || "发送失败。", "err");
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权发送提醒。"
+            : (d && d.error) || "发送失败，请稍后重试。";
+          setStatus(msgStatus, err, "err");
           return;
         }
         msgTitle.value = "";
         msgBody.value = "";
-        setStatus(msgStatus, "已发送到当前场次。", "ok");
+        clearTimeout(msgSuccessTimer);
+        const notified = Number(d.notified) || 0;
+        const okMsg = notified > 0
+          ? "已发到本场消息中心，并推送给 " + notified + " 名预约/订阅学生。"
+          : "已发到本场消息中心。";
+        setStatus(msgStatus, okMsg, "ok");
+        msgSuccessTimer = setTimeout(() => {
+          if (msgStatus.textContent === okMsg) setStatus(msgStatus, "", "");
+        }, 3000);
         await loadMessages();
       } catch (e) {
-        setStatus(msgStatus, "发送失败，请稍后再试。", "err");
+        if (currentEid() === target) {
+          setStatus(msgStatus, "网络中断，发送结果未知，请刷新核对。", "err");
+        }
       } finally {
-        msgSend.disabled = false;
+        msgSending = false;
         msgSend.textContent = "发送提醒";
+        applyBusyLocks();
       }
     });
 
-    function renderUsers(items) {
+    function userMatches(u) {
+      const q = userDbSearch.value.trim().toLowerCase();
+      if (q) {
+        const hay = [u.nickname, u.account, u.user_id, u.school, u.major, ROLE_LABELS[u.role] || u.role]
+          .filter(Boolean).join(" ").toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      const role = userDbRole.value;
+      if (role && u.role !== role) return false;
+      if (userDbProfileOnly.checked) {
+        if (!activeEid) return false;
+        const profiles = Array.isArray(u.profiles) ? u.profiles : [];
+        if (!profiles.some(p => String(p.event_id || "") === activeEid)) return false;
+      }
+      return true;
+    }
+
+    function renderUsers() {
       userDbList.replaceChildren();
-      if (!items.length) {
+      const filtered = allUsers.filter(userMatches);
+      const hasFilter = !!userDbSearch.value.trim() || !!userDbRole.value || userDbProfileOnly.checked;
+      if (userDbFilterNote) {
+        let note = "";
+        if (hasFilter) note = "当前显示 " + filtered.length + " / " + allUsers.length + " 位";
+        if (userDbProfileOnly.checked && !activeEid) {
+          note = (note ? note + " · " : "") + "未选择场次，无法按本场画像筛选";
+        }
+        userDbFilterNote.textContent = note;
+      }
+      if (usersLoaded) {
+        userDbBadge.hidden = false;
+        userDbBadge.textContent = hasFilter
+          ? "显示 " + filtered.length + " / 共 " + allUsers.length + " 位"
+          : "共 " + allUsers.length + " 位用户";
+      }
+      if (!filtered.length) {
         const empty = document.createElement("div");
         empty.className = "empty-note";
-        empty.textContent = "暂无注册用户";
+        if (!usersLoaded) empty.textContent = "正在加载用户…";
+        else if (!allUsers.length) empty.textContent = "暂无注册用户";
+        else empty.textContent = "没有符合筛选条件的用户，可调整或清除筛选。";
         userDbList.appendChild(empty);
         return;
       }
-      for (const u of items) {
-        const el = document.createElement("div");
-        el.className = "user-item";
-        const head = document.createElement("div");
-        head.className = "user-item-head";
-        const name = document.createElement("div");
+      const wrap = document.createElement("div");
+      wrap.className = "userdb-table-wrap";
+      const table = document.createElement("table");
+      table.className = "userdb-table";
+      const thead = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      ["账号", "角色", "学校 / 专业", "本场画像", "详情"].forEach(label => {
+        const th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = label;
+        headRow.appendChild(th);
+      });
+      thead.appendChild(headRow);
+      const tbody = document.createElement("tbody");
+      for (const u of filtered) {
+        const tr = document.createElement("tr");
+        const profiles = Array.isArray(u.profiles) ? u.profiles : [];
+
+        const tdAccount = document.createElement("td");
+        tdAccount.dataset.label = "账号";
+        const accountBox = document.createElement("div");
+        const name = document.createElement("span");
         name.className = "user-name";
         name.textContent = u.nickname || u.account || u.user_id || "未命名用户";
+        accountBox.appendChild(name);
         if (u.account) {
           const acc = document.createElement("span");
           acc.className = "user-account";
           acc.textContent = "@" + u.account;
-          name.appendChild(acc);
+          accountBox.appendChild(acc);
         }
-        const role = document.createElement("span");
-        role.className = "role-pill" + (u.role === "student" ? " muted" : "");
-        role.textContent = ROLE_LABELS[u.role] || u.role || "未知";
-        head.append(name, role);
-        el.appendChild(head);
+        tdAccount.appendChild(accountBox);
+        tr.appendChild(tdAccount);
+
+        const tdRole = document.createElement("td");
+        tdRole.dataset.label = "角色";
+        const roleBox = document.createElement("div");
+        roleBox.className = "role-edit";
+        const roleSelect = document.createElement("select");
+        roleSelect.className = "role-select";
+        roleSelect.setAttribute("aria-label", "角色");
+        ["student", "reviewer", "maintainer", "admin"].forEach(r => {
+          const opt = document.createElement("option");
+          opt.value = r;
+          opt.textContent = ROLE_LABELS[r] || r;
+          roleSelect.appendChild(opt);
+        });
+        roleSelect.value = ROLE_LABELS[u.role] ? u.role : "student";
+        if (meRole !== "admin") {
+          const adminOpt = roleSelect.querySelector('option[value="admin"]');
+          if (adminOpt) adminOpt.disabled = true;
+        }
+        const roleApply = document.createElement("button");
+        roleApply.type = "button";
+        roleApply.className = "role-apply";
+        roleApply.textContent = "赋予";
+        let roleLocked = "";
+        if (meUid && u.user_id === meUid) roleLocked = "不能修改自己的角色";
+        else if (meRole !== "admin" && u.role === "admin") roleLocked = "仅管理员可调整管理员";
+        if (roleLocked) {
+          roleSelect.disabled = true;
+          roleApply.disabled = true;
+          roleSelect.title = roleLocked;
+          roleApply.title = roleLocked;
+        }
+        roleApply.addEventListener("click", async () => {
+          const next = roleSelect.value;
+          if (next === u.role) {
+            setStatus(userDbStatus, "角色未变化。", "");
+            return;
+          }
+          const label = u.nickname || u.account || u.user_id || "该账号";
+          let ok = false;
+          try {
+            ok = await window.__opsAskConfirm({
+              title: "修改角色？",
+              lines: [
+                { text: "账号：" + label + (u.account ? "（@" + u.account + "）" : ""), cls: "strong" },
+                "角色：" + (ROLE_LABELS[u.role] || u.role || "未知")
+                  + " → " + (ROLE_LABELS[next] || next)
+              ],
+              okLabel: "确认修改",
+              cancelLabel: "取消"
+            });
+          } catch (e) { ok = false; }
+          if (!ok) { roleSelect.value = u.role; return; }
+          roleApply.disabled = true;
+          roleSelect.disabled = true;
+          roleApply.textContent = "保存中…";
+          try {
+            const r = await fetch("/api/fair/users/role", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ user_id: u.user_id, role: next })
+            });
+            let d = null;
+            try { d = await r.json(); } catch (e) {}
+            if (!r.ok || !d || !d.ok) {
+              const err = r.status === 401 ? "登录已失效，请重新登录。"
+                : r.status === 403 ? ((d && d.error) || "无权修改该角色。")
+                : (d && d.error) || "修改失败，请稍后重试。";
+              setStatus(userDbStatus, err, "err");
+              roleSelect.value = u.role;
+              roleSelect.disabled = !!roleLocked;
+              roleApply.disabled = !!roleLocked;
+              roleApply.textContent = "赋予";
+              return;
+            }
+            u.role = (d.user && d.user.role) || next;
+            setStatus(userDbStatus, "已将 " + label + " 设为" + (ROLE_LABELS[u.role] || u.role) + "。", "ok");
+            renderUsers();
+          } catch (e) {
+            setStatus(userDbStatus, "修改失败，请检查服务连接。", "err");
+            roleSelect.value = u.role;
+            roleSelect.disabled = !!roleLocked;
+            roleApply.disabled = !!roleLocked;
+            roleApply.textContent = "赋予";
+          }
+        });
+        roleBox.append(roleSelect, roleApply);
+        tdRole.appendChild(roleBox);
+        tr.appendChild(tdRole);
+
+        const tdSchool = document.createElement("td");
+        tdSchool.dataset.label = "学校 / 专业";
+        const school = document.createElement("div");
+        school.textContent = [u.school, u.major].filter(Boolean).join(" · ") || "未填写";
+        tdSchool.appendChild(school);
+        tr.appendChild(tdSchool);
+
+        const tdProfile = document.createElement("td");
+        tdProfile.dataset.label = "本场画像";
+        const state = document.createElement("span");
+        if (!activeEid) {
+          state.className = "profile-state none";
+          state.textContent = "未选择场次";
+        } else {
+          const cur = profiles.find(p => String(p.event_id || "") === activeEid);
+          if (cur) {
+            state.className = "profile-state";
+            state.textContent = "已填写" + (cur.completeness ? " · " + cur.completeness + "%" : "");
+            state.title = cur.updated_at ? "更新 " + cur.updated_at : "本场已填写画像";
+          } else {
+            state.className = "profile-state none";
+            state.textContent = "未填写";
+          }
+        }
+        tdProfile.appendChild(state);
+        tr.appendChild(tdProfile);
+
+        const tdDetail = document.createElement("td");
+        tdDetail.dataset.label = "详情";
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "查看详情";
+        details.appendChild(summary);
         const meta = document.createElement("div");
         meta.className = "user-meta";
         meta.textContent = [
-          u.user_id || "",
-          [u.school, u.major].filter(Boolean).join(" · "),
+          u.user_id ? "账号编号 " + u.user_id : "",
           u.created_at ? "注册 " + u.created_at : "",
           u.last_login ? "最近登录 " + u.last_login : "",
           u.active_sessions ? "活跃会话 " + u.active_sessions : ""
         ].filter(Boolean).join(" · ");
-        el.appendChild(meta);
-        const profiles = Array.isArray(u.profiles) ? u.profiles : [];
-        const wrap = document.createElement("div");
-        wrap.className = "user-profiles";
+        details.appendChild(meta);
+        const profileWrap = document.createElement("div");
+        profileWrap.className = "user-profiles";
         if (!profiles.length) {
           const chip = document.createElement("span");
           chip.className = "profile-chip";
           chip.textContent = "暂无场次画像";
-          wrap.appendChild(chip);
+          profileWrap.appendChild(chip);
         } else {
           for (const p of profiles) {
             const chip = document.createElement("span");
@@ -1666,12 +2536,18 @@
             ].filter(Boolean).join(" · ");
             chip.title = [p.event_id, p.updated_at ? "更新 " + p.updated_at : ""]
               .filter(Boolean).join(" · ");
-            wrap.appendChild(chip);
+            profileWrap.appendChild(chip);
           }
         }
-        el.appendChild(wrap);
-        userDbList.appendChild(el);
+        details.appendChild(profileWrap);
+        tdDetail.appendChild(details);
+        tr.appendChild(tdDetail);
+        tbody.appendChild(tr);
       }
+      table.appendChild(thead);
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      userDbList.appendChild(wrap);
     }
 
     async function loadUsers() {
@@ -1681,72 +2557,631 @@
         const r = await fetch("/api/fair/users", {
           credentials: "same-origin", cache: "no-store"
         });
-        const d = await r.json();
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
         if (!r.ok || !d || !d.ok) {
-          setStatus(userDbStatus, (d && d.error) || "用户数据库加载失败。", "err");
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权查看用户数据库。"
+            : (d && d.error) || "用户加载失败。";
+          setStatus(userDbStatus, err, "err");
           return;
         }
-        const items = Array.isArray(d.items) ? d.items : [];
-        renderUsers(items);
-        userDbBadge.hidden = false;
-        userDbBadge.textContent = "共 " + items.length + " 位用户";
+        allUsers = Array.isArray(d.items) ? d.items : [];
+        usersLoaded = true;
+        renderUsers();
         setStatus(userDbStatus, "", "");
       } catch (e) {
-        setStatus(userDbStatus, "用户数据库加载失败，请检查服务连接。", "err");
+        setStatus(userDbStatus, "用户加载失败，请检查服务连接。", "err");
       } finally {
         userDbRefresh.disabled = false;
         userDbRefresh.textContent = "刷新";
       }
     }
 
-    async function initEvents() {
+    const OPS_KIND_LABELS = {
+      roster_final: "名单定稿", new_event: "新场次",
+      new_notice: "新公告", source_alert: "来源异常"
+    };
+
+    function safeHttpUrl(u) {
+      const s = String(u || "").trim();
+      return /^https?:\/\//i.test(s) ? s : "";
+    }
+
+    function renderOps(ov) {
+      const h = (ov && ov.health) || {};
+      const tasks = Array.isArray(ov && ov.tasks) ? ov.tasks : [];
+      const count = Number(ov && ov.open_count) || 0;
+      $("taskCount").hidden = !count;
+      $("taskCount").textContent = count ? String(count) : "";
+      if (count > 0) {
+        opsBadge.hidden = false;
+        opsBadge.textContent = count + " 条待办";
+      } else {
+        opsBadge.hidden = true;
+        opsBadge.textContent = "";
+      }
+      const busy = !!(ov && ov.patrol && ov.patrol.busy);
+      if (!h.has_patrol) {
+        setStatus(opsStatus, busy ? "正在巡检公告与名单状态…"
+          : "首次巡检会记录现状，后续只展示变化。",
+          busy ? "busy" : "");
+      } else if (h.last_ok) {
+        setStatus(opsStatus, "最近巡检：" + shortTime(h.last_patrol_at)
+          + " · 正常（扫描 " + (Number(h.last_scanned) || 0) + " 条）"
+          + (busy ? " · 正在巡检…" : ""), busy ? "busy" : "ok");
+      } else {
+        const errs = Array.isArray(h.last_errors) ? h.last_errors : [];
+        setStatus(opsStatus, "最近巡检：" + shortTime(h.last_patrol_at)
+          + " · 来源异常：" + (errs[0] || "未知")
+          + (errs.length > 1 ? "（共 " + errs.length + " 项）" : "")
+          + (busy ? " · 正在巡检…" : ""), busy ? "busy" : "err");
+      }
+      opsTaskList.replaceChildren();
+      if (!tasks.length) {
+        opsTaskList.appendChild(messageEmptyNote(
+          "暂无待办。巡检发现名单定稿、新场次或来源异常时会出现在这里。"));
+        return;
+      }
+      for (const t of tasks) {
+        const row = document.createElement("div");
+        row.className = "ops-task";
+        row.dataset.taskId = String(t.id || "");
+        const main = document.createElement("div");
+        main.className = "ops-task-main";
+        const title = document.createElement("div");
+        title.className = "ops-task-title";
+        title.textContent = "[" + (OPS_KIND_LABELS[t.kind] || t.kind || "待办") + "] "
+          + (t.title || "");
+        main.appendChild(title);
+        if (t.detail) {
+          const meta = document.createElement("div");
+          meta.className = "ops-task-meta";
+          meta.textContent = t.detail;
+          main.appendChild(meta);
+        }
+        const tp = t.payload || {};
+        const linkedEid = String(tp.event_id || "").trim();
+        if (linkedEid && (t.kind === "roster_final" || t.kind === "new_event")) {
+          const linked = document.createElement("div");
+          linked.className = "ops-task-meta";
+          linked.textContent = "已登记场次：" + (tp.event_name || linkedEid)
+            + (linkedEid !== activeEid ? "（点击「预填来源名单」或顶部切换查看）" : "");
+          main.appendChild(linked);
+        }
+        const url = safeHttpUrl(tp.url);
+        if (url) {
+          const a = document.createElement("a");
+          a.className = "ops-task-link";
+          a.href = url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = "查看来源公告 ↗";
+          main.appendChild(a);
+        }
+        const actions = document.createElement("div");
+        actions.className = "ops-task-actions";
+        const isEventTask = (t.kind === "roster_final" || t.kind === "new_event");
+        if (isEventTask && !linkedEid) {
+          const reg = document.createElement("button");
+          reg.type = "button";
+          reg.className = "btn-primary btn-sm";
+          reg.textContent = "登记为场次";
+          reg.addEventListener("click", () => registerOpsTask(t));
+          actions.appendChild(reg);
+        }
+        if (t.kind === "new_event") {
+          const reserve = document.createElement("button");
+          reserve.type = "button";
+          reserve.className = "btn-primary btn-sm";
+          reserve.textContent = linkedEid ? "发送预约提醒" : "登记并发预约提醒";
+          reserve.addEventListener("click", () => sendOpsReserveReminder(t));
+          actions.appendChild(reserve);
+        }
+        if (isEventTask && linkedEid && tp.zphid) {
+          const pre = document.createElement("button");
+          pre.type = "button";
+          pre.className = "btn-ghost btn-sm";
+          pre.textContent = "预填来源名单";
+          pre.addEventListener("click", () => prefillOpsRoster(t));
+          actions.appendChild(pre);
+        }
+        const draft = tp.reminder;
+        if (t.kind === "roster_final" && draft && draft.title) {
+          const send = document.createElement("button");
+          send.type = "button";
+          send.className = "btn-primary btn-sm";
+          send.textContent = "发送提醒草稿";
+          send.addEventListener("click", () => sendOpsReminder(t));
+          actions.appendChild(send);
+        }
+        const done = document.createElement("button");
+        done.type = "button";
+        done.className = "btn-ghost btn-sm";
+        done.textContent = "完成";
+        done.addEventListener("click", () => closeOpsTask(t, "done"));
+        actions.appendChild(done);
+        const dismiss = document.createElement("button");
+        dismiss.type = "button";
+        dismiss.className = "btn-ghost btn-sm";
+        dismiss.textContent = "忽略";
+        dismiss.addEventListener("click", () => closeOpsTask(t, "dismissed"));
+        actions.appendChild(dismiss);
+        row.appendChild(main);
+        row.appendChild(actions);
+        opsTaskList.appendChild(row);
+      }
+    }
+
+    async function loadOps(silent) {
+      if (opsLoading) return;
+      opsLoading = true;
+      try {
+        const r = await fetch("/api/fair/ops?limit=50", {
+          credentials: "same-origin", cache: "no-store"
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权查看运营待办。"
+            : (d && d.error) || "运营待办加载失败。";
+          setStatus(opsStatus, err, "err");
+          return;
+        }
+        renderOps(d);
+        clearTimeout(opsPollTimer);
+        if (d.patrol && d.patrol.busy) {
+          opsPollTimer = setTimeout(() => { loadOps(true); }, 1500);
+        }
+      } catch (e) {
+        if (!silent) setStatus(opsStatus, "运营待办加载失败，请检查服务连接。", "err");
+      } finally {
+        opsLoading = false;
+      }
+    }
+
+    async function closeOpsTask(t, status) {
+      const label = status === "done" ? "完成" : "忽略";
+      let ok = true;
+      if (typeof window.__opsAskConfirm === "function") {
+        try {
+          ok = await window.__opsAskConfirm({
+            title: label + "这条待办？",
+            lines: [
+              { text: t.title || ("#" + t.id), cls: "strong" },
+              status === "done" ? "标记为已完成后将从待办列表移除。"
+                : "忽略后不再提示这条变化。"
+            ],
+            okLabel: label,
+            cancelLabel: "取消"
+          });
+        } catch (e) { ok = false; }
+      }
+      if (!ok) return;
+      try {
+        const r = await fetch("/api/fair/ops/tasks/close", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: t.id, status })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          setStatus(opsStatus, (d && d.error) || "待办处理失败。", "err");
+          return;
+        }
+        await loadOps();
+      } catch (e) {
+        setStatus(opsStatus, "待办处理失败，请检查服务连接。", "err");
+      }
+    }
+
+    async function sendOpsReminder(t) {
+      const target = currentEid();
+      if (!target || !eventMap.has(target)) {
+        setStatus(opsStatus, "请先在顶部选择要发送的场次。", "err");
+        return;
+      }
+      const draft = (t.payload && t.payload.reminder) || {};
+      if (!draft.title) return;
+      let ok = false;
+      try {
+        ok = await window.__opsAskConfirm({
+          title: "发送提醒草稿？",
+          lines: [
+            { text: "场次：" + eventLabel(eventMap.get(target), target), cls: "strong" },
+            "标题：" + draft.title,
+            { box: true, text: draft.body || "" },
+            "发送后学生端消息中心可见，且该待办会标为完成。"
+          ],
+          okLabel: "发送到本场",
+          cancelLabel: "取消"
+        });
+      } catch (e) { ok = false; }
+      if (!ok) return;
+      try {
+        const r = await fetch("/api/fair/ops/tasks/remind", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: t.id, event_id: target })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          setStatus(opsStatus, (d && d.error) || "提醒发送失败。", "err");
+          return;
+        }
+        await loadOps();
+        if (currentEid() === target) loadMessages();
+        setStatus(opsStatus, "提醒已发送到本场。", "ok");
+      } catch (e) {
+        setStatus(opsStatus, "提醒发送失败，请检查服务连接。", "err");
+      }
+    }
+
+    async function sendOpsReserveReminder(t) {
+      const tp = t.payload || {};
+      const linkedEid = String(tp.event_id || "").trim();
+      let ok = false;
+      try {
+        ok = await window.__opsAskConfirm({
+          title: "发送预约提醒？",
+          lines: [
+            { text: tp.title || t.title || ("#" + t.id), cls: "strong" },
+            "日期：" + (tp.date || "—") + (tp.meta ? " · " + tp.meta : ""),
+            linkedEid
+              ? "会把预约提醒发给已开启新场次提醒和已预约本场的学生。"
+              : "会先自动登记为正式场次，再把预约提醒发给已开启新场次提醒的学生。",
+            "发送后学生端消息中心可见，名单更新后会继续推送匹配结果；该待办会标为完成。"
+          ],
+          okLabel: "发送预约提醒",
+          cancelLabel: "取消"
+        });
+      } catch (e) { ok = false; }
+      if (!ok) return;
+      setStatus(opsStatus, "正在登记场次并发送预约提醒…", "busy");
+      try {
+        const r = await fetch("/api/fair/ops/tasks/reserve-remind", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: t.id })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          setStatus(opsStatus, (d && d.error) || "预约提醒发送失败。", "err");
+          return;
+        }
+        if (d.event_id) await initEvents(d.event_id);
+        await loadOps(true);
+        await loadReservations(true);
+        refreshRosterPill();
+        if (currentEid() === d.event_id) loadMessages();
+        const n = Number(d.notified) || 0;
+        setStatus(opsStatus,
+          (d.event_created ? "已登记场次并发送预约提醒" : "预约提醒已发送")
+          + (n > 0 ? "，通知 " + n + " 人。" : "，当前没有订阅学生。"), "ok");
+      } catch (e) {
+        setStatus(opsStatus, "预约提醒发送失败，请检查服务连接。", "err");
+      }
+    }
+
+    async function registerOpsTask(t) {
+      const tp = t.payload || {};
+      let ok = false;
+      try {
+        ok = await window.__opsAskConfirm({
+          title: "登记为正式场次？",
+          lines: [
+            { text: tp.title || t.title || ("#" + t.id), cls: "strong" },
+            "日期：" + (tp.date || "—") + (tp.meta ? " · " + tp.meta : ""),
+            "登记后该场次会出现在顶部「当前场次」，学生端可预约，名单重建完成后自动通知预约学生。"
+          ],
+          okLabel: "登记场次",
+          cancelLabel: "取消"
+        });
+      } catch (e) { ok = false; }
+      if (!ok) return;
+      try {
+        const r = await fetch("/api/fair/ops/tasks/register", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: t.id })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          setStatus(opsStatus, (d && d.error) || "登记场次失败。", "err");
+          return;
+        }
+        await initEvents(d.event_id);
+        await loadOps(true);
+        refreshRosterPill();
+        setStatus(opsStatus, d.created
+          ? "已登记为场次，并切换到该场次。"
+          : "该来源此前已登记，已切换到对应场次。", "ok");
+      } catch (e) {
+        setStatus(opsStatus, "登记场次失败，请检查服务连接。", "err");
+      }
+    }
+
+    async function prefillOpsRoster(t) {
+      const tp = t.payload || {};
+      const target = String(tp.event_id || "").trim();
+      if (!target) {
+        setStatus(opsStatus, "请先点「登记为场次」，再预填来源名单。", "err");
+        return;
+      }
+      setStatus(opsStatus, "正在拉取来源名单并对比本场名单…", "busy");
+      try {
+        const r = await fetch("/api/fair/ops/tasks/prefill", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: t.id, event_id: target })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          setStatus(opsStatus, (d && d.error) || "来源名单拉取失败。", "err");
+          return;
+        }
+        const added = Array.isArray(d.added) ? d.added : [];
+        const removed = Array.isArray(d.removed) ? d.removed : [];
+        const names = Array.isArray(d.names) ? d.names : [];
+        const sampleAdd = added.slice(0, 5).join("、");
+        const sampleRem = removed.slice(0, 5).join("、");
+        const lines = [
+          { text: "目标场次：" + (d.event_name || target), cls: "strong" },
+          "来源：" + (d.source || "江苏91job") + " · 抓取 " + names.length + " 家"
+            + (d.pages ? "（共 " + d.pages + " 页）" : "")
+            + (d.truncated ? " · 仅取前若干页" : ""),
+          "本场现有 " + (Number(d.existing_count) || 0) + " 家 · 新增 "
+            + added.length + " 家 · 移出 " + removed.length + " 家 · 保留 "
+            + (Number(d.kept) || 0) + " 家",
+          d.same
+            ? "来源名单与本场现有名单一致。"
+            : "差异样例：" + (sampleAdd ? "新增 " + sampleAdd : "无新增")
+              + (sampleRem ? "；本场独有 " + sampleRem : ""),
+          { box: true, text: "将打开「名单与提醒」。核对后点击「核对名单」，确认才能写入。" }
+        ];
+        let ok = false;
+        try {
+          ok = await window.__opsAskConfirm({
+            title: "填入来源名单？",
+            lines,
+            okLabel: "填入导入框",
+            cancelLabel: "取消"
+          });
+        } catch (e) { ok = false; }
+        setStatus(opsStatus, "", "");
+        if (!ok) return;
+        if (target !== activeEid) {
+          const switched = await applyEvent(target);
+          if (!switched) {
+            setStatus(opsStatus, "切换场次失败，请手动切换后再点「预填来源名单」。", "err");
+            return;
+          }
+        }
+        showWork("event");
+        const ta = document.getElementById("mnames");
+        if (!ta) {
+          setStatus(rosterStatus, "名单导入框尚未加载完成，请稍后重试。", "err");
+          return;
+        }
+        ta.value = names.join("\n");
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+        try { ta.scrollIntoView({ behavior: "smooth", block: "center" }); ta.focus(); } catch (e) {}
+        setStatus(rosterStatus, "已填入来源名单 " + names.length + " 家（新增 "
+          + added.length + " / 移出 " + removed.length + "），请点击「核对名单」继续。",
+          "ok");
+      } catch (e) {
+        setStatus(opsStatus, "来源名单拉取失败，请检查服务连接。", "err");
+      }
+    }
+
+    opsPatrol.addEventListener("click", async () => {
+      opsPatrol.disabled = true;
+      opsPatrol.textContent = "巡检中…";
+      try {
+        const r = await fetch("/api/fair/ops/patrol", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({})
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          setStatus(opsStatus, (d && d.error) || "巡检触发失败。", "err");
+          return;
+        }
+        setStatus(opsStatus, "正在巡检公告与名单状态…", "busy");
+        await loadOps();
+      } catch (e) {
+        setStatus(opsStatus, "巡检触发失败，请检查服务连接。", "err");
+      } finally {
+        opsPatrol.disabled = false;
+        opsPatrol.textContent = "立即巡检";
+      }
+    });
+
+    function resetEventViews() {
+      clearTimeout(msgSuccessTimer);
+      clearTimeout(noticeSuccessTimer);
+      if (noticeStatus.classList.contains("ok")) setStatus(noticeStatus, "", "");
+      setStatus(msgStatus, "", "");
+      ovMsg.textContent = "—";
+      ovMsgSub.textContent = "加载中…";
+      msgHistory.replaceChildren(messageEmptyNote("正在加载本场提醒…"));
+      sentTitles = new Set();
+      syncNoticeButtons();
+    }
+
+    async function applyEvent(eid, opts) {
+      opts = opts || {};
+      eid = String(eid || "").trim();
+      if (!eid || !eventMap.has(eid)) return false;
+      if (eid === activeEid && !opts.force) {
+        if (eventPick.value !== eid) eventPick.value = eid;
+        setContext(eid, eventMap.get(eid));
+        return true;
+      }
+      // Match 的文件解析会异步回填输入框，完成前不能切换目标场次。
+      const filesPending = fileReadPending();
+      if (filesPending) {
+        const hint = "请等文件读取完成后再切换场次。";
+        setStatus(rosterStatus, hint, "busy");
+        clearTimeout(rosterStatusTimer);
+        rosterStatusTimer = setTimeout(() => {
+          if (rosterStatus.textContent === hint) setStatus(rosterStatus, "", "");
+        }, 3000);
+      }
+      if (filesPending || rosterBusy || msgSending) {
+        if (eventPick.value !== activeEid) eventPick.value = activeEid;
+        if (opts.fromParent) notifyParent(activeEid);
+        return false;
+      }
+      const names = $("mnames"), url = $("murl"), files = $("mfilelist");
+      const hasDraft = Boolean(names?.value.trim() || url?.value.trim() || files?.childElementCount);
+      const hasMessage = Boolean(msgTitle.value.trim() || msgBody.value.trim());
+      if (activeEid && (hasDraft || hasMessage)) {
+        let ok = false;
+        try {
+          ok = await window.__opsAskConfirm({
+            title: "切换到另一场双选会？",
+            lines: ["切换后将清空" + [hasDraft && "名单输入", hasMessage && "未发送的提醒"].filter(Boolean).join("和") + "。"],
+            okLabel: "放弃并切换",
+            cancelLabel: "留在本场"
+          });
+        } catch (e) { ok = false; }
+        if (!ok) {
+          if (eventPick.value !== activeEid) eventPick.value = activeEid;
+          if (opts.fromParent) notifyParent(activeEid);
+          return false;
+        }
+        msgTitle.value = "";
+        msgBody.value = "";
+      }
+      if (activeEid) {
+        if (names) {
+          names.value = "";
+          names.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        if (url) url.value = "";
+        if (files) files.replaceChildren();
+        if ($("mstat")) $("mstat").textContent = "";
+        window.__rosterUrlImport = null;
+        setStatus(rosterStatus, "", "");
+        rosterPill.textContent = "读取中…";
+        ovSubs.textContent = "—";
+        ovSubsSub.textContent = "";
+        reserveOpen.clear();
+      }
+      activeEid = eid;
+      try { localStorage.setItem("fair_event_id", eid); } catch (e) {}
+      syncUrlEvent(eid);
+      if (eventPick.value !== eid) eventPick.value = eid;
+      resetEventViews();
+      setContext(eid, eventMap.get(eid));
+      if (!opts.fromParent && !opts.initial) notifyParent(eid);
+      refreshRosterPill();
+      loadMessages();
+      return true;
+    }
+
+    async function initEvents(preferEid) {
       try {
         const r = await fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" });
-        const d = await r.json();
-        if (!r.ok || !d || !d.ok || !d.user) return;
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (r.status === 401 || r.status === 403) {
+          setStatus(userDbStatus, r.status === 401 ? "登录已失效，请重新登录。" : "无权访问企业端。", "err");
+          setContext("", null);
+          return;
+        }
+        if (!r.ok || !d || !d.ok || !d.user) {
+          setContext("", null);
+          return;
+        }
+        meRole = String(d.user.role || "");
+        meUid = String(d.user.user_id || "");
         const list = Array.isArray(d.events) ? d.events : [];
-        if (!list.length) return;
-        const ids = list.map(ev => String(ev.event_id || ev.fair_id || "")).filter(Boolean);
-        if (!ids.length) return;
-        let want = currentEid() || String(d.event_id || "") || ids[0];
-        if (!ids.includes(want)) want = ids[0];
-        try { localStorage.setItem("fair_event_id", want); } catch (e) {}
-        syncUrlEvent(want);
-        eventPick.replaceChildren();
+        eventMap.clear();
         for (const ev of list) {
-          const id = String(ev.event_id || ev.fair_id || "");
-          if (!id) continue;
+          const id = String(ev.event_id || ev.fair_id || "").trim();
+          if (id) eventMap.set(id, ev);
+        }
+        const ids = Array.from(eventMap.keys());
+        if (!ids.length) {
+          setContext("", null);
+          return;
+        }
+        const first = !eventsLoaded;
+        let want = String(preferEid || "").trim() || currentEid() || String(d.event_id || "") || ids[0];
+        if (!ids.includes(want)) want = ids[0];
+        eventPick.replaceChildren();
+        for (const id of ids) {
+          const ev = eventMap.get(id) || {};
           const opt = document.createElement("option");
           opt.value = id;
           opt.textContent = [ev.held_on || "", ev.name || id].filter(Boolean).join(" · ");
           eventPick.appendChild(opt);
         }
-        eventPick.value = want;
+        eventsLoaded = true;
         eventField.hidden = false;
-      } catch (e) {}
+        eventPick.value = want;
+        if (first && !preferEid) {
+          await applyEvent(want, { initial: true });
+        } else {
+          const changed = await applyEvent(want, { initial: false });
+          if (!changed) {
+            if (eventPick.value !== activeEid) eventPick.value = activeEid;
+            notifyParent(activeEid);
+          }
+        }
+      } catch (e) {
+        setStatus(rosterStatus, "场次加载失败，请刷新重试。", "err");
+        setContext("", null);
+      }
     }
 
-    eventPick.addEventListener("change", () => {
-      const eid = eventPick.value;
-      if (!eid) return;
-      try { localStorage.setItem("fair_event_id", eid); } catch (e) {}
-      syncUrlEvent(eid);
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: "fair:event", eventId: eid }, "*");
-      }
-      setStatus(msgStatus, "", "");
-      refreshRosterPill();
-      loadMessages();
+    eventPick.addEventListener("change", async () => {
+      const want = eventPick.value;
+      if (!want) return;
+      const ok = await applyEvent(want, { fromParent: false });
+      if (!ok) eventPick.value = activeEid;
     });
 
+    window.addEventListener("message", ev => {
+      if (window.parent === window || ev.source !== window.parent) return;
+      const data = ev.data || {};
+      if (data.type !== "fair:event") return;
+      const eid = String(data.eventId || data.event_id || "").trim();
+      if (!eid || !eventMap.has(eid)) return;
+      if (rosterBusy || msgSending) {
+        notifyParent(activeEid);
+        return;
+      }
+      applyEvent(eid, { fromParent: true });
+    });
+
+    [userDbSearch, userDbRole, userDbProfileOnly].forEach(el => {
+      el.addEventListener("input", renderUsers);
+      el.addEventListener("change", renderUsers);
+    });
     window.addEventListener("focus", refreshRosterPill);
+    window.addEventListener("focus", () => { loadOps(true); });
+    window.addEventListener("focus", () => { if (!$("reserveCard").hidden) loadReservations(reserveLoaded); });
     userDbRefresh.addEventListener("click", loadUsers);
+    reserveRefresh.addEventListener("click", () => loadReservations(false));
 
     await initEvents();
+    applyBusyLocks();
+    renderUsers();
     refreshRosterPill();
     loadMessages();
     refreshNotices(false);
-    loadUsers();
+    loadOps();
   })();
 </script>
 </body>

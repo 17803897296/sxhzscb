@@ -293,29 +293,40 @@ class TestJDEvidence(unittest.TestCase):
         jobs = [_job("研发工程师")]
         c = _company(jobs, city="上海", work_cities=["上海", "南京", "苏州"])
         gaps = _gaps(c, _row(["研发工程师"]),
-                     profile={"major": "化学", "home_city": "南京"})
+                     profile={"major": "化学", "home_city": "南京",
+                              "tri_weights": {"city": 34, "home": 22}})
         q = _by_kind(gaps, "城市")[0]["question"]
         self.assertIn("南京", q)
         self.assertTrue("定到" in q or "分到" in q)
+        self.assertNotIn("轮岗", q)
+        self.assertNotIn("外派", q)
 
     def test_city_profile_link_when_home_not_in_work_cities(self):
         jobs = [_job("研发工程师")]
         c = _company(jobs, city="上海", work_cities=["上海", "苏州"])
         gaps = _gaps(c, _row(["研发工程师"]),
-                     profile={"major": "化学", "home_city": "南京"})
+                     profile={"major": "化学", "home_city": "南京",
+                              "tri_weights": {"city": 34, "home": 22}})
         q = _by_kind(gaps, "城市")[0]["question"]
         self.assertIn("南京", q)
         self.assertTrue("调配" in q or "外派" in q)
+        for bad in ("没有岗位", "不招", "保证", "承诺"):
+            self.assertNotIn(bad, q)
 
     def test_city_profile_link_requires_explicit_preference(self):
-        """没填家乡、region 只是默认值时不硬凑城市问句。"""
+        """没填家乡、region 只是默认值时不硬凑城市定向问句；多城只问在哪些城市招。"""
         jobs = [_job("研发工程师")]
         c = _company(jobs, city="上海", work_cities=["上海", "苏州"])
         for prof in ({"major": "化学"},
                      {"major": "化学", "region": "南京",
                       "region_explicit": False, "values": {"city": 17}}):
             gaps = _gaps(c, _row(["研发工程师"]), profile=prof)
-            self.assertEqual(_by_kind(gaps, "城市"), [], prof)
+            city = _by_kind(gaps, "城市")
+            self.assertEqual(len(city), 1, prof)
+            q = city[0]["question"]
+            self.assertTrue(any(w in q for w in ("哪些城市", "哪几个城市")), q)
+            for bad in ("南京", "上海", "苏州", "定到", "分到"):
+                self.assertNotIn(bad, q)
 
     def test_city_profile_link_skipped_for_single_city(self):
         jobs = [_job("研发工程师")]

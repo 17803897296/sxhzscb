@@ -52,23 +52,16 @@ GLOBS = [
     ("demo", "questionnaire.json"),
 ]
 
-# demo 下的 HTML 用白名单：目录里混着「排行_李炳成」「采集数据_周航」这类
-# 含真实姓名/个人信息的页面，靠黑名单排不干净，绝不能自动同步进公开仓库。
+# demo 下的 HTML 用白名单，避免误把临时页面/个人信息页同步进公开仓库。
 DEMO_HTML = [
-    "collect.html", "fair.html", "index.html", "match.html", "portal.html",
-    "start.html", "test_users.html", "tests.html",
+    "fair.html", "match.html", "portal.html", "test_users.html", "tests.html",
 ]
 
 # 测试资产：这些 _ 开头的文件不是一次性调试脚本，而是 refresh_all 门禁要用的回归测试
 # 与夹具，必须在仓库里且随改动同步，否则 clone 跑门禁会用到旧版。
 TEST_ASSETS = [
-    # 2026-11-29：_js_matchintent.js / _test_match.js / _test_parity.js / data/_parity.json
-    # 已随「删离线运行」退役——它们对拍的是页面里的 matchIntent，前端引擎删除后没有第二份实现。
-    "ent_tools/_rule_regress.py",
     "ent_tools/_schema_consts.json",
-    "ent_tools/pipeline/_is_old_tmp.py",   # _rule_regress.py 的旧规则基线（目录整理后在此）
     "ent_tools/pipeline/_js_ab.py",        # 无头渲染 A/B（耗时 + 正文长度 + 岗位词命中）
-    "ent_tools/data/_v5_verify.json",  # _rule_regress.py 的验证夹具
 ]
 
 PAYLOAD_REL = "ent_tools/data/fair_payload.json"
@@ -159,16 +152,16 @@ def rebuild(enabled=True):
     if not enabled:
         print("  （跳过重建）")
         return
-    # 问卷常量 → 页面。纯本地生成，不联网、不碰数据库、不会触发大模型重判。
-    for script in ("extract_questionnaire.py", "build_fair_page.py"):
-        cmd = [sys.executable, "-X", "utf8", str(HERE / script)]
-        # 这两个生成器内部用「相对 cwd 的路径」读 _handoff/ 下的问卷源文件，
-        # 必须在开发根目录跑，不能设在 ent_tools/ 下。
-        r = subprocess.run(cmd, cwd=str(DEV), capture_output=True, text=True)
-        if r.returncode != 0:
-            print("  ✗ 重建失败：%s\n%s" % (script, (r.stderr or r.stdout)[-800:]))
-            raise SystemExit(1)
-        print("  重建 %s ✓" % script)
+    # 重建采集/匹配页。纯本地生成，不联网、不碰数据库、不会触发大模型重判。
+    script = "build_fair_page.py"
+    cmd = [sys.executable, "-X", "utf8", str(HERE / script)]
+    # 生成器内部用「相对 cwd 的路径」读 _handoff/ 下的模板与前端源码，
+    # 必须在开发根目录跑，不能设在 ent_tools/ 下。
+    r = subprocess.run(cmd, cwd=str(DEV), capture_output=True, text=True)
+    if r.returncode != 0:
+        print("  ✗ 重建失败：%s\n%s" % (script, (r.stderr or r.stdout)[-800:]))
+        raise SystemExit(1)
+    print("  重建 %s ✓" % script)
 
 
 def sync_profile_seed():

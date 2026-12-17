@@ -219,6 +219,20 @@ def user_by_id(uid, con=None):
             con.close()
 
 
+def user_by_account(account, con=None):
+    acc = norm_account(account)
+    if not acc:
+        return None
+    own = con is None
+    con = con or connect()
+    try:
+        return _row_user(con.execute(
+            "SELECT * FROM users WHERE account=?", (acc,)).fetchone())
+    finally:
+        if own:
+            con.close()
+
+
 def login(account, password, ip="", ua="", db=None):
     acc = norm_account(account)
     con = connect(db)
@@ -405,6 +419,20 @@ def list_events(db=None):
         return [dict(r) for r in con.execute(
             "SELECT event_id,name,school,held_on,status FROM events"
             " ORDER BY created_at DESC")]
+    finally:
+        con.close()
+
+
+def get_event(event_id, db=None):
+    event_id = str(event_id or "").strip()
+    if not event_id:
+        return None
+    con = connect(db)
+    try:
+        r = con.execute(
+            "SELECT event_id,name,school,held_on,db_path,status,created_at"
+            " FROM events WHERE event_id=?", (event_id,)).fetchone()
+        return dict(r) if r else None
     finally:
         con.close()
 

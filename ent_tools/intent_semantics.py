@@ -434,6 +434,44 @@ NON_RD_FAMILIES = ("product", "design", "finance", "hr", "admin", "legal",
 # 软件开发工程师）是同条线的正常命中，不是泛选。
 DEV_SOFTLINE = ("软件", "程序", "编程", "编码", "代码", "信息技术")
 
+# 「X测试」的测试对象域：只收明确的「对象 + 测试」写法，用来阻止共享动作词
+# 「测试」但对象不相容的误命中（软件测试 ≠ 分析测试岗 / 化学测试）。一侧没有
+# 对象限定（测试工程师）或两侧对象同域（化学测试 × 分析测试岗）不拦。
+_TEST_OBJECT_GROUPS = (
+    ("it", ("软件", "程序", "代码", "计算机", "前端", "后端", "接口", "性能",
+            "功能", "自动化", "游戏", "移动端", "web", "app")),
+    ("hardware", ("硬件", "电子", "电路", "芯片", "半导体", "器件", "集成电路",
+                  "射频", "pcb", "整机", "电源", "电池", "电气")),
+    ("mech", ("机械", "结构", "整车", "汽车", "零部件", "模具")),
+    ("lab", ("分析", "化学", "理化", "金相", "材料", "药物", "药品", "医药",
+             "食品", "环境", "水质", "土壤", "微生物", "生物", "医学", "化工")),
+)
+
+# 业务拓展 / 客户 / 渠道 / 供应商「开发」不是技术研发：泛研发意向撞上这些岗位
+# 不能按「上面也写着开发」放行。
+BIZ_DEV_WORDS = ("市场开发", "客户开发", "渠道开发", "业务开发", "商务开发",
+                 "采购开发", "供应商开发", "招商开发", "销售开发",
+                 "新业务开发", "品牌开发", "商户开发")
+
+
+def _test_object_domains(text):
+    """「X测试」里对象 X 所属的域集合；不是「X测试」或无对象限定返回空集。"""
+    t = _dir_text(text)
+    if not t.endswith("测试") or len(t) <= len("测试"):
+        return frozenset()
+    prefix = t[:-len("测试")]
+    return frozenset(g for g, ws in _TEST_OBJECT_GROUPS
+                     if any(w in prefix for w in ws))
+
+
+def _is_biz_dev_title(title):
+    t = _syn(title)
+    if any(w in t for w in BIZ_DEV_WORDS):
+        return True
+    return "开发" in t and any(w in t for w in (
+        "市场", "客户", "渠道", "业务", "商务", "采购", "供应商",
+        "招商", "加盟", "商户", "品牌", "销售"))
+
 
 def pair_verdict(title, intent):
     """(岗位, 意向) 这一对能不能算命中的对口证据。
@@ -474,6 +512,8 @@ def pair_verdict(title, intent):
         # 意向自己就写了这些词（学生勾的是「软件工程师」）则不触发——软件条线
         # 互配（软件工程师 × 软件开发工程师）是同条线正常命中，不是泛选。
         _sl_t = _any_word(title, DEV_SOFTLINE)
+        if _soft_broad(intent) and _is_biz_dev_title(title):
+            return "no"
         if _soft_broad(intent) and (b or (_sl_t and not _any_word(intent, DEV_SOFTLINE))):
             _tf = job_family.family_of(title)
             if _tf in NON_RD_FAMILIES and not _any_word(title, ("研发", "研究", "开发")):
@@ -498,6 +538,11 @@ def pair_verdict(title, intent):
         return "no" if _cross else "ok"
     if b == a:
         return "ok"
+    # 共享动作核「测试」但对象域不同（软件测试 × 分析测试岗 / 硬件测试 × 化学测试）：
+    # 不是同一岗的细分，不能因动作核相同被判断成「岗位更细」。
+    _ot, _oi = _test_object_domains(title), _test_object_domains(intent)
+    if _ot and _oi and not (_ot & _oi):
+        return "no"
     # —— 常识互斥判据（在「更宽/更细」的子串判定之前，先挡住共享字但方向相反的错配）——
     # ① 教师 × 明确专业序列：一个教书、一个做技术/研究/医护，不是同一岗位。
     if _any_word(title, TEACH_WORDS) != _any_word(intent, TEACH_WORDS):
@@ -557,10 +602,15 @@ def pair_verdict(title, intent):
     _shared_prof = {w for w in PROF_DIR if w in title and w in intent}
     if _cross and _shared_prof:
         return "ok"
-    # 兜底：走到这里说明两边没互相包含、方向词也没有交集（多半是岗位名只有职能
-    # 没有方向，如「UI设计师」「财务专员」）。同职能的按原约定放行；明确跨职能的
-    # 不能兜底当成对口——原先这里一律 return "ok"，是规则误报的主要出口。
-    return "no" if _cross else "ok"
+    # 兜底：明确跨职能的不能兜底当成对口。岗位侧有明确职能族与方向簇、意向侧
+    # 既无职能族也无可对照方向时，也不能默认放行——「装配调试技术员 × 实验室
+    # 技术员」此前就落到这里被当成对口；返回 ask（现场问一句），不再制造硬命中。
+    if _cross:
+        return "no"
+    ft, fi = job_family.family_of(title), job_family.family_of(intent)
+    if ft and not fi and job_direction.title_dir(title):
+        return "ask"
+    return "ok"
 
 
 # 纯职责/动作类方向核。这类词加上具体对象就是**另一个岗位**：器件测试 ≠ 测试、
@@ -969,10 +1019,13 @@ GEN_GRAMS = {"专员", "管培", "培生", "培训", "训生", "管理", "助理
              # 不受影响；真正的同类（行业研究员）靠「行业」二字命中。
              "研究",
              # 「专工」不携带方向（安全质保助理专工）。
+             # 「技术」与 DIR_NEUTRAL 同口径：装配调试技术员 与 实验室技术员 /
+             # 化学技术员 共享的只是「技术员」后缀里的「技术」，不是方向核。
+             # 精确同名仍由 _share_core 的同名闸放行，不受影响。
              # 「程师」不能进：前端/后端/嵌入式工程师 与「软件开发工程师」的
              # 唯一字面纽带就是「程师」；「业务」也不能进：外贸业务员 与
              # 业务经理 / 业务管培生 的纽带就是「业务」。
-             "专工"}
+             "技术", "专工"}
 
 # 岗位名的「尾部后缀字」：跨词边界的 2-gram 常以这些字收尾（理岗 / 源专 / 究员）。
 # 共享片段只有这类字收尾时，不算同职能证据。
@@ -1090,6 +1143,10 @@ def _share_core(intent, title):
     因此不会把「数据开发工程师」「药物分析研究员」（各自带 开发/研究员）放进来。
     """
     intent, title = _syn(intent), _syn(title)
+    # 精确同名是字面层最强的证据；「技术员」这类整词恰好只由通用词 + 后缀字组成，
+    # 不能因为去掉了通用 2-gram 就把同名岗也挡掉。
+    if intent == title:
+        return True
     grams = _grams(intent)
     # 只共享「管培 / 专员 / 工程 / 经理」这类通用词不算同类，
     # 否则「IT 数字化管培生」「营销管培生」都会算进「供应链管培生」。
@@ -1129,6 +1186,8 @@ def _share_core(intent, title):
     # 「材料研发工程师」本身就是研发职能，方向写在前面。pair 层已判过方向是否同域，
     # 共享核这一关不该再因为「研发」是高频词而把整个岗否掉。
     if _soft_broad(intent) and _any_word(title, ("研发", "研究", "开发")):
+        if _is_biz_dev_title(title):
+            return False
         return True
     if not (_func_family(intent) & _func_family(title)):
         return False
@@ -1186,11 +1245,11 @@ def _sanitize(intent, tl, title_set, use_seed=True, cap=25):
     return keep[:cap]
 
 
-def _tag_reason(r):
-    """确保「名字差距大、但干的活差不多」这类判定，reason 以
-    「大模型判断二者类似工作内容：」开头——这是告诉学生「这是模型判定、不是字面同名」的关键。
-    同义（即另一种说法）类不动；已带前缀的也不重复加。"""
+def _tag_reason(r, source_ok=False):
+    """只有可追溯的模型返回才加「大模型判断」前缀；规则兜底/旧无来源缓存不加。"""
     if not r:
+        return r
+    if not source_ok:
         return r
     if r.startswith(("大模型判断", "大模型判定")):
         return r
@@ -1636,7 +1695,7 @@ def align_reason(pairs, sem=None):
     """
     if not pairs:
         return ""
-    bits, plain_all, has_det = [], True, False
+    bits, plain_all, has_det, model_used = [], True, False, False
     for t, it in pairs[:3]:
         # 方向不一样时，模型那句「另一种说法」是错的（量化开发 ≠ 开发工程师），
         # 一律换成确定性句子：是哪个大类下面的哪个方向，学生自己判断要不要去问。
@@ -1645,8 +1704,11 @@ def align_reason(pairs, sem=None):
             bits.append(det)
             has_det = True
             continue
-        r = ((sem or {}).get(it) or {}).get("reasons", {}).get(t) or ""
-        r = _strip_tag(r)
+        ent = (sem or {}).get(it) or {}
+        raw_r = (ent.get("reasons") or {}).get(t) or ""
+        if raw_r and ent.get("via") == "llm":
+            model_used = True
+        r = _strip_tag(raw_r)
         ts, its = _syn(t), _syn(it)
         if t == it or ts == its:
             # 本家岗位名就是学生勾的意向名时，不要写「「X」即「X」的另一种说法」。
@@ -1677,7 +1739,9 @@ def align_reason(pairs, sem=None):
     if has_det:
         # 有确定性句子时不再挂「大模型判断」的帽子，免得把规则话术冒充成模型判定。
         return body
-    return body if plain_all else ("大模型判断二者类似工作内容：" + body)
+    if model_used and not plain_all:
+        return "大模型判断二者类似工作内容：" + body
+    return body
 
 
 def _fill_reasons(intent, pairs, titles):
@@ -1700,8 +1764,8 @@ def _fill_reasons(intent, pairs, titles):
         elif intent in t or (t in intent and len(t) >= 4):
             reasons[t] = "「%s」即「%s」的另一种说法" % (t, intent)
         else:
-            reasons[t] = ("大模型判断二者类似工作内容：「%s」与「%s」同属一个职能，"
-                          "岗位名不同但职责同类" % (t, intent))
+            reasons[t] = ("「%s」与「%s」同属一个职能，岗位名不同但职责同类"
+                          % (t, intent))
     return reasons
 
 
@@ -1756,7 +1820,9 @@ def _clean_map(mp, title_set):
         # 「同职能不同叫法」，留着就会在页面和理由里被说成另一个说法。
         titles = _dir_filter(k, _sanitize(k, v.get("titles") or [], title_set),
                              v.get("reasons") or {})
-        reasons = {t: _tag_reason(r) for t, r in (v.get("reasons") or {}).items()
+        _src_ok = (v.get("via") == "llm")
+        reasons = {t: _tag_reason(r, source_ok=_src_ok)
+                   for t, r in (v.get("reasons") or {}).items()
                    if t in titles and r}
         cleaned[k] = dict(v, titles=titles, reasons=reasons)
     return cleaned
@@ -1815,7 +1881,7 @@ def build_map(intended, all_titles, timeout=45):
         for x in raw:
             if isinstance(x, dict):
                 t = str(x.get("title") or "").strip()
-                r = _tag_reason(str(x.get("reason") or "").strip())
+                r = _tag_reason(str(x.get("reason") or "").strip(), source_ok=True)
             else:
                 t = str(x).strip()
                 r = ""
@@ -1865,7 +1931,7 @@ def _live_entry(cfg, intent, titles, title_set, timeout):
     for x in (data or {}).get("titles") or []:
         if isinstance(x, dict):
             t = str(x.get("title") or "").strip()
-            r = _tag_reason(str(x.get("reason") or "").strip())
+            r = _tag_reason(str(x.get("reason") or "").strip(), source_ok=True)
         else:
             t = str(x).strip()
             r = ""

@@ -1,8 +1,8 @@
-"""把交接包的对话式采集页打包成离线单页，并把「名单 + 匹配」接在对话后面。
+"""把交接包模板、前端源码与活库数据打包采集/匹配页。
 
-输入：_handoff/shuangxuan/app/static/{fair.html,fair.js,fair.css,style.css}
-      demo/index.html（取 COMPANIES 真实企业数据与排序规则）
-输出：demo/fair.html
+输入：_handoff/shuangxuan/app/static/{fair.html,fair.css,style.css}
+      ent_tools/js/*、demo/questionnaire.json、活库 company_jobs
+输出：demo/fair.html、demo/match.html
 
 页面流程（全在一页内）：
   画像对话 → 生成画像 → 导入企业名单 → 点「开始匹配」 → 结果列表
@@ -33,7 +33,7 @@ def _js(name):
 HANDOFF = ROOT / "_handoff" / "shuangxuan" / "app" / "static"
 
 # 2026-11-29：去掉离线运行。只有一份产物 demo/，打分/判定恒走服务端，
-# 前端只留渲染。源素材（questionnaire.json、index.html 等）也来自 demo/。
+# 前端只留渲染。问卷源素材来自 demo/。
 DEMO_SRC = ROOT / "demo"
 DEMO = ROOT / "demo"
 
@@ -101,7 +101,7 @@ questionnaire["field_priorities"] = [["salary", "薪酬"], ["schedule", "作息"
 PATCH_LOG.append("偏好卡改为五项 100（与匹配端同键）")
 
 def _companies_from_db(limit_req=300):
-    """采集端「开始匹配」用的内置企业数组（index.html 里那份是空的）。
+    """采集端「开始匹配」用的内置企业数组。
 
     直接从活库 company_jobs.item_json 生成，字段对齐 match() 需要的：
     id / name / city / province / nature / industry / jobs[] / jobSource。
@@ -203,13 +203,9 @@ def _companies_from_db(limit_req=300):
     return json.dumps(out, ensure_ascii=False)
 
 
-# 从 index.html 里取真实企业数据；为空则直接用活库补齐（否则「开始匹配」是 0 家）
-index_html = (DEMO_SRC / "index.html").read_text(encoding="utf-8")
-m = re.search(r"const COMPANIES = (\[.*?\n\]);", index_html, re.S)
-COMPANIES_JSON = m.group(1) if m else "[]"
-if COMPANIES_JSON.count('"id"') == 0:
-    COMPANIES_JSON = _companies_from_db()
-    PATCH_LOG.append("采集端内置企业数组改为从活库 company_jobs 生成（原先为空，导致「开始匹配」0 家）")
+# 内置企业数组统一从活库 company_jobs 生成。
+COMPANIES_JSON = _companies_from_db()
+PATCH_LOG.append("采集端内置企业数组从活库 company_jobs 生成")
 
 names_file = ROOT / "ent_tools" / "data" / "company_names.json"
 NAMES = json.loads(names_file.read_text(encoding="utf-8-sig")) if names_file.exists() else []
@@ -245,7 +241,7 @@ PORTAL_LINK = '<a class="toplink" href="/" title="回到四端工作台（采集
 html = html.replace('<a class="toplink" href="/">完整版 →</a>', PORTAL_LINK)
 html = html.replace(
     '<span>CareerSafari · 双选会采集端 · 只采集与导出画像，不做岗位推荐</span>',
-    '<span>CareerSafari · 双选会采集端</span>')
+    '<span></span>')
 
 # 三端协调报告：把采集端画像 + 企业端 118 家 + 匹配端模型结果内联进页面。
 # 页面形式不变，只把 #mres 的内容换成完善报告（见 fair_report_js.py）。

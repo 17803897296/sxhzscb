@@ -27,6 +27,8 @@
 """
 from __future__ import annotations
 
+import re
+
 LEVEL_NAMES = {
     0: "未识别",
     1: "实习/见习",
@@ -153,6 +155,42 @@ def level_name(title):
 #   招聘批次名「2027 届校园招聘」、专业类目「机械类 / 材化类」、
 #   事业单位招考的名目「公务员 / 科学研究人员」。
 _NON_JOB_EXACT = ("公务员", "参公人员", "事业编制", "专业技术人员", "科学研究人员")
+_DEGREE_ONLY = ("硕士", "博士", "本科", "大专", "专科", "研究生", "学士")
+_BATCH_ANY = re.compile(r"届|校园招聘|校招|秋招|春招|应届")
+_BRACKET_RE = re.compile(r"[（(【\[][^)）】\]]*[)）】\]]")
+_BATCH_TOKEN_RE = re.compile(
+    r"(?:20\d{2}|\d{2})\s*届(?:应届生|毕业生)?"
+    r"|(?:20\d{2}\s*年?\s*)?(?:秋季|春季|秋|春)?\s*(?:校园招聘|校招|秋招|春招)"
+    r"|应届毕业生|应届生")
+_PUNCT_RE = re.compile(r"[\s\-_—/、,，.。·|｜【】\[\]()（）]+")
+_ROLE_RE = re.compile(
+    r"工程师|专员|助理|经理|主管|管培|培训生|储备|实习生|代表|顾问|研究员|"
+    r"技术员|操作员|检验员|化验员|分析师|设计师|运营|销售|客服|会计|出纳|"
+    r"文员|干事|教师|老师|医生|护士|药师|技师|主任|组长|班长|司机|保安|"
+    r"保洁|厨师|普工|技术工人|编辑|记者|主播|教练|演员")
+
+
+def _strip_batch_modifiers(title):
+    """去掉判定文本里的届别/校招批次修饰，返回 (剩余文本, 是否带批次修饰)。
+
+    不改原文，只在 is_job_title 内部用：带届别修饰的具体岗位
+    （研发助理工程师（2027届））要留下，纯批次/宣传标题仍要拦住。
+    """
+    had = [False]
+
+    def _drop_bracket(m):
+        if _BATCH_ANY.search(m.group(0)):
+            had[0] = True
+            return " "
+        return m.group(0)
+
+    def _drop_token(_m):
+        had[0] = True
+        return " "
+
+    s = _BRACKET_RE.sub(_drop_bracket, _norm(title))
+    s = _BATCH_TOKEN_RE.sub(_drop_token, s)
+    return s, had[0]
 
 
 def is_job_title(title):
@@ -162,11 +200,15 @@ def is_job_title(title):
         return False
     if t in _NON_JOB_EXACT:
         return False
-    if "校园招聘" in t or "届" in t and any(ch.isdigit() for ch in t):
+    core, had_batch = _strip_batch_modifiers(title)
+    c = _PUNCT_RE.sub("", core)
+    if not c or c in _NON_JOB_EXACT or c in _DEGREE_ONLY:
         return False
-    if t.endswith("类") and len(t) <= 8:
+    if c.endswith("类") and len(c) <= 8:
         return False
-    if t.endswith("专业") or "及其自动化" in t:
+    if c.endswith("专业") or "及其自动化" in c:
+        return False
+    if had_batch and not _ROLE_RE.search(c):
         return False
     return True
 

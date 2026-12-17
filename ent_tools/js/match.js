@@ -272,8 +272,6 @@ body.report-only #matchbox #mstat{display:none}
  .company-report-nav .neighbor-label{display:none}
  .report-position{padding:0 4px}
  #mres .company-report-nav ~ .row > .rowhead .sc{padding:6px 8px;font-size:20px}
- #mres .rank-top .rowhead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
- #mres .rank-top .rank-chevron{display:none}
 }
 @media(prefers-reduced-motion:reduce){
  #mres .row[data-detail]{transition:none}
@@ -306,7 +304,9 @@ body.report-only #matchbox #mstat{display:none}
 #matchbox #mres .rank-list > a.row .rank-chevron { display:block !important; flex:0 0 8px; width:8px; height:8px; margin:0 3px 0 0; border:solid currentColor; border-width:0 2px 2px 0; background:none; transform:rotate(-45deg); opacity:.65; }
 #matchbox #mres .rank-list > a.row .rank-chevron::before, #matchbox #mres .rank-list > a.row .rank-chevron::after { content:none; }
 #matchbox #mres .rank-list > a.row.rank-top { padding:16px 24px; min-height:106px; border-radius:18px; }
-#matchbox #mres .rank-list > a.row.rank-top .rowhead { height:100%; }
+#matchbox #mres .rank-list > a.row .question { display:flex; align-items:flex-start; gap:7px; box-sizing:border-box; width:100%; max-width:100%; min-width:0; margin:10px 0 0; padding:8px 10px; border-radius:10px; background:#f3f7f5; color:#425a52; font-size:12px; line-height:1.65; white-space:normal; text-align:left; overflow-wrap:anywhere; }
+#matchbox #mres .rank-list > a.row .question b { display:inline-flex; align-items:center; justify-content:center; flex:none; height:20px; margin:0; padding:0 6px; border-radius:5px; background:#e2f3ec; color:#07775e; font-size:11px; font-weight:700; line-height:1; white-space:nowrap; }
+#matchbox #mres .rank-list > a.row .question span { flex:1 1 auto; min-width:0; margin:0; line-height:1.65; overflow-wrap:anywhere; word-break:break-word; }
 #matchbox #mres .rank-list > a.row.rank-top .nm { flex-direction:column; align-items:flex-start; justify-content:center; gap:6px; }
 #matchbox #mres .rank-list > a.row.rank-top .rank-label { align-self:center; }
 #matchbox #mres .rank-list > a.row.rank-top .nm > b { flex:none; font-size:18px; }
@@ -318,9 +318,10 @@ body.report-only #matchbox #mstat{display:none}
 #matchbox #mres .rank-list > a.row.rank-3 { grid-column:1 / -1; background:linear-gradient(115deg,#f3f9f6,#f8fcfa); border-color:#dcebe4; }
 
 /* 前三项以绿金、灰绿、浅青六边形徽章包住序号。 */
-#matchbox #mres .rank-list > a.row.rank-top .rank-label { gap:0; border-radius:0; clip-path:polygon(50% 0,95% 25%,95% 75%,50% 100%,5% 75%,5% 25%); color:#fff; font-size:17px; text-shadow:0 1px 2px #0b3a3155; }
+#matchbox #mres .rank-list > a.row.rank-top .rank-label { flex:0 0 40px; width:40px; height:44px; gap:0; border-radius:0; clip-path:polygon(50% 0,95% 25%,95% 75%,50% 100%,5% 75%,5% 25%); color:#fff; font-size:20px; text-shadow:0 1px 2px #0b3a3155; }
 #matchbox #mres .rank-list > a.row.rank-top .rank-label::before { content:""; position:absolute; inset:2px; width:auto; height:auto; clip-path:inherit; background:linear-gradient(140deg,#ffffff55,transparent 65%); -webkit-mask:none; mask:none; pointer-events:none; }
-#matchbox #mres .rank-list > a.row.rank-1 .rank-label { background:linear-gradient(135deg,#15806a,#0a5546); }
+#matchbox #mres .rank-list > a.row.rank-1 .rank-label { flex-basis:48px; width:48px; height:52px; font-size:26px; background:linear-gradient(135deg,#15806a,#0a5546); }
+#matchbox #mres .rank-list > a.row.rank-top .rank-fit { font-size:12px; padding:3px 9px; }
 #matchbox #mres .rank-list > a.row.rank-2 .rank-label { background:linear-gradient(135deg,#6fa896,#3d7c6c); }
 #matchbox #mres .rank-list > a.row.rank-3 .rank-label { background:linear-gradient(135deg,#a8cbbd,#6a9d8d); }
 #matchbox #mres .rank-list > a.row.rank-standard { min-height:52px; }
@@ -346,7 +347,9 @@ body.report-only #matchbox #mstat{display:none}
  #matchbox #mres .rank-list > a.row.rank-1 .nm > b { font-size:18px; }
  #matchbox #mres .rank-list > a.row .rowhead { gap:10px; }
  #matchbox #mres .rank-list > a.row .rank-label { flex-basis:28px; width:28px; height:32px; padding:0; font-size:16px; border-radius:10px; }
- #matchbox #mres .rank-list > a.row.rank-top .rank-label { border-radius:0; flex-basis:30px; width:30px; height:34px; }
+ #matchbox #mres .rank-list > a.row.rank-top .rank-label { border-radius:0; flex-basis:38px; width:38px; height:42px; font-size:18px; }
+ #matchbox #mres .rank-list > a.row.rank-1 .rank-label { flex-basis:42px; width:42px; height:46px; font-size:20px; }
+ #matchbox #mres .rank-list > a.row .question { margin-top:10px; padding:8px 10px; font-size:12px; }
  #matchbox #mres .rank-list > a.row.rank-1 .sc { font-size:32px; }
  #matchbox #mres .rank-list > a.row .nm { gap:10px; }
  #matchbox #mres .rank-sorts { gap:24px; }
@@ -398,9 +401,12 @@ body.match-landing .footer{display:none}
  color:#0a6350;font-size:12px;font-weight:700;letter-spacing:.04em}
 .ms-title{margin:12px 0 8px;font-size:26px;font-weight:750;line-height:1.3;color:#0f1f1b}
 .ms-sub{margin:0 0 20px;color:#4c625a;font-size:14px;line-height:1.75}
-.ms-loading{padding:14px 0;color:#3c524b;font-size:15px;font-weight:600;text-align:center}
+.ms-loading{padding:6px 0 0;color:#3c524b;font-size:15px;font-weight:600;text-align:center}
 .ms-preparing .ms-loading{font-size:17px}
 .ms-preparing .ms-sub{margin:10px 0 0;text-align:center}
+.ms-spinner{width:34px;height:34px;margin:2px auto 12px;border-radius:50%;
+ border:3px solid #d6ebe1;border-top-color:#0f7c63;animation:ms-spin .8s linear infinite}
+@keyframes ms-spin{to{transform:rotate(360deg)}}
 .ms-field-label{display:block;margin:0 0 7px;color:#2f453e;font-size:13px;font-weight:700}
 .ms-select-wrap{position:relative}
 .ms-select-wrap::after{content:"";position:absolute;right:17px;top:50%;width:8px;height:8px;
@@ -455,6 +461,7 @@ body.match-landing .footer{display:none}
 }
 @media(prefers-reduced-motion:reduce){
  .ms-primary,.ms-notify-toggle{transition:none}
+ .ms-spinner{animation:none}
 }
 .match-event-bar{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;
  margin:0 0 12px;padding:10px 14px;border:1px solid #dfeae4;border-radius:14px;background:#fff;
@@ -548,9 +555,7 @@ body.detail-report.city-open{overflow:hidden}
 .detail-page .hard-row:first-child{border-top:0}
 .detail-page .hard-row b{flex:none;min-width:62px;color:#3a554c;font-weight:650}
 .detail-page .hard-row span{flex:1;min-width:0;color:#526862;overflow-wrap:anywhere}
-.detail-page .reason-box,.detail-page .notice-box{border-radius:13px;padding:10px 12px;margin:0 0 11px;font-size:12.5px;line-height:1.7}
-.detail-page .reason-box{background:#f7faf9;border:1px solid var(--line);color:#334a44}
-.detail-page .reason-box b{display:block;margin-bottom:3px;font-size:11.5px;color:var(--g)}
+.detail-page .notice-box{border-radius:13px;padding:10px 12px;margin:0 0 11px;font-size:12.5px;line-height:1.7}
 .detail-page .notice-box{background:#fff7e6;border:1px solid #f1ddb3;color:#755218}
 .detail-page .job-source{margin-top:5px;padding-top:10px;border-top:1px solid var(--line);font-size:11.5px;line-height:1.7;color:var(--mut);overflow-wrap:anywhere}
 .detail-page .job-source b{color:#3a554c}
@@ -561,13 +566,6 @@ body.detail-report.city-open{overflow:hidden}
 .detail-page details.more>summary::-webkit-details-marker{display:none}
 .detail-page details.more>summary::after{content:"＋";float:right;font-weight:500;color:#789189}
 .detail-page details.more[open]>summary::after{content:"－"}
-.detail-page .d-jobs .jobs-list{margin-top:8px}
-.detail-page .job-item{padding:9px 10px;border:1px solid var(--line);border-radius:11px;margin-top:7px;background:#fbfdfc}
-.detail-page .job-item.is-cur{border-color:#bfe0d4;background:#f3faf7}
-.detail-page .ji-title{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:700;color:var(--ink)}
-.detail-page .ji-title span{flex:none;font-weight:650;color:#075f4c;font-size:11.5px}
-.detail-page .ji-meta,.detail-page .ji-src{margin-top:3px;font-size:11px;line-height:1.6;color:var(--mut);overflow-wrap:anywhere}
-.detail-page .ji-src a{font-weight:650;text-decoration:none;border-bottom:1px solid currentColor}
 .detail-page #sec-questions .qrow{display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--line)}
 .detail-page #sec-questions .qrow:first-of-type{border-top:0;padding-top:2px}
 .detail-page .qnum{flex:none;width:26px;font-size:15px;font-style:italic;font-weight:750;color:var(--g);font-variant-numeric:tabular-nums;line-height:1.35}
@@ -634,10 +632,17 @@ body.detail-report.city-open{overflow:hidden}
 .detail-page .rh-main{display:flex;justify-content:space-between;gap:8px;font-weight:650;color:#2e473f}
 .detail-page .rh-meta,.detail-page .rh-src{font-size:11px;color:var(--mut);margin-top:2px;overflow-wrap:anywhere}
 .detail-page .ops-block{margin-top:10px}
+.detail-page .ops-sum{padding:8px 10px;border:1px solid var(--line);border-radius:11px;font-size:12.5px;line-height:1.65;color:#2e473f;background:#fbfdfc}
+.detail-page .ops-sum-risk{background:#fff8ed;border-color:#f0dfc0;color:#755218}
+.detail-page .ops-sum-good{background:#eef8f4;border-color:#cfe7dc;color:#0a6350}
+.detail-page .ops-sum-mix{background:#f6f7fb;border-color:#dce1ef;color:#3b4b6b}
+.detail-page .ops-more{margin-top:6px}
+.detail-page .ops-list{margin-top:6px}
 .detail-page .ops-item{padding:8px 10px;border:1px solid var(--line);border-radius:11px;margin-top:6px;background:#fbfdfc}
-.detail-page .ops-main{font-size:12px;font-weight:650;color:#2e473f}
+.detail-page .ops-main{font-size:12px;color:#2e473f}
+.detail-page .ops-main b{display:block;margin-bottom:2px;font-size:11.5px;font-weight:650;color:#436057}
+.detail-page .ops-main span{display:block;font-weight:500;line-height:1.65;color:#425a52;overflow-wrap:anywhere}
 .detail-page .ops-meta{font-size:11px;color:var(--mut);line-height:1.65;margin-top:2px}
-.detail-page .ops-block>.fine{margin-top:7px}
 .detail-page .src-links{display:flex;flex-wrap:wrap;gap:5px;margin-top:12px}
 .detail-page .src-links .src-link{padding:3px 9px;border-radius:999px;background:var(--light);border:1px solid var(--line);
  font-size:11px;text-decoration:none;color:#065f4c}
@@ -692,17 +697,6 @@ body.detail-report .company-report-nav{max-width:430px;margin:0 auto 12px;paddin
  align-items:center;gap:6px 10px}
 body.detail-report #mres>.row{max-width:430px;margin:0 auto 12px;border-radius:17px}
 body.detail-report #mres>.note{max-width:430px;margin-left:auto;margin-right:auto}
-#mres .rank-list .row[data-detail]{flex-wrap:wrap;row-gap:0}
-#mres .rank-list .row[data-detail] .question{flex:1 0 100%;display:flex;align-items:baseline;gap:7px;
- margin:4px 0 0;padding:6px 9px;border-radius:9px;background:#f3f7f5;color:#425a52;
- font-size:11.5px;line-height:1.6;white-space:normal;text-align:left}
-#mres .rank-list .row[data-detail] .question b{flex:none;font-size:10.5px;font-weight:700;color:#07775e;
- padding:1px 5px;border-radius:5px;background:#e2f3ec}
-#mres .rank-list .row[data-detail] .question span{flex:1;min-width:0;overflow-wrap:anywhere}
-#mres .rank-list .rank-1[data-detail]{flex-direction:column;align-items:stretch}
-#mres .rank-list .rank-1[data-detail] .rowhead{width:100%}
-#mres .rank-list .rank-1[data-detail] .question{background:rgba(255,255,255,.18);color:#eefaf5;margin-top:10px}
-#mres .rank-list .rank-1[data-detail] .question b{background:rgba(255,255,255,.22);color:#fff}
 @media(min-width:900px){
  body.detail-report{padding:0 20px 40px}
  .detail-page{max-width:1080px;padding-bottom:32px}
@@ -1058,7 +1052,7 @@ function renderCalc(r){
 function renderJobs(r){
   const jobs = r.jobs || [];
   if (!jobs.length) {
-    return '<div class="jobbox job-empty">未查到岗位：以上分数只用企业城市、性质、方向和偏好计算，没有岗位信息加成。'
+    return '<div class="jobbox job-empty">未查到岗位'
       + '<button class="jobfill" data-name="' + esc2(r.name) + '">补岗位</button></div>';
   }
   const _platHost = function (u) {
@@ -1082,9 +1076,6 @@ function renderJobs(r){
           + '" target="_blank" rel="noopener" style="color:#1a56db">薪资出处 ↗</a>'
           + (j.salary_source ? '<span style="color:#8b94a3"> ' + esc2(j.salary_source) + "</span>" : "")
           + "</div>" : "")
-      /* 2026-11-29：平台来源的薪资不是校招官方口径；薪资未知时指向公司级线索 */
-      + (j.salary && j.salary !== "未知" && _platHost(j.salary_source_url)
-          ? '<div class="job-req" style="color:#8b6d1f">薪资来自平台在招岗（社招为主），不是校招官方口径</div>' : "")
       + ((!j.salary || j.salary === "未知") && salClues
           ? '<div class="job-req" style="color:#8b94a3">这家公司另有 ' + salClues
             + ' 条薪资参考（见下方「网上信息」）</div>' : "")
@@ -1106,8 +1097,8 @@ window.__mountMatch = function(doc, opts){
     '<div class="mb-card">'
     + '<h3>' + (rosterOnly ? "导入参会企业名单" : "接下来：导入参会企业名单") + '</h3>'
     + '<p class="mb-sub">' + (rosterOnly
-        ? "上传名单文件、贴一个网址，或直接粘贴。搜索会补全企业档案与岗位。"
-        : "上传名单文件、贴一个网址，或直接粘贴。都可以。") + '</p>'
+        ? "上传名单文件、贴网址或直接粘贴"
+        : "上传名单文件、贴网址或直接粘贴") + '</p>'
     + '<div class="mb-inputs">'
     +   '<label class="mb-plus" for="mfiles" title="上传名单文件">+</label>'
     +   '<input id="mfiles" type="file" accept=".txt,.csv,.md,.text,.xlsx,.xls" multiple hidden>'

@@ -183,7 +183,9 @@ def similar_events(fair_id, limit=8, now=None, today=""):
             "approved_records": rr.get("records", 0),
             "approved_companies": rr.get("companies", []),
         })
-    items.sort(key=lambda z: (-z["score"], z["held_on"] or "", z["fair_id"]))
+    # 同分时近期场次在前，避免新增历史场次把原有场次挤出前 8。
+    items.sort(key=lambda z: (z["held_on"] or "", z["fair_id"]), reverse=True)
+    items.sort(key=lambda z: -z["score"])
     return {"ok": True, "for": cur, "items": items[:limit]}
 
 

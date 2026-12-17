@@ -96,6 +96,7 @@ def build(profile, company, hit_titles):
     cname = str((company or {}).get("name") or "")
     city = str((company or {}).get("city") or "")
     jobs = _jd_of((company or {}).get("jobs"), hit_titles)
+    _roster_only = bool(((company or {}).get("_fair_roster") or {}).get("jobs"))
     blobs = [str(j.get("requirements") or "") for j in jobs]
     blob = "；".join(b for b in blobs if b)
     out = []
@@ -151,6 +152,14 @@ def build(profile, company, hit_titles):
                 "画像里没有实习记录；问清是否硬卡，再决定要不要补项目经历。",
                 "经历卡边")
 
+    # —— B2 简历经历未填：不能把没填当成没有实习，仅岗位要求相关经历时问 ——
+    if exp_missing and first_title and blob and re.search(
+            r"实习|相关经验|工作经验|项目经历|实践经历|有经验|经验优先", blob):
+        add("课程项目能算相关经历吗？",
+            "advice", 23,
+            "岗位原文提到相关经历要求，简历经历栏还没填；先问课程项目是否认可，不默认没有实习。",
+            "经历卡边")
+
     # —— C2 经验年限卡边：校招岗写了社招年限 ——
     m = EXP_YEARS.search(blob)
     if m:
@@ -179,7 +188,8 @@ def build(profile, company, hit_titles):
     if first_title and any(g in first_title for g in ("管培", "培训生", "储备干部", "储干")):
         add("轮岗多久？定岗按什么标准？能自己选条线吗？",
             "advice", 20,
-            "管培岗最关键的三件事，招聘公告一般不写。",
+            "管培岗最关键的三件事，本场名单未提供，现场问清。" if _roster_only
+            else "管培岗最关键的三件事，招聘公告一般不写。",
             "培养路径")
 
     # —— C5 招聘量不明 ——
@@ -187,14 +197,16 @@ def build(profile, company, hit_titles):
     if not hc and first_title:
         add("这个岗今年计划招几个？去年招满了吗？",
             "advice", 12,
-            "招聘量决定竞争强度，公告通常不写。",
+            "招聘量决定竞争强度，本场名单未提供。" if _roster_only
+            else "招聘量决定竞争强度，公告通常不写。",
             "招聘量")
 
     # —— C7 人力资源/劳务类企业：用工形式 ——
     if any(k in cname for k in ("人力资源", "劳务", "外包", "服务外包")):
         add("这个岗是正式编制，还是外包/派遣？签合同跟哪家签？",
             "advice", 21,
-            "人力资源类企业招的岗多为派驻，用工形式必须问清。",
+            "人力资源类企业招的岗多为派驻，用工形式必须问清。" if not _roster_only
+            else "本场名单未提供用工形式信息，签约主体必须问清。",
             "用工形式")
 
     out.sort(key=lambda x: -x["priority"])

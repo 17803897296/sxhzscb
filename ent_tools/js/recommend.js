@@ -142,7 +142,7 @@ function _jobRecommendRules(major, exps, skills, exclude) {
   const pool = fresh.length >= 6 ? fresh
     : fresh.concat(out.filter(function(c) { return excl.has(c.title); }));
   return { ok: true, mode: "rules", candidates: pool.slice(0, 6),
-           notice: "离线（双击）模式：未调用模型，下面是本地规则推荐；想让模型按你的经历生成，请用 统一入口首页（/） 打开本页。" };
+           notice: "可以点「换一批」查看更多岗位。" };
 }
 
 function jobRecommendStep() {
@@ -258,9 +258,7 @@ function jobRecommendStep() {
         crossMajor = !!r.cross_major;
         hasNext = !!r.has_next;
         cands = r.candidates || [];
-        tag = (r.mode === 'llm-web') ? '联网搜索 · 校招'
-            : (r.mode === 'llm') ? '模型生成 · 校招'
-            : (FAIR_ONLINE ? '规则匹配 · 校招' : '离线规则 · 校招');
+        tag = '校招岗位';
         /* 服务端的 notice 是给维护者读的长句（含层级名与换层规则），学生只需要
            知道本层还剩几个；跨专业警告另由 tierEl 承担。 */
         notice = (typeof r.pool_left === 'number')
@@ -282,7 +280,7 @@ function jobRecommendStep() {
           '<span class="rec-tag" id="job-tag" hidden></span>' +
         '</div>' +
         (FAIR_ONLINE ? '' :
-          '<div class="rec-notice rec-warn" id="job-offline">当前是离线模式，推荐不调模型；想让模型按专业和经历生成，请用统一入口首页打开本页。</div>') +
+          '<div class="rec-notice rec-warn" id="job-offline">当前未连接服务，推荐结果可能不完整。</div>') +
         '<div class="rec-toolbar">' +
           '<span class="rec-toolbar-title">选出感兴趣的岗位，可多选</span>' +
           '<button type="button" class="rec-link" data-act="refresh">换一批</button>' +
@@ -372,7 +370,8 @@ function jobRecommendStep() {
                  推荐理由直接显示在岗位名下面，手机上没有悬停也能看到。 */
               const title = shownName(c);
               const on = selTitles.has(c.title);
-              const why = String(c.why || '').trim();
+              /* 未对口（跨专业）岗位不写推荐理由，避免硬凑 */
+              const why = crossMajor ? '' : String(c.why || '').trim();
               const badge = crossMajor ? '<span class="rec-badge">跨专业</span>' : '';
               return '<button type="button" class="rec-item' + (on ? ' on' : '') + '" data-i="' + i + '"'
                 + ' aria-pressed="' + (on ? 'true' : 'false') + '">'
@@ -402,12 +401,8 @@ function jobRecommendStep() {
           });
           root.querySelector('#job-tag').textContent = tag;
           if (tierEl) {
-            if (crossMajor && !blocked) {
-              tierEl.hidden = false;
-              tierEl.textContent = '这些岗位不要求你的专业，和上面的对口岗位不是一回事；投之前先确认它要不要求你的专业。';
-            } else {
-              tierEl.hidden = true; tierEl.textContent = '';
-            }
+            tierEl.hidden = true;
+            tierEl.textContent = '';
           }
           whyBox.textContent = notice || '';
           if (relaxBtn) relaxBtn.hidden = !(hasNext && !blocked) || loading;

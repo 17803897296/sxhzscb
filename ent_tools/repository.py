@@ -29,9 +29,31 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # 都从这里取库路径，禁止再各自拼 careersafari.db。默认值与历史完全一致。
 DATA = os.path.abspath(os.environ.get("FAIR_DATA_DIR") or os.path.join(HERE, "data"))
 
+
+def _runtime_db_enabled():
+    """线上托管环境用独立运行时库，避免每次发布覆盖已注册账号。
+
+    发布包会把 careersafari.db 覆盖成打包时的快照；线上学生注册的新账号只写在
+    远端活库。托管上传是增量覆盖，不删除远端多出来的文件，所以线上改用
+    careersafari.runtime.db，首次启动从现有活库（含 WAL）迁移一次，之后发布
+    不再碰到它。本地开发/测试仍用 careersafari.db，行为不变。
+    """
+    flag = os.environ.get("FAIR_RUNTIME_DB", "").strip().lower()
+    if flag in ("1", "true", "yes", "on"):
+        return True
+    if flag in ("0", "false", "no", "off"):
+        return False
+    return os.name != "nt" and (
+        os.environ.get("FAIR_HOST") == "0.0.0.0" or bool(os.environ.get("PORT")))
+
+
+RUNTIME_DB = os.path.join(DATA, "careersafari.runtime.db")
+_USE_RUNTIME_DB = _runtime_db_enabled() and not os.environ.get("FAIR_DB")
+
 # ── 库路径：只有这几个库，别再在每个脚本里拼 ──────────────────────────
 LIVE_DB = os.path.abspath(os.environ.get("FAIR_DB")
-                          or os.path.join(DATA, "careersafari.db"))  # 活库（岗位、画像、命中）
+                          or (RUNTIME_DB if _USE_RUNTIME_DB
+                              else os.path.join(DATA, "careersafari.db")))  # 活库（岗位、画像、命中）
 ENRICH_DB = os.path.join(DATA, "fair2026_enrich.db")     # 145 家增补档案（含行业码）
 V42_DB = os.path.join(DATA, "fair2026_v42.db")           # v4.2 档案
 CODEBOOK_DB = os.path.join(DATA, "codebook.db")          # 岗位层级/职能码表
@@ -72,6 +94,16 @@ def ensure_live_db(path=None, quiet=True):
         if is_live:
             _live_ready = True
         return False
+    if is_live and _USE_RUNTIME_DB:
+        legacy = os.path.join(DATA, "careersafari.db")
+        if (os.path.abspath(legacy) != os.path.abspath(p)
+                and os.path.isfile(legacy) and os.path.getsize(legacy) > 0):
+            if _migrate_db(legacy, p):
+                _live_ready = True
+                if not quiet:
+                    print("  已迁移现有活库到运行时库 %s" % os.path.basename(p))
+                return True
+        seed = os.path.join(DATA, "careersafari.db.seed")
     if not os.path.isfile(seed):
         return False
     import shutil
@@ -81,6 +113,37 @@ def ensure_live_db(path=None, quiet=True):
     if not quiet:
         print("  已从只读种子初始化本地库 %s" % os.path.basename(p))
     return True
+
+
+def _migrate_db(src, dst):
+    """把现有活库（连同 WAL 中未落盘的账号）原子迁移到运行时库。"""
+    tmp = dst + ".migrating"
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            if os.path.exists(tmp + suffix):
+                os.remove(tmp + suffix)
+        except OSError:
+            pass
+    try:
+        con_s = sqlite3.connect(src, timeout=10)
+        try:
+            con_d = sqlite3.connect(tmp)
+            try:
+                con_s.backup(con_d)
+            finally:
+                con_d.close()
+        finally:
+            con_s.close()
+        os.replace(tmp, dst)
+        return True
+    except Exception:
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                if os.path.exists(tmp + suffix):
+                    os.remove(tmp + suffix)
+            except OSError:
+                pass
+        return False
 
 
 @contextmanager

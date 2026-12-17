@@ -17,6 +17,8 @@
 """
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import os
 import re
@@ -31,9 +33,46 @@ import payload_contract
 import repository            # sqlite 连接的唯一出口（库路径随 FAIR_DB 切换）
 import display_version       # 展示版本指纹（审核/目录变化只刷新展示）
 from decimal import Decimal, ROUND_HALF_UP
+import contextvars
+import contextlib
 
 
 INFER_JOB_KIND = "大模型推断"
+_MATCH_CTX = contextvars.ContextVar("fair_match_ctx", default="legacy")
+
+
+@contextlib.contextmanager
+def strict_event_context():
+    """显式场次入口：严格校验场次与名单身份，不因缺岗位/坏记录回退旧模式。"""
+    token = _MATCH_CTX.set("strict")
+    try:
+        yield
+    finally:
+        _MATCH_CTX.reset(token)
+
+
+@contextlib.contextmanager
+def legacy_event_context():
+    """旧构建/旧本地画像的兼容上下文：保留原有档案匹配口径。"""
+    token = _MATCH_CTX.set("legacy")
+    try:
+        yield
+    finally:
+        _MATCH_CTX.reset(token)
+
+
+def match_context():
+    return _MATCH_CTX.get()
+
+
+def _roster_name_only(c):
+    """是否为本场双选会名单岗位（仅岗位名称，无 JD 要求/薪资等原文）。"""
+    fr = (c or {}).get("_fair_roster")
+    if not isinstance(fr, dict):
+        return False
+    jobs = [j for j in (c.get("jobs") or []) if isinstance(j, dict)]
+    return bool(jobs) and all(
+        str(j.get("job_source_kind") or "") == "双选会名单" for j in jobs)
 
 
 def _clean_jobs(jobs):
@@ -108,9 +147,8 @@ OUT = os.environ.get("FAIR_PAYLOAD_PATH") or os.path.join(DATA, "fair_payload.js
 #   · 90 家里 51 家的岗位被核实库整表替换，江苏东成 60 个岗页面只剩 7 个；
 #   · 有真校招 URL 但仅 1-2 条的企业被降级 websearch（按 ≥3 阈值一刀切）；
 #   · 于是绕过「校招没命中直接排除」，睿创微纳 63 个岗还挂着现场提问。
-# 现在一律以活库 company_jobs 的 jobSource 为准：核实库已归档到
-# data/archive/_campus_recheck_retired_20261118/，其 meta 判据字段与 repository.CAMPUS_DB
-# 常量均已删除，这条规则不再以任何形式参与构建或判定。
+# 现在一律以活库 company_jobs 的 jobSource 为准：核实库与其 meta 判据字段、
+# repository.CAMPUS_DB 常量均已删除，这条规则不再以任何形式参与构建或判定。
 
 sys.path.insert(0, os.path.join(HERE, "demo_v2"))
 import roster_store         # noqa: E402  参会企业名单（企业端导入后落库，榜单按名单收口）
@@ -188,6 +226,8 @@ def _no_job_lead(jobs, js):
     """库里没有岗位公告时的引子；有公告就返回空串。"""
     if jobs:
         return ""
+    if js == "企业档案":
+        return "企业档案未列出具体岗位原文；"
     return ("库里没有具体岗位公告，仅有粗略业务描述；" if js == "未知1"
             else "联网检索未取得该单位的具体岗位公告；")
 
@@ -555,6 +595,10 @@ def profile_from(profile):
         # region 的回退值（南京）不是学生说的；只有显式填过才算「意向城市」。
         "region_explicit": bool(str(ans.get("region") or "").strip()),
         "values": ans.get("values") or {},
+        # 仅用于问句排序与「离家近是否被明确选中」判断，绝不进算分权重。
+        "tri_weights": dict(ans.get("tri_weights") or {})
+        if isinstance(ans.get("tri_weights"), dict) else {},
+        "home_selected": bool(ans.get("home_selected")),
         # 现场想重点确认的项（薪酬 / 作息）。只用于展示与提问排序，
         # 绝不进 calcOne 的权重——与「线索只展示不打分」同一条纪律。
         "field_priorities": [k for k in ("salary", "schedule")
@@ -618,6 +662,155 @@ def _pick_jobs(jobs, titles, limit=2):
     ts = {str(t).strip() for t in (titles or []) if _ok(t)}
     out = [j for j in jobs if str(j.get("title") or "").strip() in ts]
     return (out or list(jobs))[:limit]
+
+
+_CITY_NON_RE = re.compile(
+    r"全国|不限|多地|多城|各城市|多个城市|若干|出差|外派|驻场|派驻|短期|临时|"
+    r"远程|线上|面议|面谈|待定|见公告|各地")
+_PROVINCE_ONLY = (
+    {v for v in R.CITY_PROVINCE.values() if v not in R.CITY_PROVINCE}
+    | {"香港", "澳门", "台湾"})
+_CITY_BAD_TOKENS = {"", "无", "未知", "公司", "总部", "其他", "待定", "面议", "-", "—"}
+
+
+def _norm_city_token(raw):
+    """把单个城市词规范化用于比较；占位词/省份/出差地返回空串。"""
+    s = str(raw or "").strip()
+    if not s or not _ok(s):
+        return ""
+    s = re.sub(r"^(?:工作地点|工作城市|地点|城市)[：:]\s*", "", s).strip()
+    if not s or _CITY_NON_RE.search(s):
+        return ""
+    s = re.sub(r"[（(][^（）()]*[）)]", "", s).strip()
+    if not s or _CITY_NON_RE.search(s) or s in _CITY_BAD_TOKENS:
+        return ""
+    if s in _PROVINCE_ONLY:
+        return ""
+    if len(s) >= 3 and s.endswith("市"):
+        s = s[:-1]
+    if not s or s in _CITY_BAD_TOKENS or s in _PROVINCE_ONLY:
+        return ""
+    return s
+
+
+def _norm_city_list(values):
+    """规范化城市列表：去空/占位/省份/出差地，按首次出现去重；不改原列表。"""
+    out, seen = [], set()
+    for raw in (values or []):
+        if raw is None:
+            continue
+        for part in re.split(r"[、,，/／|｜;；\s]+", str(raw)):
+            city = _norm_city_token(part)
+            if city and city not in seen:
+                seen.add(city)
+                out.append(city)
+    return out
+
+
+def _job_city_list(job):
+    """从本场岗位原文「工作地点：」取该岗工作城市；没有原文返回空表。"""
+    req = str((job or {}).get("requirements") or "")
+    if not req:
+        return []
+    out, seen = [], set()
+    for m in advice_q.PLACE.finditer(req):
+        for city in _norm_city_list([m.group(1)]):
+            if city not in seen:
+                seen.add(city)
+                out.append(city)
+    return out
+
+
+def _q_topic(item):
+    """问句主题：合并排序时同主题只留最该问的一条。"""
+    kind = str(item.get("kind") or "")
+    tag = str(item.get("tag") or "")
+    if item.get("infer"):
+        return "direction"
+    if kind == "edge":
+        return "edge"
+    if kind == "verify":
+        return "verify"
+    if kind in ("岗位", "行业"):
+        return "direction"
+    if kind in ("职责",):
+        return "duty"
+    if kind in ("薪资",):
+        return "salary"
+    if kind in ("作息",):
+        return "schedule"
+    if kind in ("城市",):
+        return "city"
+    if kind in ("人数",):
+        return "headcount"
+    if kind in ("学历",):
+        return "degree"
+    if kind in ("专业",):
+        return "major"
+    if kind in ("性质",):
+        return "nature"
+    if kind in ("阶段",):
+        return "stage"
+    if kind in ("证据",):
+        return "evidence"
+    return {
+        "专业卡边": "major", "经历卡边": "experience", "经验卡边": "experience",
+        "方向选择": "direction", "岗位泛化": "duty", "培养路径": "path",
+        "招聘量": "headcount", "用工形式": "employment",
+    }.get(tag, kind or tag or "other")
+
+
+def _q_tier(item, field_priorities=()):
+    """问句档位：方向待核实/硬门槛 > 显式偏好 > 一般信息 > 职责名额 > verify。"""
+    kind = str(item.get("kind") or "")
+    tag = str(item.get("tag") or "")
+    fps = set(field_priorities or ())
+    if item.get("infer") or kind == "edge":
+        return 0
+    if kind in ("学历", "专业") or tag in (
+            "专业卡边", "经历卡边", "经验卡边", "方向选择", "用工形式"):
+        return 0
+    if (kind == "薪资" and "salary" in fps) or (kind == "作息" and "schedule" in fps):
+        return 1
+    if kind == "城市":
+        return 2
+    if kind in ("职责", "人数") or tag == "招聘量":
+        return 3
+    if kind == "verify":
+        return 9
+    return 2
+
+
+def _merge_questions(candidates, field_priorities=()):
+    """按主题/实际决策去重后排序取前三；同档保留原 priority 次序。
+
+    具体名额缺口（kind=人数）存在时，丢掉 advice_q 的泛化招聘量问句；
+    同一主题只保留排序最靠前的一条，避免重复问句挤占前三名额。
+    """
+    cands = [q for q in (candidates or []) if isinstance(q, dict)
+             and str(q.get("q") or "").strip()]
+    has_headcount_gap = any(q.get("kind") == "人数" for q in cands)
+    seen_topic, seen_text, out = set(), set(), []
+    ordered = list(enumerate(cands))
+    ordered.sort(key=lambda iv: (
+        _q_tier(iv[1], field_priorities),
+        -float(iv[1].get("priority") or 0), iv[0]))
+    for _, q in ordered:
+        tag = str(q.get("tag") or "")
+        if has_headcount_gap and tag == "招聘量":
+            continue
+        topic = _q_topic(q)
+        norm = re.sub(r"[\s，。、；：！？「」『』（）()\"'“”‘’]+", "",
+                      str(q.get("q") or ""))
+        if topic in seen_topic or (norm and norm in seen_text):
+            continue
+        seen_topic.add(topic)
+        if norm:
+            seen_text.add(norm)
+        out.append(q)
+        if len(out) >= 3:
+            break
+    return out
 
 
 def _clean_term(x):
@@ -726,6 +919,7 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
     profile = profile or {}
     g = []
     jobs = _clean_jobs(c.get("jobs"))
+    _roster_only = _roster_name_only(c)
     _titles = [str(t).strip() for t in (llm_row.get("matched_jobs") or []) if _ok(t)]
     _rel = _pick_jobs(jobs, _titles)
     _job = ("、".join(_titles[:2])
@@ -747,7 +941,15 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
         put("证据", "没有今年的招聘公告可核对", 0.3)
     if c.get("nature") in ("未知", "", None):
         put("性质", "nature 字段未采到", 0.2)
-    _wcs = [str(x).strip() for x in (c.get("work_cities") or []) if _ok(x)]
+    _bg_wcs = _norm_city_list(c.get("work_cities"))
+    _wcs = [] if _roster_only else list(_bg_wcs)
+    _job_scope_title, _job_cities = "", []
+    for _j in _rel:
+        _jcs = _job_city_list(_j)
+        if _jcs:
+            _job_scope_title = _ok(_j.get("title"))
+            _job_cities = _jcs
+            break
     if c.get("city") in ("未知", "", None):
         q = None
         if len(_wcs) == 1:
@@ -760,7 +962,8 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
                 "公告列了 %d 个城市（%s）；问「%s」这岗定在哪个？"
                 % (len(_wcs), "、".join(_wcs[:3]), _job or "这个岗"),
             ])
-        put("城市", "city 字段未采到", 0.2, q=q)
+        if not _job_cities:
+            put("城市", "city 字段未采到", 0.2, q=q)
     elif not V2.normalize_city(c.get("city"))[0]:
         q = None
         if len(_wcs) == 1:
@@ -771,7 +974,8 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
                 % "、".join(_wcs[:4]),
                 "公告的工作地是「%s」；问实际常驻哪个城市？" % "、".join(_wcs[:3]),
             ])
-        put("城市", "city 抽取异常（%s）" % str(c.get("city"))[:18], 0.2, q=q)
+        if not _job_cities:
+            put("城市", "city 抽取异常（%s）" % str(c.get("city"))[:18], 0.2, q=q)
     if c.get("industry") in ("未知", "", None):
         put("行业", "industry 字段未采到", 0.2)
     if jobs:
@@ -791,7 +995,9 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
                     "「%s」公告给到「%s」；问同批其他对口岗是不是也这个水平？"
                     % (_t, _s),
                 ])
-            put("薪资", "关注岗位的招聘薪酬仍需核实", 0.2, q=q)
+            put("薪资", ("本场名单仅列岗位名称，未提供招聘薪酬，需现场核实"
+                         if _roster_only else "关注岗位的招聘薪酬仍需核实"),
+                0.2, q=q)
         # 画像 × 公告：你把薪酬列为现场重点，公告也已经给出了数字 → 别再问
         # 「多少」（公告已答），改问这个数的口径。原文自己写了「税前/到手/
         # 含绩效」就不问了，免得问一句公告已写明的话（常识门，2026-12-12）。
@@ -833,8 +1039,14 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
                 ])
             put("人数", "岗位记录里招聘人数全为未知", 0.3, q=q)
         _duty_pool = _rel or jobs
-        if _duty_pool and all("职责：未知" in str(j.get("requirements", ""))
-                              for j in _duty_pool):
+        if _roster_only:
+            q = None
+            if len(_titles) >= 2:
+                q = ("本场名单只列了「%s」和「%s」两个岗名、没写职责；"
+                     "问这两个岗具体做什么、怎么分工？" % (_titles[0], _titles[1]))
+            put("职责", "本场名单仅列岗位名称，未提供岗位职责", 0.4, q=q)
+        elif _duty_pool and all("职责：未知" in str(j.get("requirements", ""))
+                                for j in _duty_pool):
             q = None
             if len(_titles) >= 2:
                 q = ("公告只列了「%s」和「%s」两个岗名、没写职责；"
@@ -845,7 +1057,14 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
     # 作息：数本家岗位原文里「双休」的出现次数，别再写死 0/277（换名单后就不成立了）
     _rest = sum(1 for j in jobs if _confirmed_shuangxiu(j.get("requirements")))
     q = None
-    if jobs:
+    if _roster_only:
+        q = _pick(_name_key, [
+            "本场名单只列了 %d 个岗名、没写作息；问是不是全岗双休、周末要不要加班？"
+            % len(jobs),
+            "本场名单未提供作息信息；问是双休还是大小周、加班费怎么算？",
+        ])
+        put("作息", "本场名单仅列岗位名称，未提供作息/双休信息", 0.2, q=q)
+    elif jobs:
         if not _rest:
             q = _pick(_name_key, [
                 "公告里 %d 个岗都没写双休；问是不是全岗双休、周末要不要加班？"
@@ -866,18 +1085,29 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
                 "公告里 %d/%d 个岗写了双休；问是不是全岗双休、周末要不要加班？"
                 % (_rest, len(jobs)),
             ])
-    put("作息", "公开 JD 中「双休」出现 %d/%d" % (_rest, len(jobs)), 0.2, q=q)
+        put("作息", "公开 JD 中「双休」出现 %d/%d" % (_rest, len(jobs)), 0.2, q=q)
+    else:
+        put("作息", "无岗位原文可核对作息/双休信息", 0.2, q=None)
     if llm_row.get("state") == "inferred":
         _ind = _ok(c.get("industry"))
         q = None
-        if _ind:
+        if _roster_only:
             q = _pick(_name_key, [
-                "网上没查到公告；按「%s」行业推断可能招「%s」，问今年实际招哪些岗、招几个？"
-                % (_ind, _job or "对口岗位"),
-                "公告只到行业层（%s），没看到具体岗位；问「%s」今年招不招、几个名额？"
-                % (_ind, _job or "对口岗位"),
+                "本场名单列有「%s」岗；问具体做什么、今年招几个、有什么要求？"
+                % (_job or "相关"),
+                "本场名单只列岗位名称；问「%s」是否招应届、方向和名额怎么定？"
+                % (_job or "相关岗位"),
             ])
-        put("岗位", "岗位为模型推断，需现场确认", 0.3, q=q)
+            put("岗位", "本场名单仅列岗位名称，方向与要求需现场确认", 0.3, q=q)
+        else:
+            if _ind:
+                q = _pick(_name_key, [
+                    "网上没查到公告；按「%s」行业推断可能招「%s」，问今年实际招哪些岗、招几个？"
+                    % (_ind, _job or "对口岗位"),
+                    "公告只到行业层（%s），没看到具体岗位；问「%s」今年招不招、几个名额？"
+                    % (_ind, _job or "对口岗位"),
+                ])
+            put("岗位", "岗位为模型推断，需现场确认", 0.3, q=q)
     # —— JD 证据驱动的缺口：只在 hit 且素材齐全时出现 ——
     if llm_row.get("state") == "hit" and _rel:
         # 经验年限卡边由 advice_q 的 C2 负责（同一场景不留两套入口），这里不重复。
@@ -938,42 +1168,125 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
                 ])
                 put("专业", "公告专业栏未含你的专业", 0.45, q=q)
             break
-    # —— 画像 × 多城公告：学生有明确的家乡/意向城市时，问能不能定到那个城市 ——
-    # 打分时多城取最优，但学生去现场最怕「公告写了好几个城市、最后分到别处」。
-    # 只在画像真的表达了城市偏好时问；没填就不硬凑（2026-12-12 用户add）。
+    # —— 城市问句：岗位原文 > 企业招聘资料；企业所在地只作背景 ——
+    # 多城短问不再罗列前四个城市：按完整规范化列表判断目标是否在列，没填意向
+    # 只问该岗实际在哪些城市招；企业所在地不能念成岗位已确认城市。
     _vals = profile.get("values") if isinstance(profile.get("values"), dict) else {}
-    try:
-        _cw = float(_vals.get("city") or 0)
-    except (TypeError, ValueError):
-        _cw = 0.0
-    _home = _ok(profile.get("home_city"))
-    _region = _ok(profile.get("region")) if profile.get("region_explicit") else ""
-    _want = _home or (_region if _cw else "")
-    _tag = "离家近" if _home else "你的意向城市"
-    if _want and len(_wcs) >= 2:
-        _claim = any(_want.rstrip("市") == x.rstrip("市") for x in _wcs)
-        _shown = "、".join(_wcs[:4])
-        if _claim:
-            q = _pick(_name_key, [
-                "公告列了「%s」几个工作地；问能不能直接定到「%s」（%s）？"
-                % (_shown, _want, _tag),
-                "「%s」多地都在招；问「%s」这边的名额单列吗、能不能确定分到%s？"
-                % (_shown, _want, _want),
-            ])
-        else:
-            q = _pick(_name_key, [
-                "公告工作地是「%s」；问有没有「%s」的岗或调配机会？"
+    _tri = profile.get("tri_weights") if isinstance(profile.get("tri_weights"), dict) else {}
+
+    def _weight_on(k):
+        if k in _tri:
+            try:
+                return float(_tri.get(k) or 0) > 0
+            except (TypeError, ValueError):
+                return False
+        try:
+            return float(_vals.get(k) or 0) > 0
+        except (TypeError, ValueError):
+            return False
+
+    _region = (_norm_city_token(profile.get("region"))
+               if profile.get("region_explicit") else "")
+    _home = (_norm_city_token(profile.get("home_city"))
+             if _ok(profile.get("home_city")) else "")
+    _home_selected = bool(profile.get("home_selected")) or _weight_on("home")
+    if _region:
+        _want, _tag = _region, "你的意向城市"
+    elif _home and _home_selected:
+        _want, _tag = _home, "离家近"
+    else:
+        _want, _tag = "", ""
+    _anchor = _ok(_job_scope_title) or _job or "对口岗"
+    _prev = next((x for x in g if x["kind"] == "城市"), None)
+    _q_city, _why_city, _city_answered = None, "", False
+    if _job_cities:
+        _shown = "、".join(_job_cities)
+        if len(_job_cities) == 1:
+            _jc = _job_cities[0]
+            if not _want or _want == _jc:
+                _city_answered = True
+            else:
+                _q_city = ("岗位原文写的工作地点是「%s」；你意向%s，"
+                           "问这个岗是否只面向%s？" % (_jc, _want, _jc))
+                _why_city = "岗位原文写明单城，与画像意向城市不同"
+        elif _want and _want in _job_cities:
+            _q_city = _pick(_name_key, [
+                "岗位原文写的工作地点包括「%s」；问签约时能不能直接确定在%s？"
                 % (_shown, _want),
-                "公告写「%s」；问想去%s（%s）的话，有没有轮岗/外派安排？"
-                % (_shown, _want, _tag),
+                "「%s」这个岗在几个城市都有工作地；问%s这边名额单列吗、"
+                "什么时候能确定分到%s？" % (_anchor, _want, _want),
             ])
-        _prev = next((x for x in g if x["kind"] == "城市"), None)
-        if _prev:
-            # 城市字段本身有缺口时，用这条更具体的问句替换兜底模板
-            _prev["question"] = q
-            _prev["why"] += "；公告有多个工作城市"
+            _why_city = "岗位原文多城且含意向城市，问能否确定"
+        elif _want:
+            _q_city = _pick(_name_key, [
+                "岗位原文写的工作地点是「%s」；你意向%s，问「%s」在%s有机会吗？"
+                % (_shown, _want, _anchor, _want),
+                "这个岗原文写的工作地是「%s」；问想去%s的话有没有机会？"
+                % (_shown, _want),
+            ])
+            _why_city = "岗位原文多城但未列意向城市，问机会不断言"
         else:
-            put("城市", "工作地多城，画像有明确城市偏好", 0.35, q=q)
+            _q_city = _pick(_name_key, [
+                "岗位原文写了多个工作地；问「%s」这次在哪些城市招、怎么分配？" % _anchor,
+                "岗位原文列了 %d 个工作地；问「%s」最终怎么分配城市？"
+                % (len(_job_cities), _anchor),
+            ])
+            _why_city = "岗位原文多城，问实际招聘城市与分配"
+    elif _roster_only:
+        if _want:
+            if _want in _bg_wcs:
+                _q_city = _pick(_name_key, [
+                    "企业招聘资料提到%s；问这次「%s」在%s招吗？" % (_want, _anchor, _want),
+                    "这次「%s」在%s有机会吗？" % (_anchor, _want),
+                ])
+                _why_city = "本场名单仅列岗名，问目标城市本次是否招聘"
+            else:
+                _q_city = _pick(_name_key, [
+                    "这次「%s」在%s有机会吗？" % (_anchor, _want),
+                    "本场名单只列了「%s」；问这次在%s有没有招聘机会？" % (_anchor, _want),
+                ])
+                _why_city = "本场名单仅列岗名，问意向城市机会"
+        elif len(_bg_wcs) >= 2:
+            _q_city = "本场名单未写工作城市；问「%s」这次在哪些城市招？" % _anchor
+            _why_city = "本场名单仅列岗名，企业招聘资料含多城"
+    elif _wcs and _want:
+        if _want in _wcs:
+            if len(_wcs) >= 2:
+                _q_city = _pick(_name_key, [
+                    "企业招聘资料提到%s；问这次「%s」在%s有没有名额、能不能定到%s？"
+                    % (_want, _anchor, _want, _want),
+                    "这次「%s」在%s招吗？问能不能直接定到%s（%s）？"
+                    % (_anchor, _want, _want, _tag),
+                ])
+                _why_city = "企业招聘资料多城且含意向城市，问本次名额与确定"
+            else:
+                _city_answered = True
+        else:
+            _q_city = _pick(_name_key, [
+                "企业招聘资料未列%s；想去%s（%s）的话，「%s」有没有调配或外派机会？"
+                % (_want, _want, _tag, _anchor),
+                "企业招聘资料提到的城市没写%s；想去%s（%s）的话，"
+                "「%s」有没有调配机会？" % (_want, _want, _tag, _anchor),
+            ])
+            _why_city = "企业招聘资料未列意向城市，问机会不承诺调配"
+    elif _wcs and len(_wcs) >= 2 and _prev is None:
+        _q_city = _pick(_name_key, [
+            "企业招聘资料提到多个工作城市；问「%s」这次在哪些城市招、城市怎么分配？"
+            % _anchor,
+            "企业招聘资料列了 %d 个工作城市；问「%s」具体在哪些城市招？"
+            % (len(_wcs), _anchor),
+        ])
+        _why_city = "企业招聘资料多城，未填意向只问实际城市"
+    if _city_answered:
+        if _prev:
+            g.remove(_prev)
+    elif _q_city:
+        if _prev:
+            # 城市字段本身有缺口时，用这条更具体的短问替换兜底模板
+            _prev["question"] = _q_city
+            _prev["why"] += "；" + _why_city
+        else:
+            put("城市", _why_city, 0.35, q=_q_city)
     # 去重（同 kind 保留置信度更低的，因为更该问）
     seen = {}
     for x in g:
@@ -1149,6 +1462,8 @@ def audit(c, m, all_titles=None, by_title=None):
     jobs = _clean_jobs(c.get("jobs"))
     titles = {j.get("title", "") for j in jobs}
     ind = c.get("industry", "未知")
+    _roster_only = _roster_name_only(c)
+    _source_name = "本场名单岗位" if _roster_only else "真实 JD"
 
     if _is_non_jd_source(c) and titles:
         notes.append("岗位记录来自工商信息页（非招聘公告），只作线索，请现场核实是否真招")
@@ -1158,17 +1473,19 @@ def audit(c, m, all_titles=None, by_title=None):
     if jobs and m["matched_jobs"]:
         hit = [t for t in m["matched_jobs"] if t in titles]
         if not hit:
-            notes.append("模型给出的岗位均不在该企业 %d 条真实 JD 中（疑似串批次）" % len(titles))
+            notes.append("模型给出的岗位均不在该企业 %d 个%s中（疑似串批次）"
+                         % (len(titles), _source_name))
             trust = "low"
         elif len(hit) < len(m["matched_jobs"]):
-            notes.append("部分岗位名不在该企业 JD 原文中")
+            notes.append("部分岗位名不在该企业%s中" % _source_name)
             trust = "medium"
         # 串批次检测：岗位名出现在别家 JD、却不在本家
         for t in m["matched_jobs"]:
             if t and t not in titles and t in all_titles:
                 owners = (by_title or {}).get(t, set())
                 if owners and c.get("name") not in owners:
-                    notes.append("岗位名「%s」出现在其他企业 JD 中，疑似串用" % t[:16])
+                    notes.append("岗位名「%s」出现在其他企业%s中，疑似串用"
+                                 % (t[:16], "名单" if _roster_only else " JD "))
                     trust = "low"
                     break
 
@@ -1187,13 +1504,11 @@ def audit(c, m, all_titles=None, by_title=None):
             notes.append("推断岗位与 %s 行业常见岗位不太吻合，请优先现场确认" % ind)
             if trust != "low":
                 trust = "medium"
-        if not jobs:
+        if not jobs and not _roster_only:
             notes.append("岗位为按行业推断，不是企业公开事实")
             if trust == "high":
                 trust = "medium"
 
-    if not notes:
-        notes.append("与企业端记录一致")
     return trust, notes
 
 
@@ -1328,6 +1643,8 @@ _SOURCE_LABEL = {
     # v18 两类「无具体岗」：走大模型按意向岗位判断的推断分支，不进有岗位文案
     "未知1": "未知1（有粗略业务描述）",
     "未知2": "未知2（联网检索无岗位）",
+    "双选会名单": "本场双选会名单",
+    "企业档案": "企业档案",
 }
 
 
@@ -1342,6 +1659,10 @@ def source_class(company, jobs):
     js = str(company.get("jobSource") or "").strip()
     if js == "校招公告":
         return "campus", "校招公告"
+    if js == "双选会名单":
+        return "roster", "本场双选会名单"
+    if js == "企业档案":
+        return "archive", "企业档案"
     if js and js != "未知":
         return "other", _SOURCE_LABEL.get(js, js)
     for j in (jobs or [])[:5]:
@@ -1486,10 +1807,13 @@ def _apply_hard_constraints(companies, raw_profile):
         keep = {}
         for name, c in companies.items():
             if conds["drop_training"] and hard_filter.is_training_biz(c):
-                dropped.append({"name": name, "why": "教培类（学生未选择接受）"})
+                dropped.append({"name": name, "why": "教培类（学生未选择接受）",
+                                "category": "hard_conflict"})
                 continue
             if not hard_filter.match(c, conds["hard"]):
-                dropped.append({"name": name, "why": "不满足硬约束：" + (conds["raw_text"] or "")})
+                dropped.append({"name": name,
+                                "why": "不满足硬约束：" + (conds["raw_text"] or ""),
+                                "category": "hard_conflict"})
                 continue
             keep[name] = c
         companies = keep
@@ -1582,6 +1906,8 @@ def _prefetch_fit(companies, llm, enrich, v42, profile):
     """
     fit_rows = []
     for name, c in companies.items():
+        if ((c.get("_fair_roster") or {}).get("allow_infer") is False):
+            continue
         m0 = llm.get(name) or {}
         st0 = m0.get("state", "miss")
         if (st0 == "miss" and str(c.get("jobSource") or "") in ("未知1", "未知2")
@@ -1644,7 +1970,8 @@ def _inferred_text(state, fit, fit_info, basis, fj, evsuf, jobs, js, src_label,
                 "没有与%s明确对得上的；%s%s。方向不确定，值得问一句。"
                 % (len(jobs), src_label, intended_ask,
                    basis or "主营与意向只是沾边", evsuf))
-    lead = ("库里没有具体岗位公告，仅有粗略业务描述；" if js == "未知1"
+    lead = ("企业档案未列出具体岗位原文；" if js == "企业档案" else
+            "库里没有具体岗位公告，仅有粗略业务描述；" if js == "未知1"
             else "联网检索未取得该单位的具体岗位公告；")
     return ("%s%s%s。可能与%s沾边，建议问一句是否招。"
             % (lead, basis or "主营与意向只是沾边", evsuf, fj))
@@ -2201,6 +2528,291 @@ def rejudge_profile(profile_doc, names=None, workers=10, batch=8):
     return len(rows)
 
 
+def _canon(obj):
+    return json.dumps(obj, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), default=str)
+
+
+def _archive_fp(fair_id, names=None):
+    """实际会被本场匹配读到的共享档案指纹（company_jobs 中同名企业行 + 增补档案文件）。"""
+    ns = roster_store.get_names(fair_id) if fair_id else []
+    target = set(ns) if ns else None
+    if names is not None:
+        target = set(names) if names else None
+    if not repository.table_exists(DB, "company_jobs"):
+        rows = []
+    else:
+        with repository.connect(DB) as con:
+            rows = con.execute(
+                "SELECT name,item_json FROM company_jobs ORDER BY name").fetchall()
+    items = [[r[0], hashlib.blake2b(str(r[1] or "").encode("utf-8"),
+                                    digest_size=10).hexdigest()]
+             for r in rows if target is None or r[0] in target]
+    files = []
+    for path in (ENRICH_DB, V42_DB):
+        try:
+            st = os.stat(path)
+            files.append([os.path.basename(path), st.st_size, int(st.st_mtime)])
+        except OSError:
+            files.append([os.path.basename(path), 0, 0])
+    return hashlib.blake2b(_canon([items, files]).encode("utf-8"),
+                           digest_size=12).hexdigest()
+
+
+def input_fingerprint(fair_id, profile_doc=None):
+    """一次匹配的全部输入指纹：本场岗位文本、名单元数据、实际档案版本、画像、规则。
+
+    缓存 key 只比 updated_at 会漏掉「名单岗位改了但画像没动」「档案补了但
+    名单没动」；这里把真正参与匹配的输入都折进去，任一变化旧结果即失效。
+    """
+    fid = str(fair_id or "").strip()
+    doc = profile_doc if isinstance(profile_doc, dict) else {}
+    parts = {
+        "fair_id": fid,
+        "roster_fp": roster_store.positions_fp(fid) if fid else "",
+        "meta_fp": roster_store.meta_fp(fid) if fid else "",
+        "archive_fp": _archive_fp(fid) if fid else "",
+        "profile_fp": cache_guard.profile_fp(doc) if doc else "",
+        "profile_doc_fp": (hashlib.blake2b(_canon(doc).encode("utf-8"),
+                                           digest_size=12).hexdigest()
+                           if doc else ""),
+        "code_fp": cache_guard.build_fp(),
+        "match_ctx": match_context(),
+        "roster_schema": roster_store.schema_status()["state"] if fid else "",
+        "job_mode": roster_store.job_mode(fid) if fid else "",
+    }
+    parts["input_fp"] = hashlib.blake2b(
+        _canon(parts).encode("utf-8"), digest_size=12).hexdigest()
+    return parts
+
+
+_ROSTER_BG_FIELDS = ("industry", "nature", "city", "province", "scale_tier",
+                     "biz_scope", "segment", "ind_code", "non_enterprise",
+                     "rank_tier", "growth_tier", "data_src")
+
+
+def _fair_roster_jobs(rec, fair_id):
+    """把 positions_json 记录转成本场岗位对象；不携带外部档案的职责/薪资/门槛。"""
+    fair_id = str(fair_id or "").strip()
+    if rec and roster_store.record_identity_errors(fair_id, rec):
+        return []
+    out = []
+    for j in ((rec or {}).get("jobs") or []):
+        if not isinstance(j, dict):
+            continue
+        title = str(j.get("title") or "").strip()
+        if not title:
+            continue
+        out.append({
+            "title": title,
+            "raw_title": str(j.get("raw") or title),
+            "job_source_kind": "双选会名单",
+            "roster_kind": str(j.get("kind") or "named"),
+            "source": str(j.get("source") or ""),
+            "source_event_id": fair_id,
+            "source_row": j.get("source_row"),
+            "source_rows": list(j.get("source_rows") or []),
+            "source_line": j.get("source_line"),
+        })
+    return out
+
+
+def _fair_archive_jobs(shared_jobs, rec, fair_id):
+    """档案模式岗位对象：共享档案实岗标「企业档案」，推断岗标「推断岗位 · 待确认」。
+
+    只读共享档案，deepcopy 后标注来源，不原地改共享对象/DB；档案缺失时回退
+    本场记录里的岗位并统一标「企业档案」。
+    """
+    fair_id = str(fair_id or "").strip()
+    rec_kinds = {}
+    if rec and not roster_store.record_identity_errors(fair_id, rec):
+        for j in (rec.get("jobs") or []):
+            if isinstance(j, dict):
+                t = str(j.get("title") or "").strip()
+                if t:
+                    rec_kinds[t] = str(j.get("kind") or "named")
+    src = [j for j in (shared_jobs or []) if isinstance(j, dict)]
+    if not src:
+        out = []
+        for j in _fair_roster_jobs(rec, fair_id):
+            nj = dict(j)
+            nj["job_source_kind"] = "企业档案"
+            nj["source_label"] = "企业档案"
+            out.append(nj)
+        return out
+    out = []
+    for j in src:
+        title = str(j.get("title") or "").strip()
+        if not title:
+            continue
+        nj = copy.deepcopy(j)
+        nj["title"] = title
+        nj["raw_title"] = str(j.get("raw_title") or j.get("raw") or title)
+        if str(j.get("job_source_kind") or "") == INFER_JOB_KIND:
+            nj["job_source_kind"] = INFER_JOB_KIND
+            nj["source_label"] = "推断岗位 · 待确认"
+            nj["roster_kind"] = "inferred"
+        else:
+            nj["job_source_kind"] = "企业档案"
+            nj["source_label"] = "企业档案"
+            nj["roster_kind"] = rec_kinds.get(title, "named")
+        nj["source_event_id"] = fair_id
+        nj.setdefault("source", "")
+        out.append(nj)
+    return out
+
+
+def _fair_roster_view(companies, llm, profile, raw_profile=None, enrich=None):
+    """明确场次且有名单：枚举名单企业，用本场岗位原文建只在内存存在的视图。
+
+    共享档案只借企业背景字段（显式允许清单，不回写共享对象/DB），岗位一律以本场
+    名单为准；没有共享档案但增补库有同名背景的，同样只借背景字段（archive_linked
+    仍为 False）；都没有的企业也建一个空壳进入逐家判断。旧 llm_match 结论对
+    本场无效，统一给中性 inferred，让证据层按本场岗位 + 当前画像现算。
+
+    严格上下文下：已登记但未发名单 -> not_ready；已发名单但无岗位、坏 JSON、
+    污染记录都不回退旧模式，逐企业按「资料待补」处理。
+    """
+    fair_id = str((profile or {}).get("fair_id") or "").strip()
+    strict = match_context() == "strict"
+    if not fair_id:
+        return companies, llm, {"active": False, "fair_id": fair_id,
+                                "names": [], "positions": {}}
+    if strict and not roster_store.has_event(fair_id):
+        raise ValueError("场次未登记：%s" % fair_id)
+    names = roster_store.get_names(fair_id)
+    if not names:
+        info = {"active": False, "fair_id": fair_id, "names": [], "positions": {}}
+        if strict:
+            info.update(not_ready=True, state="no_roster",
+                        reason="本场名单尚未发布")
+        return companies, llm, info
+    read = roster_store.positions_read(fair_id)
+    corrupt = set(read.get("corrupt") or [])
+    pos_map, quarantined = {}, {}
+    for _n, _rec in (read.get("records") or {}).items():
+        errs = roster_store.record_identity_errors(fair_id, _rec)
+        if errs:
+            quarantined[_n] = errs
+        else:
+            pos_map[_n] = _rec
+    if not pos_map and not strict:
+        # 历史名单（功能上线前只导入企业名、没有任何岗位记录）：旧兼容上下文
+        # 不做本场岗位覆盖，回到原有档案匹配 + apply_roster 按名单收口。
+        return companies, llm, {"active": False, "legacy_roster": True,
+                                "fair_id": fair_id, "names": list(names),
+                                "positions": {}}
+    mode = roster_store.job_mode(fair_id) or "event_jobs"
+    allow_infer = mode == "archive_infer"
+    pfp = cache_guard.profile_fp(profile)
+    view, new_llm, archive_names = {}, {}, set()
+    for name in names:
+        if name in view:
+            continue
+        shared = companies.get(name)
+        archive_linked = shared is not None
+        bg = shared if archive_linked else (enrich or {}).get(name)
+        c = {
+            "name": name, "industry": "未知", "nature": "未知", "city": "未知",
+            "province": "", "scale_tier": "未知", "biz_scope": "", "segment": "",
+            "jobSource": "未知", "jobEvidence": "本场名单企业（共享库无档案）",
+            "source": "", "date": "未知", "jobs": [], "ind_code": "",
+            "non_enterprise": 0, "rank_tier": "", "growth_tier": "",
+            "data_src": "",
+        }
+        if bg:
+            if archive_linked:
+                archive_names.add(name)
+            for k in _ROSTER_BG_FIELDS:
+                if k in bg and bg[k] not in (None, ""):
+                    c[k] = copy.deepcopy(bg[k])
+            if not c.get("data_src") and bg.get("_src"):
+                c["data_src"] = bg["_src"]
+        rec = pos_map.get(name) or {}
+        src = rec.get("source") if isinstance(rec.get("source"), dict) else {}
+        if allow_infer:
+            jobs = _fair_archive_jobs((shared or {}).get("jobs") if shared else None,
+                                      rec, fair_id)
+        else:
+            jobs = _fair_roster_jobs(rec, fair_id)
+        placeholders = list(rec.get("placeholders") or []) if rec else []
+        isolated = (not rec) and (name in corrupt or name in quarantined)
+        c["_fair_roster"] = {
+            "fair_id": fair_id,
+            "mode": mode,
+            "allow_infer": allow_infer,
+            "archive_linked": archive_linked,
+            "has_positions_record": bool(rec),
+            "source": dict(src),
+            "raw": str(rec.get("raw") or ""),
+            "raw_lines": list(rec.get("raw_lines") or []),
+            "jobs": jobs,
+            "placeholders": placeholders,
+            "generic": list(rec.get("generic") or []),
+            "conflicts": list(rec.get("conflicts") or []),
+            "meta": dict(rec.get("meta") or {}),
+            "isolated": isolated,
+        }
+        c["jobs"] = jobs
+        if allow_infer:
+            c["jobSource"] = "企业档案"
+            if jobs:
+                c["jobEvidence"] = "企业档案岗位（企业档案来源，非当场公布原文）"
+            elif placeholders:
+                c["jobEvidence"] = "企业档案仅有占位内容，岗位资料待补"
+            elif archive_linked or rec:
+                c["jobEvidence"] = "企业档案未列出该企业岗位（企业档案来源）"
+            else:
+                c["jobEvidence"] = "共享库无该企业档案（企业档案来源）"
+            if shared:
+                c["source"] = str(shared.get("source") or src.get("url")
+                                  or src.get("source") or "")
+                c["date"] = str(shared.get("date") or src.get("starts_at")
+                                 or src.get("date") or "")
+            elif src:
+                c["source"] = str(src.get("url") or src.get("source") or "")
+                c["date"] = str(src.get("starts_at") or src.get("date") or "")
+            else:
+                c["source"] = ""
+                c["date"] = ""
+        else:
+            if jobs:
+                c["jobSource"] = "双选会名单"
+                c["jobEvidence"] = "本场双选会名单岗位原文"
+            else:
+                c["jobSource"] = "未知"
+                if placeholders:
+                    c["jobEvidence"] = "本场名单仅有占位内容，岗位资料待补"
+                elif rec:
+                    c["jobEvidence"] = "本场名单未列该企业岗位"
+                elif isolated:
+                    c["jobEvidence"] = "本场名单该企业岗位记录损坏或场次不一致，已隔离待补"
+                else:
+                    c["jobEvidence"] = "本场名单未提供该企业岗位文本"
+            if src:
+                c["source"] = str(src.get("url") or src.get("source") or "")
+                c["date"] = str(src.get("starts_at") or src.get("date") or "")
+            else:
+                c["source"] = ""
+                c["date"] = ""
+        view[name] = c
+        old = llm.get(name) or {}
+        _real_jobs = [j for j in jobs
+                      if str(j.get("job_source_kind") or "") != INFER_JOB_KIND]
+        new_llm[name] = {
+            "state": "inferred",
+            "priority": int(old.get("priority") or 1),
+            "matched_jobs": [], "reason": "", "gaps": [], "verify_question": "",
+            "has_jd": bool(_real_jobs), "profile_fp": pfp,
+            "_roster_neutral": True,
+        }
+    return view, new_llm, {"active": True, "fair_id": fair_id,
+                           "names": list(names), "positions": pos_map,
+                           "mode": mode, "allow_infer": allow_infer,
+                           "archive_names": sorted(archive_names),
+                           "quarantined": sorted(set(quarantined) | (corrupt & set(names)))}
+
+
 def load_inputs(profile_override=None):
     """装载段：读库、并档案、硬约束过滤、建语义/推断缓存、算权重。
 
@@ -2267,6 +2879,23 @@ def load_inputs(profile_override=None):
     if _promoted:
         print("[llm_match] %d 条无指纹的旧 miss 降为 inferred，按当前画像重判" % _promoted)
 
+    if profile.get("fair_id"):
+        companies, llm, _roster_info = _fair_roster_view(
+            companies, llm, profile, raw_profile=raw_profile, enrich=enrich)
+        if _roster_info.get("active"):
+            print("[本场名单] %s：按名单枚举 %d 家，本场有岗位原文 %d 家"
+                  % (_roster_info["fair_id"], len(_roster_info["names"]),
+                     sum(1 for r in _roster_info["positions"].values()
+                         if r.get("jobs") or r.get("placeholders"))))
+        elif _roster_info.get("not_ready"):
+            print("[本场名单] %s：%s" % (_roster_info["fair_id"],
+                                       _roster_info.get("reason") or "未就绪"))
+    else:
+        _roster_info = {"active": False, "fair_id": "", "names": [], "positions": {}}
+    _allow_infer = (_roster_info.get("allow_infer", True)
+                    if _roster_info.get("active") else True)
+    _job_mode = _roster_info.get("mode") or ""
+
     companies, _dropped, _conds = _apply_hard_constraints(companies, raw_profile)
     companies, _miss_names = _drop_miss(companies, llm)
     companies, _campus_names = _drop_campus_unfit(companies, llm)
@@ -2315,7 +2944,13 @@ def load_inputs(profile_override=None):
     # v18：未知1（有粗略业务描述）/ 未知2（联网检索仍无岗）两类「无具体岗」
     # 企业，匹配端一视同仁，交给大模型按学生当前勾选的意向岗位判断可能招什么。
     # 结果按 (意向岗位 + 企业清单指纹) 缓存，模型不可用时退回中性话术。
-    unknown_map = unknown_infer.build_map(list(companies.values()), _intended)
+    # 本场公布岗位原文模式（event_jobs）禁止新增推断岗位：不调用、不采用该结果。
+    if _allow_infer:
+        _unknown_input = [c for c in companies.values()
+                          if ((c.get("_fair_roster") or {}).get("allow_infer") is not False)]
+        unknown_map = unknown_infer.build_map(_unknown_input, _intended)
+    else:
+        unknown_map = {}
     W = weights_from(raw_profile)
     # 本场口径必须在生成问句之前覆盖：booth / headcount / application 只认
     # 名单自带的这一场，名单里没写就留空，不从全局 booths.json 或上一场继承。
@@ -2370,6 +3005,9 @@ def load_inputs(profile_override=None):
         '_fit_map': _fit_map,
         '_dom_kw': _dom_kw,
         '_dom_fields': _dom_fields,
+        '_roster_info': _roster_info,
+        '_allow_infer': _allow_infer,
+        '_job_mode': _job_mode,
     }
 
 
@@ -2400,6 +3038,8 @@ class MatchCtx:
     profile: dict
     unknown_map: dict
     v42: dict
+    _allow_infer: bool = True
+    _job_mode: str = ""
 
     @classmethod
     def from_st(cls, st):
@@ -2450,6 +3090,7 @@ class RowPrep:
     notes_final: list = field(default_factory=list)
     dir_hit: list = field(default_factory=list)
     fbrow: dict = field(default_factory=dict)
+    allow_infer: bool = True
 
 
 def _growth_flag_of(c, erec):
@@ -2470,6 +3111,8 @@ def _row_intake(ctx, name, c, guard, jobs, inferred):
     （清单不齐全，保留并提示现场确认）区别对待的口径在这里落字。
     """
     prep = RowPrep()
+    prep.allow_infer = (bool(getattr(ctx, "_allow_infer", True))
+                        and ((c.get("_fair_roster") or {}).get("allow_infer") is not False))
     prep.growth_flag = _growth_flag_of(c, ctx.enrich.get(name) or {})
     prep.jobs = jobs
     prep.inferred = inferred
@@ -2481,10 +3124,12 @@ def _row_intake(ctx, name, c, guard, jobs, inferred):
                          or prep.ask_jobs)
     # 0 岗且来源不保证齐全的，全部交给 unknown_infer 判过；这三种来源都算
     # 「没有岗位公告」，不能只认 未知1/未知2（「未知」这一批曾因此掉进模板兜底）。
-    prep.unknown = prep.js in unknown_infer.NO_JOB_SOURCES and not jobs
-    prep.u = ctx.unknown_map.get(name) or {}
-    prep.likely = [t for t in (prep.u.get("likely") or [])
-                   if t in (ctx.profile.get("intended_jobs") or [])][:2]
+    # 本场公布岗位原文模式（allow_infer=False）禁止该推断分支。
+    prep.unknown = prep.allow_infer and prep.js in unknown_infer.NO_JOB_SOURCES and not jobs
+    prep.u = (ctx.unknown_map.get(name) or {}) if prep.allow_infer else {}
+    prep.likely = ([t for t in (prep.u.get("likely") or [])
+                    if t in (ctx.profile.get("intended_jobs") or [])][:2]
+                   if prep.allow_infer else [])
     prep.ask_x = "、".join(prep.likely) if prep.likely else prep.intended_ask
     return prep
 
@@ -2499,7 +3144,7 @@ def _fit_verdict(ctx, name, c, prep, state):
     """
     fit_info = {"fit": "ask", "jobs": [], "evidence": [], "basis": "",
                 "note": "", "via": "fallback"}
-    if state == "inferred":
+    if state == "inferred" and getattr(prep, "allow_infer", True):
         # 优先用并发预取结果；粗筛没覆盖到的（原 hit 被 guard 降级成 inferred
         # 等）才单条补判，补齐后照样进缓存。
         fit_info = ctx._fit_map.get(name) or fit_one(
@@ -2539,6 +3184,32 @@ def _infer_pack(ctx, name, c, ev, prep):
     """
     profile_intended = list(ctx.profile.get("intended_jobs") or [])
     m_eff = ev["m_eff"]
+    if not getattr(prep, "allow_infer", True):
+        # 本场公布岗位原文模式：大模型只负责理解岗位，不负责创造岗位。
+        # 只用品名原文/中性问法，绝不调用/采用模型新增岗位名或推断配对。
+        live_titles = list(dict.fromkeys(
+            str(j.get("title") or "").strip() for j in (prep.jobs or [])
+            if str(j.get("title") or "").strip()))
+        if live_titles:
+            infer_text = ("本场名单列出了 %d 个岗位（%s），暂未与你的方向明确对上；"
+                          "可现场向企业确认具体工作内容与专业要求。"
+                          % (len(live_titles), "、".join(live_titles[:3])))
+            ask_question = ("请问本场列出的「%s」等岗位是否接受我这个方向？"
+                            % "、".join(live_titles[:2]))
+        else:
+            fr = (c or {}).get("_fair_roster") or {}
+            if fr.get("placeholders"):
+                infer_text = ("本场名单仅有占位内容，岗位资料待补，未检查全部岗位；"
+                              "不代表企业不招，建议现场向企业核实。")
+            else:
+                infer_text = ("本场名单未提供该企业岗位原文，岗位资料待补；"
+                              "不代表企业不招，建议现场向企业核实。")
+            ask_question = "请问今年招哪些岗位、是否接受我这个方向？"
+        qs = _questions(ev["gaps"], ctx.W, m_eff["state"], "ask", infer_text,
+                        ask_question,
+                        (ctx.profile or {}).get("field_priorities") or ())
+        prep.exp_pass = []
+        return infer_text, ask_question, qs, [], [], []
     # 方案一的 basis 里已经写了岗位名（「业务链条上设自动化工程师、控制工程师这类岗」），
     # 再跟一句「（模型据此认为对口的是：同两个岗名）」就是同义反复。所以
     # 「等于意向原词」和「basis 里已出现」的都不再重复展示。
@@ -2688,6 +3359,11 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
     # reason / check_notes / guard / questions / provenance 等行级字段，
     # 改一处要同步多处。这里只写 decision；前端在数据入口一次性展开为
     # 运行时视图（hydrateDecision），下游逻辑照旧读平铺字段，DOM 不变。
+    _roster_only = _roster_name_only(c)
+    _fair_fr = c.get("_fair_roster") if isinstance(c.get("_fair_roster"), dict) else {}
+    _fair_mode = str(_fair_fr.get("mode") or "event_jobs") if _fair_fr else ""
+    _archive_mode = _fair_mode == "archive_infer"
+    _llm_via = (prep.fit_info.get("via") == "llm") or (prep.u.get("via") == "llm")
     _d_reason = (
         (prep.u.get("reason") or "按行业与主营业务判断，未查到具体岗位公告，建议现场确认。")
         if prep.unknown else
@@ -2720,13 +3396,13 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
     # 与信息缺口不同：按「这个学生的专业/经历 × 这家的 JD 写法」算出来的
     # 「该不该投、会不会被卡」。纯规则填空，零模型消耗，只问网上查不到的。
     _adv_qs = advice_q.build(ctx.profile or {}, c, list(_dedup(m_eff["matched_jobs"])))
-    decisions_q = _edge_qs + _adv_qs + prep.qs[:2] + ([{"q": _d_verify, "priority": 0,
-                                      "infer": False, "kind": "verify",
-                                      "why": "模型给出的待核实问句"}]
-                                     if _d_verify else [])
-    # 统一按优先级取前 3：能决定投不投的（有限对口 / 专业卡边 / 没实习 / 经验卡边）
-    # 排在作息、招聘量这类信息缺口前面；verify 垫底，挤掉也不可惜。
-    decisions_q.sort(key=lambda q: -int(q.get("priority") or 0))
+    _verify_qs = ([{"q": _d_verify, "priority": 0, "infer": False, "kind": "verify",
+                    "why": "模型给出的待核实问句"}] if _d_verify else [])
+    # 合并前不截断：先按主题/岗位/实际决策去重，再按档位与优先级取前三；
+    # 具体名额缺口存在时，泛化的招聘量建议会被去重掉。
+    decisions_q = _merge_questions(
+        _edge_qs + _adv_qs + prep.qs + _verify_qs,
+        (ctx.profile or {}).get("field_priorities") or ())
     decision = {
         "state": prep.state_final,
         "original_state": guard["original_state"],
@@ -2789,7 +3465,13 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
         # 只留真实岗位名证据）。前端当前画像未改动时直接采信这份，本地重算只
         # 兜底「学生现场改勾选」场景——消除前后端各算一套的打架（2026-11-16）。
         "intent_matches_backend": ([{"intent": it, "job": t, "via": "backend",
-                                     "reason": "后端语义对齐：与「%s」同类（真实岗位名证据）" % it}
+                                     "reason": (("本场列有「%s」岗（名单仅列岗位名称，"
+                                                 "未核实 JD/学历/待遇）" % t)
+                                                if _roster_only else
+                                                (("企业档案列有「%s」岗（企业档案来源，非当场公布原文，"
+                                                  "未核实 JD/学历/待遇，现场核实）" % t)
+                                                 if _archive_mode else
+                                                 "后端语义对齐：与「%s」同类（真实岗位名证据）" % it))}
                                     for t, it in ev["aligned_all"] if t in set(ev["real"])]
                                    if prep.state_final == "hit" else []),
         # 推断命中对（2026-11-17 用户要求）：与真实命中同一箭头格式，但显式
@@ -2799,14 +3481,27 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
               "exp": (t in _exp_set or it in _exp_set),
               "reason": ("你实习/竞赛做过这条线，与专业无关也放行，不按专业复检"
                          if (t in _exp_set or it in _exp_set) else
-                         "大模型按主营业务推断可能招（非招聘公告原文），现场核实")}
+                         (("本场列有「%s」岗（名单仅列岗位名称），按岗位名称与意向"
+                           "规则对齐推断，现场核实" % t) if _roster_only else
+                          ("企业档案中的推断岗位 · 待确认：按企业档案主营业务推断"
+                           "可能招「%s」（非招聘公告原文），现场核实" % t)
+                          if _archive_mode else
+                          ("大模型按主营业务推断可能招（非招聘公告原文），现场核实"
+                           if _llm_via else
+                           "按主营业务与岗位名称规则推断可能招（非招聘公告原文），现场核实")))}
              for t, it in prep.pairs]
             # 有限对口（行业码 edge）的推断对：照样算命中、照样显示岗位名，
             # 只是名次沉到队尾、理由写明「复检判有限对口」。2026-11-18 用户
             # 口径：推断岗也能当命中，不显示就没法定位判断依据。
             + [{"intent": it, "job": t, "via": "infer", "weak": True,
-                "reason": ("大模型按主营业务推断可能招（非招聘公告原文）；"
-                           "复检判有限对口，已排到队尾，现场核实")}
+                "reason": (("本场列有「%s」岗（名单仅列岗位名称）；复检判有限对口，"
+                            "已排到队尾，现场核实" % t) if _roster_only else
+                           (("企业档案中的推断岗位 · 待确认：按企业档案主营业务推断"
+                             "可能招「%s」（非招聘公告原文）；复检判有限对口，"
+                             "已排到队尾，现场核实" % t) if _archive_mode else
+                            ("大模型按主营业务推断可能招（非招聘公告原文）；"
+                             "复检判有限对口，已排到队尾，现场核实" if _llm_via else
+                             "按主营业务与岗位名称规则判有限对口，已排到队尾，现场核实")))}
                for t, it in prep.soft_pairs]),
         "hit_total": len(prep.hits_all), "miss_total": len(prep.misses_all),
         "job_title_total": prep.title_total,
@@ -2816,7 +3511,8 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
         # 非校招企业联网补采的主营范围 / 主要产品（只展示，不进打分）。
         # 报告里以「大模型判断依据：……」一句呈现，解释模型凭什么判断它可能招什么。
         "biz_scope": c.get("biz_scope", ""),
-        "llm_basis": (("大模型判断依据：" + str(c["biz_scope"]).strip())
+        "llm_basis": ((("大模型判断依据：" if _llm_via else "企业主营背景资料：")
+                       + str(c["biz_scope"]).strip())
                       if (str(c.get("biz_scope") or "").strip() and prep.js != "校招公告")
                       else ""),
         "infer_likely": (prep.fit_info["jobs"] or prep.likely),
@@ -2844,8 +3540,8 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
         # 单独给页面标注来源，绝不进 job_titles / 命中判定（见 _clean_jobs）。
         "inferred_jobs": [str(j.get("title") or "") for j in prep.inferred
                           if j.get("title")][:20],
-        "inferred_job_notice": (("另有 %d 个岗位为大模型按主营业务推断（非招聘公告原文），"
-                                 "仅作现场提问参考" % len(prep.inferred))
+        "inferred_job_notice": (("另有 %d 个推断岗位 · 待确认（大模型按主营业务推断，"
+                                 "非招聘公告原文），仅作现场提问参考" % len(prep.inferred))
                                 if prep.inferred else ""),
         # 岗位层级分布 + 只差层级被挡下的岗位（主管 / 资深 / 经理）。
         # 只展示、只影响「算不算对口」，不进 calcOne 打分。
@@ -2889,6 +3585,208 @@ def _compose_row(ctx, name, c, ev, prep, m, sector=None):
     }
 
 
+def _roster_job_rows(c, prep, ev):
+    """逐岗判断（内部留档）：本场每个岗位名 + 来源 + 判定。"""
+    fr = (c or {}).get("_fair_roster") or {}
+    raw_jobs = fr.get("jobs") or []
+    if not raw_jobs:
+        return []
+    real = set(ev.get("real") or []) if ev else set()
+    lvl = {str(p.get("job") if isinstance(p, dict) else p)
+           for p in (ev.get("lvl_blocked") or [])} if ev else set()
+    dropped = set(ev.get("dropped_jobs") or []) if ev else set()
+    denied = {str(p[0]) for p in (ev.get("hv_denied") or []) if p} if ev else set()
+    asks = {}
+    for a in ((ev or {}).get("asks") or []):
+        if isinstance(a, dict) and a.get("job") and a["job"] not in asks:
+            asks[a["job"]] = str(a.get("kind") or "verify")
+    clean_titles = {str(j.get("title") or "").strip()
+                    for j in ((prep.jobs if prep else []) or [])}
+    out = []
+    for j in raw_jobs:
+        t = str(j.get("title") or "").strip()
+        if not t:
+            continue
+        kind = str(j.get("roster_kind") or "named")
+        if t in real:
+            verdict = "hit"
+        elif t in lvl:
+            verdict = "level_blocked"
+        elif t in denied:
+            verdict = "review_denied"
+        elif t in dropped:
+            verdict = "different_function"
+        elif t in asks:
+            verdict = "ask:" + asks[t]
+        elif t not in clean_titles:
+            verdict = "filtered_non_job"
+        elif kind == "generic":
+            verdict = "generic_verify"
+        else:
+            verdict = "not_matched"
+        out.append({
+            "title": t,
+            "raw": str(j.get("raw_title") or t),
+            "kind": kind,
+            "verdict": verdict,
+            "source": str(j.get("source") or ""),
+            "source_row": j.get("source_row"),
+            "source_rows": list(j.get("source_rows") or []),
+            "source_line": j.get("source_line"),
+            "evidence_strength": ("roster_job_name" if verdict == "hit"
+                                  else ("ask" if verdict.startswith("ask:") or
+                                        verdict in ("generic_verify", "level_blocked")
+                                        else "none")),
+        })
+    return out
+
+
+def _roster_judge_record(name, c, prep, ev, category, why="", subs=None,
+                         in_rank=False):
+    fr = (c or {}).get("_fair_roster")
+    if not fr:
+        return None
+    if fr.get("mode") == "archive_infer":
+        return None
+    placeholders = []
+    for p in (fr.get("placeholders") or []):
+        if not isinstance(p, dict):
+            continue
+        placeholders.append({
+            "title": p.get("title"), "raw": p.get("raw"), "kind": "placeholder",
+            "verdict": "placeholder",
+            "source": p.get("source"), "source_row": p.get("source_row"),
+            "source_line": p.get("source_line"),
+            "why": "占位内容，岗位资料待补；不能据此认定已检查全部岗位或确认无岗",
+        })
+    m_eff = (ev or {}).get("m_eff") or {}
+    return {
+        "name": name,
+        "fair_id": fr.get("fair_id"),
+        "category": category,
+        "why": why or "",
+        "reasons": list(subs or []),
+        "in_rank": bool(in_rank),
+        "archive_linked": bool(fr.get("archive_linked")),
+        "has_positions_record": bool(fr.get("has_positions_record")),
+        "source": dict(fr.get("source") or {}),
+        "raw": str(fr.get("raw") or ""),
+        "raw_lines": list(fr.get("raw_lines") or []),
+        "jobs": _roster_job_rows(c, prep, ev),
+        "placeholders": placeholders,
+        "generic": list(fr.get("generic") or []),
+        "conflicts": list(fr.get("conflicts") or []),
+        "matched_jobs": list((ev or {}).get("real") or []),
+        "state": str(m_eff.get("state") or (prep.state_final if prep else "")),
+        "evidence_strength": ("roster_job_name" if (ev or {}).get("real") else "none"),
+        "evidence_boundary": ("仅支持本场名单列出该岗位；不推出专业可投、人数、"
+                              "薪资或详细要求"),
+    }
+
+
+def _roster_judge_from_record(name, rec, fair_id, category, why="", subs=None,
+                              archive_linked=False):
+    """硬约束阶段已被移出 companies 的名单企业：用已落库的岗位记录补逐岗留档。"""
+    rec = rec or {}
+    jobs = _fair_roster_jobs(rec, fair_id) if rec else []
+    return {
+        "name": name, "fair_id": fair_id, "category": category,
+        "why": why or "", "reasons": list(subs or []), "in_rank": False,
+        "archive_linked": bool(archive_linked),
+        "has_positions_record": bool(rec),
+        "source": dict(rec.get("source") or {}) if isinstance(rec.get("source"), dict) else {},
+        "raw": str(rec.get("raw") or ""),
+        "raw_lines": list(rec.get("raw_lines") or []),
+        "jobs": [{
+            "title": j.get("title"), "raw": j.get("raw_title") or j.get("title"),
+            "kind": j.get("roster_kind") or "named",
+            "verdict": "hard_conflict_not_evaluated",
+            "source": j.get("source") or "", "source_row": j.get("source_row"),
+            "source_rows": list(j.get("source_rows") or []),
+            "source_line": j.get("source_line"),
+            "evidence_strength": "none",
+        } for j in jobs],
+        "placeholders": [
+            {"title": p.get("title"), "raw": p.get("raw"), "kind": "placeholder",
+             "verdict": "placeholder", "source": p.get("source"),
+             "source_row": p.get("source_row"), "source_line": p.get("source_line"),
+             "why": "占位内容，岗位资料待补；不能据此认定已检查全部岗位或确认无岗"}
+            for p in (rec.get("placeholders") or []) if isinstance(p, dict)
+        ],
+        "generic": list(rec.get("generic") or []),
+        "conflicts": list(rec.get("conflicts") or []),
+        "matched_jobs": [], "state": "excluded",
+        "evidence_strength": "none",
+        "evidence_boundary": "硬约束排除，未进入逐岗方向判断",
+    }
+
+
+def _roster_missing_reason(c, prep):
+    """未进榜名单企业的最终归类：无本场岗位资料 / 无方向匹配 / 待核实。"""
+    fr = (c or {}).get("_fair_roster") or {}
+    if fr.get("mode") == "archive_infer":
+        rec_jobs = fr.get("jobs") or []
+        placeholders = fr.get("placeholders") or []
+        real_titles = [str(j.get("title") or "") for j in rec_jobs
+                       if str(j.get("job_source_kind") or "") != INFER_JOB_KIND
+                       and str(j.get("roster_kind") or "") != "inferred"]
+        if not real_titles:
+            if not rec_jobs:
+                if placeholders:
+                    titles = "、".join(str(p.get("title") or "")
+                                      for p in placeholders[:3])
+                    return ("no_roster_jobs",
+                            "企业档案仅有占位内容（%s），岗位资料待补，未检查全部岗位"
+                            % titles, ["占位内容，资料待补"])
+                return ("no_roster_jobs",
+                        "企业档案未提供该企业岗位资料，不代表不招",
+                        ["无企业档案岗位资料"])
+            return ("needs_verify",
+                    "企业档案仅有推断岗位 · 待确认（非招聘公告原文），"
+                    "未命中当前画像，需现场核实",
+                    ["仅推断岗位，待确认"])
+        if not _has_directed_jobs((prep.jobs if prep else []) or []):
+            return ("needs_verify",
+                    "企业档案岗位仅为泛岗/方向不明，需现场核实，不自动算对口",
+                    ["仅泛岗/方向不明，待核实"])
+        return ("no_direction_match",
+                "企业档案所列岗位都不在你的方向上，未命中不进榜（档案保留供核对）",
+                ["方向不匹配"])
+    rec_jobs = fr.get("jobs") or []
+    placeholders = fr.get("placeholders") or []
+    if not rec_jobs:
+        if placeholders:
+            titles = "、".join(str(p.get("title") or "") for p in placeholders[:3])
+            return ("no_roster_jobs",
+                    "本场名单仅有占位内容（%s），岗位资料待补，未检查全部岗位"
+                    % titles, ["占位内容，资料待补"])
+        if not fr.get("has_positions_record"):
+            return ("no_roster_jobs",
+                    "本场名单未提供该企业岗位文本（无本场岗位资料），不代表不招",
+                    ["无本场岗位资料"])
+        return ("no_roster_jobs", "本场名单岗位文本为空（无本场岗位资料），不代表不招",
+                ["无本场岗位资料"])
+    generic_titles = [str(j.get("title") or "") for j in rec_jobs
+                      if str(j.get("roster_kind") or "") == "generic"]
+    named_titles = [str(j.get("title") or "") for j in rec_jobs
+                    if str(j.get("roster_kind") or "") != "generic"]
+    if not named_titles or not _has_directed_jobs((prep.jobs if prep else []) or []):
+        if generic_titles:
+            return ("needs_verify",
+                    "本场仅列出泛岗「%s」，无明确方向，需现场核实，不自动算对口"
+                    % "、".join(generic_titles[:3]),
+                    ["仅泛岗/方向不明，待核实"])
+        if not (prep.jobs if prep else []):
+            return ("needs_verify",
+                    "本场岗位原文未识别到明确岗位名，需向企业核实",
+                    ["岗位原文未识别出岗位名，待核实"])
+        return ("needs_verify", "本场岗位仅为泛岗/不分方向，需现场核实",
+                ["仅泛岗/方向不明，待核实"])
+    return ("no_direction_match",
+            "本场名单里的岗位都不在你的方向上，未命中不进榜（清单保留供核对）",
+            ["方向不匹配"])
+
+
 def match_rows(st):
     """匹配段：逐企业算命中 / 推断 / 复检 / 打分，产出一行行报告。
 
@@ -2927,6 +3825,8 @@ def match_rows(st):
     _bizfit_nofit = []
     # 复检诊断汇总：开发期补词表 / 补采集的依据（写 data/_recheck_diag.json）
     _biz_diag_all = []
+    judge_map = {}
+    st["_roster_judge"] = judge_map
     for name, c in companies.items():
         m = llm.get(name) or {"state": "miss", "priority": 1, "matched_jobs": [],
                               "reason": "", "gaps": [], "verify_question": "", "has_jd": bool(c.get("jobs"))}
@@ -2970,6 +3870,28 @@ def match_rows(st):
         if prep.confirmed:
             prep.qs = [q for q in prep.qs if not q.get("infer")]
 
+        def _mark(category, why="", subs=None):
+            rec = _roster_judge_record(name, c, prep, ev, category, why, subs, False)
+            if rec is not None:
+                judge_map[name] = rec
+            return rec
+
+        # 本场公布岗位原文模式（非档案模式）下，没有可解析岗位的企业（无岗位/
+        # 占位/坏记录/原文被过滤）直接按资料待补留档，不让行业码/主营等判据
+        # 抢先改写成「不招/方向不符」，也不降级为整场推断模式。
+        _fr_row = c.get("_fair_roster") if isinstance(c.get("_fair_roster"), dict) else {}
+        if (_fr_row and _fr_row.get("mode") != "archive_infer"
+                and not prep.jobs
+                and not (prep.fbrow and prep.fbrow.get("result") == "yes")):
+            _ncat, _nwhy, _nsubs = _roster_missing_reason(c, prep)
+            _mark(_ncat, _nwhy, _nsubs)
+            _bizfit_nofit.append({
+                "name": name,
+                "why": _nwhy,
+                "category": _ncat,
+            })
+            continue
+
         # —— 校招公告「没有就是没有」——
         # 校招公告的岗位清单视为齐全：公告里没有对口岗位，就是这家今年（公告范围内）
         # 不招这个方向，不该再以「推断可能招」的口吻出现在报告里。
@@ -2992,10 +3914,13 @@ def match_rows(st):
             # 不然企业悄悄从榜上消失，看不出是公告没有还是主营对不上。
             _bk_why = ("；主营复核：" + (ev["biz_rk"] or {}).get("detail", "")
                        if (ev["biz_rk"] or {}).get("code") == "biz_other" else "")
+            _campus_why = ("校招公告里 %d 个岗位，没有与意向对口的%s；公告视为齐全，不再推断"
+                           % (prep.title_total, _bk_why))
+            _mark("no_direction_match", _campus_why, ["校招公告无对口岗位"])
             _campus_nofit.append({
                 "name": name,
-                "why": ("校招公告里 %d 个岗位，没有与意向对口的%s；公告视为齐全，不再推断"
-                        % (prep.title_total, _bk_why)),
+                "why": _campus_why,
+                "category": "no_direction_match",
                 "sample": [j.get("title", "") for j in prep.jobs][:6],
             })
             continue
@@ -3007,10 +3932,13 @@ def match_rows(st):
         # 真正该去的几家。现场确认招（fbrow=yes）的不在此列：事实，不是推断。
         if (prep.state_final == "inferred" and prep.fit == "no"
                 and not (prep.fbrow and prep.fbrow["result"] == "yes")):
+            _fit_why = ("主营复核判方向不交叉：%s" % prep.basis) if prep.basis \
+                else "主营复核判方向不交叉"
+            _mark("no_direction_match", _fit_why, ["主营方向不交叉"])
             _bizfit_nofit.append({
                 "name": name,
-                "why": ("主营复核判方向不交叉：%s" % prep.basis) if prep.basis
-                       else "主营复核判方向不交叉",
+                "why": _fit_why,
+                "category": "no_direction_match",
             })
             continue
 
@@ -3026,11 +3954,14 @@ def match_rows(st):
             sector_fit.classify(c.get("industry"), _seg, c.get("biz_scope") or ""))
         if (sector_fit.family_of(profile.get("major") or "")
                 and _sector.get("band") == sector_fit.BAND_OTHER):
+            _sec_why = ("名字里带「生物」，主营其实是%s（%s），不是医药这行"
+                        % (_sector.get("label") or "别的行当",
+                           _sector.get("why") or "主营描述如此"))
+            _mark("no_direction_match", _sec_why, ["主营不是医药这一行"])
             _bizfit_nofit.append({
                 "name": name,
-                "why": ("名字里带「生物」，主营其实是%s（%s），不是医药这行"
-                        % (_sector.get("label") or "别的行当",
-                           _sector.get("why") or "主营描述如此")),
+                "why": _sec_why,
+                "category": "no_direction_match",
             })
             continue
 
@@ -3047,10 +3978,13 @@ def match_rows(st):
                            and bool((m or {}).get("matched_jobs")))
         if (_rk_code == "code_out" and not ev.get("real")
                 and prep.state_final != "hit" and not _model_says_hit):
+            _co_why = ("行业码复核判「不是这个方向」，与你的意向不交叉；"
+                       "也没有任何岗位证据，不进榜")
+            _mark("no_direction_match", _co_why, ["行业码判方向不交叉"])
             _bizfit_nofit.append({
                 "name": name,
-                "why": "行业码复核判「不是这个方向」，与你的意向不交叉；"
-                       "也没有任何岗位证据，不进榜",
+                "why": _co_why,
+                "category": "no_direction_match",
             })
             continue
 
@@ -3070,10 +4004,13 @@ def match_rows(st):
         _hv_veto = bool(ev.get("hv_denied")) and not ev.get("real")
         if (_hv_veto
                 and not (prep.fbrow and prep.fbrow["result"] == "yes")):
+            _hv_why = ("复核（企业主营 × 学生专业）判这个岗不对口，已撤下；"
+                       "推断岗不再替你占名次。展位号保留，现场可自行确认。")
+            _mark("no_direction_match", _hv_why, ["复核否决不对口"])
             _bizfit_nofit.append({
                 "name": name,
-                "why": ("复核（企业主营 × 学生专业）判这个岗不对口，已撤下；"
-                         "推断岗不再替你占名次。展位号保留，现场可自行确认。"),
+                "why": _hv_why,
+                "category": "no_direction_match",
             })
             continue
         _has_infer = bool(prep.pairs or prep.soft_pairs)
@@ -3082,17 +4019,34 @@ def match_rows(st):
                 and not _has_infer):
             _real_n = len([j for j in prep.jobs
                            if str(j.get("job_source_kind") or "") != INFER_JOB_KIND])
+            _cat = None
+            if c.get("_fair_roster"):
+                _cat, _cwhy, _csubs = _roster_missing_reason(c, prep)
+                _mark(_cat, _cwhy, _csubs)
+                _why_txt = _cwhy
+            else:
+                _fn_why = ("公告 / 网页里的岗位都不在你的方向上，未命中不进榜"
+                           if _real_n else
+                           "只有推断岗、没有公告原文岗位，不进榜")
+                _why_txt = _fn_why + "（清单保留供核对，可回查是否判定误伤）"
             _bizfit_nofit.append({
                 "name": name,
-                "why": ("公告 / 网页里的岗位都不在你的方向上，未命中不进榜"
-                        if _real_n else
-                        "只有推断岗、没有公告原文岗位，不进榜")
-                       + "（清单保留供核对，可回查是否判定误伤）",
+                "why": _why_txt,
+                "category": _cat or ("no_direction_match" if _real_n else "no_roster_jobs"),
             })
             continue
 
-        rows.append(apply_jd_hits(_compose_row(ctx, name, c, ev, prep, m, sector=_sector),
-                                  c, ctx.profile))
+        _row = apply_jd_hits(_compose_row(ctx, name, c, ev, prep, m, sector=_sector),
+                             c, ctx.profile)
+        _rv = _roster_judge_record(name, c, prep, ev, "in_rank", "", [], True)
+        if _rv is not None:
+            if (not ev.get("real") and not _has_infer
+                    and not _has_directed_jobs(prep.jobs)):
+                _rv["category"] = "needs_verify"
+                _rv["reasons"] = ["泛岗/方向不明，待核实"]
+            _row["roster_evidence"] = _rv
+            judge_map[name] = _rv
+        rows.append(_row)
 
     # 名次只由排序分决定。
 
@@ -3367,7 +4321,7 @@ def rank_sort_key(row):
 
 
 def apply_roster(fair_id, rows, dropped, bizfit_nofit, campus_nofit,
-                 campus_names, miss_names):
+                 campus_names, miss_names, judge=None, roster_info=None):
     """按参会名单收口榜单：只留名单里的企业，并逐条记下没进榜的原因。
 
     名单为空（没导入 / 冷克隆 / 种子库没有这张表）→ 原样返回，`count=0`。
@@ -3376,22 +4330,42 @@ def apply_roster(fair_id, rows, dropped, bizfit_nofit, campus_nofit,
 
     返回 (rows, bizfit_nofit, campus_nofit, campus_names, miss_names, block)；
     block 落到 payload 的 `roster` 段，前端据此说明「本榜只排名单里的 N 家」。
+    可选 judge / roster_info：内部逐企判定留档，用于把未进榜原因分成
+    无本场岗位资料 / 无方向匹配 / 硬条件冲突 / 待核实，并保留逐岗判断。
     """
     names = roster_store.get_names(fair_id)
     block = {"count": 0, "in_rank": 0, "missing": []}
+    if (roster_info or {}).get("not_ready"):
+        block["pending"] = True
+        block["reason"] = (roster_info or {}).get("reason") or "场次未登记"
+        return [], [], [], [], [], block
     if not names:
-        # 正式场次但名单还没发布：不能回退到全库，否则学生会以为这场的
-        # 参会企业就是整库。未登记 fair_id（冷克隆 / 旧画像）仍按旧口径。
-        if roster_store.has_event(fair_id):
+        registered = roster_store.has_event(fair_id)
+        if match_context() == "strict":
+            if not registered:
+                raise ValueError("场次未登记：%s" % fair_id)
+            block["pending"] = True
+            block["reason"] = "本场名单尚未发布"
+            return [], [], [], [], [], block
+        # 兼容上下文：正式场次但名单还没发布仍按 pending；未登记沿用旧口径。
+        if registered:
             block["pending"] = True
             return [], [], [], [], [], block
         return rows, bizfit_nofit, campus_nofit, campus_names, miss_names, block
     keep = set(names)
     notes = roster_store.get_notes(fair_id)
-    why_of = {}
+    judge = judge or {}
+    roster_info = roster_info or {}
+    pos_map = roster_info.get("positions") or {}
+    archive_set = set(roster_info.get("archive_names") or [])
+    dropped_map, why_of, cat_of = {}, {}, {}
+    for it in list(dropped or []):
+        if isinstance(it, dict) and it.get("name"):
+            dropped_map.setdefault(it["name"], it)
     for it in list(dropped or []) + list(bizfit_nofit or []) + list(campus_nofit or []):
         if isinstance(it, dict) and it.get("name") and it["name"] not in why_of:
             why_of[it["name"]] = it.get("why") or "没进榜"
+            cat_of[it["name"]] = it.get("category") or ""
     # 只留了名字、没留理由的那批（excluded_miss）：它们**不是**「库里没资料」，
     # 而是「岗位记录 / 校招公告里没有与你所报方向对口的岗位」。2026-11-18 实测：
     # 132 家名单里 61 家落到这里，页面统一写成「库里没有可用资料，或没匹配上」，
@@ -3408,10 +4382,50 @@ def apply_roster(fair_id, rows, dropped, bizfit_nofit, campus_nofit,
     campus_names = [n for n in (campus_names or []) if n in keep]
     miss_names = [n for n in (miss_names or []) if n in keep]
     in_rank = {r["name"] for r in rows}
-    missing = [{"name": n,
-                "why": why_of.get(n) or notes.get(n) or "库里没有可用资料，或没匹配上"}
-               for n in names if n not in in_rank]
-    block = {"count": len(names), "in_rank": len(in_rank), "missing": missing}
+
+    def _missing_item(n):
+        j = judge.get(n)
+        if j is None and n in dropped_map and registry_has_roster(n):
+            j = _roster_judge_from_record(
+                n, pos_map.get(n), fair_id,
+                dropped_map[n].get("category") or "hard_conflict",
+                dropped_map[n].get("why") or "", [dropped_map[n].get("why") or ""],
+                archive_linked=(n in archive_set))
+        if j is not None and isinstance(j, dict):
+            cat = str(j.get("category") or cat_of.get(n) or "no_roster_jobs")
+            why = j.get("why") or why_of.get(n) or notes.get(n) or "没进榜"
+            if cat == "no_roster_jobs" and notes.get(n):
+                why = notes.get(n)
+            subs = list(j.get("reasons") or [])
+            if not subs and why:
+                subs = [why]
+            return {
+                "name": n, "why": why, "category": cat, "reasons": subs,
+                "in_rank": False,
+                "jobs": j.get("jobs") or [],
+                "placeholders": j.get("placeholders") or [],
+                "source": j.get("source") or {},
+                "raw": j.get("raw") or "",
+                "raw_lines": j.get("raw_lines") or [],
+                "conflicts": j.get("conflicts") or [],
+                "archive_linked": bool(j.get("archive_linked")),
+                "has_positions_record": bool(j.get("has_positions_record")),
+                "evidence_strength": j.get("evidence_strength") or "none",
+                "evidence_boundary": j.get("evidence_boundary") or "",
+            }
+        cat = cat_of.get(n) or ("hard_conflict" if n in dropped_map else
+                                "no_roster_jobs")
+        why = why_of.get(n) or notes.get(n) or "库里没有可用资料，或没匹配上"
+        return {"name": n, "why": why, "category": cat, "reasons": [why],
+                "in_rank": False}
+
+    def registry_has_roster(n):
+        return bool((n in pos_map) or roster_info.get("active"))
+
+    missing = [_missing_item(n) for n in names if n not in in_rank]
+    cats = Counter(m.get("category") or "unknown" for m in missing)
+    block = {"count": len(names), "in_rank": len(in_rank), "missing": missing,
+             "categories": dict(cats)}
     print("  名单口径：名单 %d 家 → 榜单 %d 家，未进榜 %d 家"
           % (len(names), len(in_rank), len(missing)))
     return rows, bizfit_nofit, campus_nofit, campus_names, miss_names, block
@@ -3449,7 +4463,9 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
     # 导致 biz_fit_no 永远 count=0（撤榜企业查不到原因）。
     rows, _bizfit_nofit, _campus_nofit, _campus_names, _miss_names, _roster_block = \
         apply_roster(profile.get("fair_id"), rows, _dropped, _bizfit_nofit,
-                     _campus_nofit, _campus_names, _miss_names)
+                     _campus_nofit, _campus_names, _miss_names,
+                     judge=st.get("_roster_judge") or {},
+                     roster_info=st.get("_roster_info") or {})
     rows.sort(key=rank_sort_key)
     by_booth = sorted([r for r in rows if r["booth"]], key=lambda r: str(r["booth"]))
     booth_pos = {r["name"]: i for i, r in enumerate(by_booth)}
@@ -3458,8 +4474,26 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
         r["rank"] = i + 1
         # 名次理由要能解释「为什么它排在后面」：先给复检分层，再给分数。
         # 只写分数会让人以为 85.2 分 = 对口，实际分数里没有岗位匹配度。
-        _st_txt = {"hit": "有真实 JD 命中", "inferred": "按行业推断待核实",
-                   "miss": "无对口岗位"}.get(r["decision"]["state"], r["decision"]["state"])
+        _state = r["decision"]["state"]
+        _is_roster_row = bool(r.get("roster_evidence"))
+        if _is_roster_row:
+            if _state == "hit":
+                _mj = [str(x) for x in (r.get("decision") or {}).get("matched_jobs") or []][:2]
+                _st_txt = (("本场列有「%s」岗（名单仅列岗位名称，未核实 JD/学历/待遇）"
+                            % "、".join(_mj)) if _mj else
+                           "本场名单仅列岗位名称（未核实 JD/学历/待遇）")
+            elif _state == "inferred":
+                _st_txt = "按本场名单岗位名称暂未确认对口，待现场核实"
+            else:
+                _st_txt = "无对口岗位"
+        else:
+            if (r.get("evidence") or {}).get("jobSource") == "企业档案":
+                _st_txt = {"hit": "企业档案岗位命中（企业档案来源，非当场公布原文）",
+                           "inferred": "按企业档案推断待核实",
+                           "miss": "无对口岗位"}.get(_state, _state)
+            else:
+                _st_txt = {"hit": "有真实 JD 命中", "inferred": "按行业推断待核实",
+                           "miss": "无对口岗位"}.get(_state, _state)
         _t = rank_tier(r)
         if _t == 1:
             # 说清是**哪一道复核**：主营复核（大模型，判 yes/ask/no，判 no 已撤榜）
@@ -3484,8 +4518,10 @@ def assemble(st, rows, campus_nofit, bizfit_nofit, biz_diag_all, persist=True):
         _weak_jobs = [m.get("job") for m in (r.get("infer_matches_backend") or [])
                       if m.get("weak") and m.get("job")][:2]
         if _weak_jobs:
-            r["rank_reason"] += ("；推断可能招「%s」（按主营推断，非公告原文）"
-                                 % "、".join(_weak_jobs))
+            r["rank_reason"] += (("；本场列有「%s」岗（名单仅列岗位名称，待核实）"
+                                  % "、".join(_weak_jobs)) if _is_roster_row else
+                                 ("；推断可能招「%s」（按主营推断，非公告原文）"
+                                  % "、".join(_weak_jobs)))
         # 经历岗放行的行：理由要写清「为什么不按专业复检还排这里」。
         if recheck_code(r) == "exp_bypass":
             _exp = set(profile.get("exp_jobs") or [])

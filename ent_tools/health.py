@@ -49,8 +49,7 @@ DATA = ROOT / "data"
 # 只扫产品链路上的代码，不扫 scratch（一次性脚本允许乱）
 SKIP_DIRS = {"__pycache__", "scratch", "tests", "js", "data", "node_modules"}
 
-# 故意留着旧实现的文件，不参与「重复实现」统计
-DUP_EXEMPT_FILES = {"_is_old_tmp.py", "health.py"}
+DUP_EXEMPT_FILES = {"health.py"}
 DUP_EXEMPT_NAMES = {"main"}          # 各构建脚本的入口，长得像不代表是拷贝
 
 # 2026-11-16 18:45 开始清理时的实测快照，仅作参照。

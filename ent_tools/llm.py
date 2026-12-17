@@ -5,7 +5,7 @@
 
 同一段「从 env / .env 取 key、base、model，POST 到 /chat/completions，
 取 choices[0].message.content」原来在 5 个模块里各抄了一遍
-（`biz_fit` / `job_profile` / `unknown_infer` / `intent_semantics` / `_is_old_tmp`），
+（`biz_fit` / `job_profile` / `unknown_infer` / `intent_semantics`），
 加起来 200 多行。改一个超时策略要改五处，漏一处就变成「某个模块悄悄不走新逻辑」。
 
 `job_profile._call_raw` 的注释里写过原因：**不动 biz_fit 是为了别让它的缓存指纹失效**。

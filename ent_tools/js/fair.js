@@ -30,6 +30,47 @@ const state = {
 const CAMPUS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 186 115" class="campus" aria-hidden="true"><circle cx="134" cy="39" r="18" fill="#f6d7a3"/><path d="M6 72Q62 30 109 68Q155 35 202 59V116H4Z" fill="#d4ede1"/><path d="M52 42q4-1 7 3 1-5 7-6M83 27q3-1 6 2 1-4 6-5M32 57q3-1 5 2 1-4 5-4" fill="none" stroke="#72a995" stroke-width="1.4" stroke-linecap="round"/><path fill="#b0dccb" d="M8 91 20 79h14V60h14v12h7V52h8v19h62V55h9v-6h6v9h11v13h23v33H8Z"/><path fill="#eefff7" d="M30 72h143v33H30z"/><path d="M30 72h143v4H30zM29 99h144v5H29z" fill="#acd9c5"/><g fill="#79bba3"><rect x="37" y="78" width="5" height="7" rx=".6"/><rect x="37" y="89" width="5" height="7" rx=".6"/><rect x="47" y="78" width="5" height="7" rx=".6"/><rect x="47" y="89" width="5" height="7" rx=".6"/><rect x="57" y="78" width="5" height="7" rx=".6"/><rect x="57" y="89" width="5" height="7" rx=".6"/><rect x="67" y="78" width="5" height="7" rx=".6"/><rect x="67" y="89" width="5" height="7" rx=".6"/><rect x="77" y="78" width="5" height="7" rx=".6"/><rect x="77" y="89" width="5" height="7" rx=".6"/><rect x="87" y="78" width="5" height="7" rx=".6"/><rect x="87" y="89" width="5" height="7" rx=".6"/><rect x="97" y="78" width="5" height="7" rx=".6"/><rect x="97" y="89" width="5" height="7" rx=".6"/><rect x="107" y="78" width="5" height="7" rx=".6"/><rect x="107" y="89" width="5" height="7" rx=".6"/><rect x="117" y="78" width="5" height="7" rx=".6"/><rect x="117" y="89" width="5" height="7" rx=".6"/><rect x="127" y="78" width="5" height="7" rx=".6"/><rect x="127" y="89" width="5" height="7" rx=".6"/><rect x="137" y="78" width="5" height="7" rx=".6"/><rect x="137" y="89" width="5" height="7" rx=".6"/><rect x="147" y="78" width="5" height="7" rx=".6"/><rect x="147" y="89" width="5" height="7" rx=".6"/><rect x="157" y="78" width="5" height="7" rx=".6"/><rect x="157" y="89" width="5" height="7" rx=".6"/></g><path d="M25 72 36 64h123l17 8Z" fill="#409779"/><path d="M28 72h145" stroke="#1a775d" stroke-width="1.6"/><path fill="#e6f7ea" d="M74 57h50v48H74z"/><path fill="#a1d7bc" d="M79 65h40v41H79z"/><path d="M79 99V76q0-12 9-12h22q9 0 9 12v23h-8V78a12 12 0 0 0-24 0v21Z" fill="#c4e7d6"/><path d="M90 104V81a9 9 0 0 1 18 0v23Z" fill="#438b76"/><path fill="none" stroke="#f2fff5" stroke-width="2.4" d="M87 102V80a12 12 0 1 1 24 0v22M78 64v38m42-38v38"/><path d="M66 58q7 0 14-4l6-6h26l6 6q7 4 14 4l-7 3H73Z" fill="#2b846b"/><path fill="#67ac90" d="M82 50 99 39l18 11Z"/><path d="M70 58h58M83 50h32" stroke="#186b59" stroke-width="1.5"/><circle cx="99" cy="56" r="2" fill="#ffe6ac"/><g transform="translate(23 104) scale(1.1)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(36 104) scale(0.68)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(140 104) scale(0.83)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(153 104) scale(1.22)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(165 104) scale(0.89)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(56 104) scale(0.43)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><g transform="translate(130 104) scale(0.45)"><path d="M-1-3Q-14-4-11-15Q-9-23-5-23Q-4-36 4-31Q10-30 9-19Q17-6 3-3Z" fill="#8fc9b1"/><path d="M0 0v-23m0 16-6-6m6 0 5-5" fill="none" stroke="#429477" stroke-width="1.1"/></g><path d="M9 106h173M20 109h150M78 112h42" fill="none" stroke="#9ecdb9" stroke-width="1.2" stroke-linecap="round"/><path d="M66 105h66m-62-3h58" stroke="#6da992" stroke-width="2"/></svg>';
 const WING_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" class="wing-logo" aria-hidden="true"><defs><linearGradient id="fairWingEntry" x1=".2" y1="0" x2=".73" y2="1"><stop stop-color="#14B6A6"/><stop offset="1" stop-color="#007165"/></linearGradient></defs><rect width="1000" height="1000" rx="228" fill="url(#fairWingEntry)"/><path fill="#9ce9d6" d="M421 510 401 191Q402 174 416 189L664 425 510 561Z"/><path fill="#c4f5e6" d="M516 600 310 854Q300 864 303 846L362 623Z"/><path fill="#FFFFFF" d="M112 483 Q98 472 118 473L422 478 614 365Q714 290 798 381L827 422 762 465Q736 478 683 558Q590 692 392 652L158 724Q142 728 155 714L276 607Z"/><path fill="#b1eddb" d="M421 477 614 364 504 561Z"/><path fill="#fff" d="M504 561 173 201Q159 185 179 190L494 279Q529 289 550 318L600 374Z"/><path fill="#d6f7ed" d="M503 560 173 201Q159 185 179 190L548 383Z"/><path fill="#FE7B20" d="M789 372 924 420Q938 428 921 434L756 471Z"/><circle cx="734" cy="402" r="22" fill="#075851"/></svg>';
 
+let pendingExternalResume = null;
+let externalResumeCb = null;
+window.addEventListener('message', function(ev){
+  if (ev.origin !== location.origin) return;
+  const d = ev.data || {};
+  if (!d || d.type !== 'fair:resume-file' || !d.file) return;
+  if (externalResumeCb) {
+    const cb = externalResumeCb;
+    externalResumeCb = null;
+    cb(d.file);
+  } else {
+    pendingExternalResume = d.file;
+  }
+});
+
+function takeExternalResume(timeoutMs) {
+  if (pendingExternalResume) {
+    const f = pendingExternalResume;
+    pendingExternalResume = null;
+    return Promise.resolve(f);
+  }
+  return new Promise(resolve => {
+    let done = false;
+    const finish = f => {
+      if (done) return;
+      done = true;
+      clearTimeout(tm);
+      if (externalResumeCb === onFile) externalResumeCb = null;
+      resolve(f || null);
+    };
+    const onFile = f => finish(f);
+    externalResumeCb = onFile;
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'fair:upload-ready' }, location.origin);
+      }
+    } catch (e) {}
+    const tm = setTimeout(() => finish(null), timeoutMs || 2500);
+  });
+}
+
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -311,7 +352,7 @@ function identityFieldsStep(opts) {
           <div class="f"><label>年级</label>
             <select data-k="grade"><option value="">未填</option>${IDENTITY_GRADES.map(g => `<option ${id.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
         </div>
-        <div class="cc-sub" data-err style="display:none;color:#b91c1c">请填专业全称或方向，例如「材料科学与工程」「会计」。岗位对口按它判定，不能为空。</div>
+        <div class="cc-sub" data-err style="display:none;color:#b91c1c">请填专业全称或方向，例如「材料科学与工程」「会计」。</div>
         <div class="cc-actions">
           <button type="button" class="btn btn-p" data-act="save">保存并继续</button>
         </div>
@@ -490,17 +531,15 @@ async function startCard() {
       </div>
       <div class="entry-art">${CAMPUS_SVG}</div>
     </div>
-    <div class="entry-lead">还没想好岗位？用你的专业和经历找方向。没有实习，也能按专业推荐。</div>
     <div class="entry-actions">
       <button type="button" class="btn btn-p entry-upload" data-act="upload">
         <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V5m0 0-4 4m4-4 4 4M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         上传简历</button>
-      <div class="entry-upload-hint">支持 PDF、DOCX、图片等，可拍照上传</div>
       <button type="button" class="btn entry-manual" data-act="manual">填写专业，看看推荐岗位</button>
     </div>
     <input type="file" id="resume-file" accept=".docx,.pdf,.txt,.md,.markdown,.html,.htm,.jpg,.jpeg,.png,.webp,.bmp" hidden>
     <label class="check slim entry-consent"><input type="checkbox" id="use-llm">
-      <span>允许将简历文字发给云端辅助识别<br><em>可选。不勾选时文字只在本地规则抽取；上传图片会先调用云端识别转写文字，识别结果会先交给你核对。</em></span></label>
+      <span>允许云端识别简历</span></label>
     <div id="upload-msg" class="cc-sub entry-msg" role="status" aria-live="polite"></div>
     <div class="entry-foot">
       <button type="button" class="entry-link" data-act="later">稍后再填</button>
@@ -795,14 +834,13 @@ function expCountsText(got) {
         p = (got.papers || []).length;
   const parts = [n ? '实习 ' + n + ' 段' : '', m ? '竞赛 ' + m + ' 项' : '', p ? '论文 ' + p + ' 篇' : '']
     .filter(Boolean);
-  return parts.join(' · ') || '选填，可留空';
+  return parts.join(' · ');
 }
 
 function resumeSourceTag(f) {
   const src = f && f.source;
-  if (!src || src === 'missing') return '';
-  const txt = src === 'resume_llm' ? '模型识别' : src === 'manual_edit' ? '已修改' : '规则识别';
-  return `<span class="rs-tag">${txt}</span>`;
+  if (src !== 'manual_edit') return '';
+  return '<span class="rs-tag">已修改</span>';
 }
 
 async function resumeSummaryCard() {
@@ -825,12 +863,10 @@ async function resumeSummaryCard() {
   const skills = (r.skills || []).map(s => `<span class="tag ok" title="${esc(s.evidence || '')}">${esc(s.name)}</span>`).join('');
   const warn = (r.warnings || []).length
     ? `<details class="rs-more rs-warn"><summary>识别提示（${(r.warnings || []).length}）</summary><div class="rs-warn-body">${r.warnings.map(esc).join('<br>')}</div></details>` : '';
-  const sourceLabel = (r.source_method || r.method) === 'llm' ? '规则 + 模型识别' : '规则识别';
   const html = `<div class="chat-card rs-card" id="resume-confirm-card">
     <div class="rs-head">
       <div>
         <div class="rs-title">确认简历信息</div>
-        <div class="rs-sub">从简历中识别 · ${esc(sourceLabel)} · 识别不到的才需要你补</div>
       </div>
       <button type="button" class="rs-reupload-btn" data-act="reupload">重新上传</button>
     </div>
@@ -839,7 +875,7 @@ async function resumeSummaryCard() {
     <div class="rs-panel">
       <div class="rs-panel-hd">
         <span class="rs-panel-title">基本信息</span>
-        <span class="rs-hint">识别结果都可修改* 为必填</span>
+        <span class="rs-hint">识别结果可修改</span>
       </div>
       <div class="rs-field-row">
         <label class="rs-k" for="rs-major">专业 <em>*</em></label>
@@ -858,7 +894,7 @@ async function resumeSummaryCard() {
       <div class="rs-field-row">
         <label class="rs-k" for="rs-school">学校</label>
         <div class="rs-v">
-          <input class="rs-input" id="rs-school" type="text" maxlength="60" value="${esc(id.school || '')}" placeholder="选填">
+          <input class="rs-input" id="rs-school" type="text" maxlength="60" value="${esc(id.school || '')}" placeholder="">
           ${resumeSourceTag(f.school)}
         </div>
       </div>
@@ -869,7 +905,7 @@ async function resumeSummaryCard() {
           ${resumeSourceTag(f.grade)}
         </div>
       </div>
-      <div class="rs-error" id="rs-err" role="alert" hidden>请先填专业（可填全称或方向），岗位方向按它判定。</div>
+      <div class="rs-error" id="rs-err" role="alert" hidden>请先填专业。</div>
       <details class="rs-more">
         <summary>其他识别信息（姓名 / 毕业时间 / 联系方式）</summary>
         <div class="grid g2 rs-more-grid">
@@ -883,12 +919,10 @@ async function resumeSummaryCard() {
     <div class="rs-panel">
       <div class="rs-panel-hd"><span class="rs-panel-title">意向岗位</span><span class="rs-hint">选填</span></div>
       <div class="rs-jobs-wrap">
-        <input class="rs-input rs-jobs-input" id="rs-jobs" type="text" maxlength="200" value="${esc(jobs.join('、'))}" placeholder="多个岗位用顿号或逗号分开；不填会按专业推荐">
+        <input class="rs-input rs-jobs-input" id="rs-jobs" type="text" maxlength="200" value="${esc(jobs.join('、'))}" placeholder="例如 工艺工程师、研发管培生">
         <button type="button" class="rs-explore-btn" id="rs-explore" ${jobs.length ? '' : 'hidden'}>再看看适合我的岗位 ›</button>
       </div>
-      <div class="rs-jobs-hint" id="rs-jobs-hint">${jobs.length
-        ? '已有意向岗位可直接继续；也可以看看还有哪些适合你的岗位。'
-        : '没写意向岗位也没关系，下一步会按专业和经历推荐。'}</div>
+      <div class="rs-jobs-hint" id="rs-jobs-hint">${jobs.length ? '' : '不填则按专业和经历推荐'}</div>
     </div>
     <details class="rs-panel rs-exp" id="rs-exp-details" ${(expNow.internships.length + expNow.competitions.length + expNow.papers.length) ? 'open' : ''}>
       <summary class="rs-exp-summary">
@@ -901,7 +935,7 @@ async function resumeSummaryCard() {
     ${skills ? `<details class="rs-more"><summary>能力关键词（仅按自述计，未核实）</summary><div class="chips rs-skills">${skills}</div></details>` : ''}
     ${warn}
     <label class="check slim rs-llm"><input type="checkbox" id="rs-use-llm" ${state.resumeLLM ? 'checked' : ''}>
-      <span>重新上传时允许把简历文字发给云端辅助识别；图片会先调用云端识别转写文字，结果先供你核对。</span></label>
+      <span>允许云端识别简历</span></label>
     <div class="rs-pref-panel">
       <div class="rs-panel-title">补充求职偏好</div>
       <div class="rs-pref-row"><span>岗位接受范围</span><span class="rs-pref-val">下一步确认</span></div>
@@ -930,9 +964,7 @@ async function resumeSummaryCard() {
       if (exploreBtn) exploreBtn.hidden = n === 0;
       const hint = root.querySelector('#rs-jobs-hint');
       if (hint) {
-        hint.textContent = n
-          ? '已有意向岗位可直接继续；也可以看看还有哪些适合你的岗位。'
-          : '没写意向岗位也没关系，下一步会按专业和经历推荐。';
+        hint.textContent = n ? '' : '不填则按专业和经历推荐';
       }
     };
     if (jobsEl) jobsEl.oninput = refreshJobsUi;
@@ -1038,7 +1070,6 @@ async function flagshipCard() {
     `<button type="button" class="pick" data-i="${i}"><b>${i + 1}.</b> ${esc(x.text)}</button>`).join('');
   const html = `<div class="chat-card">
     <div class="cc-title">哪段经历最想让我们看？</div>
-    <div class="cc-sub">选中一段作为主经历，匹配时优先看它。跳过则取第一段。</div>
     <div class="pick-list" id="pick-list">${items}</div>
     <div class="cc-actions">
       <button type="button" class="btn btn-p" data-act="pick" disabled>就这段</button>
@@ -1138,7 +1169,6 @@ function preferencesCardStep() {
       const dims = (Q.value_dimensions || []).map(([key, label]) => ({ key, label }));
       const dimChips = dims.map(d => `<button type="button" class="chip" data-dim="${esc(d.key)}">${esc(d.label)}</button>`).join('');
       const html = `<div class="chat-card" id="pref-card">
-        <div class="cc-sub">只影响排序权重；不勾按默认。</div>
         <div class="chips" id="pref-dims">${dimChips}</div>
         <div id="pref-weights" class="pref-weights"></div>
         <div class="f" id="pref-home-wrap" style="display:none;margin-top:10px">
@@ -1259,9 +1289,7 @@ function consentCardStep() {
     async render() {
       const html = `<div class="chat-card">
         <label class="check"><input type="checkbox" id="c-save" checked>
-          <span>存到本机数据库，供后段匹配使用；取消则只在浏览器里生成。</span></label>
-        <label class="check"><input type="checkbox" id="c-ack">
-          <span>我明白：技能只按自述算，未核实。</span></label>
+          <span>保存画像供匹配使用</span></label>
         <div class="cc-actions"><button type="button" class="btn btn-p" data-act="gen">生成画像</button></div>
       </div>`;
       const el = appendMsg('bot', html, 'wide');
@@ -1270,12 +1298,6 @@ function consentCardStep() {
       state.awaitingEls = (state.awaitingEls || []).concat([el]);
       return new Promise(resolve => {
         root.querySelector('[data-act="gen"]').onclick = () => {
-          if (!root.querySelector('#c-ack').checked) {
-            const label = root.querySelector('#c-ack').closest('.check');
-            label.classList.add('shake');
-            setTimeout(() => label.classList.remove('shake'), 500);
-            return;
-          }
           const save = root.querySelector('#c-save').checked;
           state.awaiting = null;
           el.classList.add('resolved');
@@ -1315,16 +1337,16 @@ function profileBuilderStep() {
         <div class="pb-panel">
           <div class="pb-row-head">
             <label class="pb-label" for="pb-major">专业 <em>*</em></label>
-            <button type="button" class="pb-toggle" data-act="toggle-school" aria-expanded="${hasSchool ? 'true' : 'false'}">学校、年级选填 <span aria-hidden="true">${hasSchool ? '▴' : '▾'}</span></button>
+            <button type="button" class="pb-toggle" data-act="toggle-school" aria-expanded="${hasSchool ? 'true' : 'false'}">学校、年级 <span aria-hidden="true">${hasSchool ? '▴' : '▾'}</span></button>
           </div>
           <input class="pb-input" id="pb-major" type="text" maxlength="40" value="${esc(id.major || '')}" placeholder="比如：化学" required autocomplete="off">
           <div class="pb-school-row" id="pb-school-row" ${hasSchool ? '' : 'hidden'}>
             <div class="f"><label for="pb-school">学校</label>
-              <input class="pb-input" id="pb-school" type="text" maxlength="60" value="${esc(id.school || '')}" placeholder="选填"></div>
+              <input class="pb-input" id="pb-school" type="text" maxlength="60" value="${esc(id.school || '')}" placeholder=""></div>
             <div class="f"><label for="pb-grade">年级</label>
               <select class="pb-input" id="pb-grade"><option value="">未填</option>${grades.map(g => `<option ${id.grade === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></div>
           </div>
-          <div class="pb-err" id="pb-major-err" role="alert" hidden>请先填专业，例如「化学」「材料科学与工程」。</div>
+          <div class="pb-err" id="pb-major-err" role="alert" hidden>请先填专业。</div>
         </div>
         <div class="pb-panel">
           <div class="pb-row-head">
@@ -1339,11 +1361,10 @@ function profileBuilderStep() {
             <button type="button" class="pb-accept-btn ${acceptVal === '愿意考虑' ? 'on' : ''}" data-accept="愿意考虑" aria-pressed="${acceptVal === '愿意考虑'}">愿意考虑</button>
             <button type="button" class="pb-accept-btn ${acceptVal === '不考虑' ? 'on' : ''}" data-accept="不考虑" aria-pressed="${acceptVal === '不考虑'}"><span class="pb-check" aria-hidden="true">${acceptVal === '不考虑' ? '✓' : ''}</span>不考虑</button>
           </div>
-          <div class="pb-hint">选「不考虑」会把这批企业从名单里去掉。</div>
           <div class="pb-err" id="pb-accept-err" role="alert" hidden>请选择「愿意考虑」或「不考虑」。</div>
         </div>
         <label class="check slim pb-llm"><input type="checkbox" id="pb-use-llm">
-          <span>改用简历时允许把简历文字发给云端辅助识别；图片会先云端识别转写，结果先供你核对。</span></label>
+          <span>允许云端识别简历</span></label>
         <div class="pb-foot">
           <button type="button" class="btn btn-p pb-submit" data-act="submit">看看适合我的岗位 <span aria-hidden="true">›</span></button>
         </div>
@@ -1385,7 +1406,7 @@ function profileBuilderStep() {
           const show = schoolRow.hidden;
           schoolRow.hidden = !show;
           toggleBtn.setAttribute('aria-expanded', show ? 'true' : 'false');
-          toggleBtn.innerHTML = '学校、年级选填 <span aria-hidden="true">' + (show ? '▴' : '▾') + '</span>';
+          toggleBtn.innerHTML = '学校、年级 <span aria-hidden="true">' + (show ? '▴' : '▾') + '</span>';
           if (show) { try { (id.school || id.grade ? schoolEl : majorEl).focus({ preventScroll: true }); } catch (e) {} }
         };
         if (majorEl) majorEl.oninput = () => { if (majorErr) majorErr.hidden = true; };
@@ -1475,7 +1496,6 @@ function hardFilterStep() {
     allowCustom: true,
     optional: true,
     placeholder: '例如：只要南京 / 只看互联网 / 不要外企',
-    hint: '会当硬条件直接删企业，不是降权。',
     after(value, a) {
       const v = String(value || '').trim();
       a.hard_filter = /^(没有|无|不设限|暂无|随便|都行)$/.test(v) ? '' : v;
@@ -1488,7 +1508,6 @@ function noMajorAcceptStep() {
     options: ['愿意考虑', '不考虑'],
     alias: { 愿意: '愿意考虑', 可以: '愿意考虑', 接受: '愿意考虑', 考虑: '愿意考虑',
              不: '不考虑', 不要: '不考虑', 拒绝: '不考虑', 不接受: '不考虑' },
-    hint: '选「不考虑」会把这批企业从名单里去掉。',
     after(value, a) { a.accept_no_major = (value === '愿意考虑'); },
     reset(a) { a.accept_no_major = false; },
   });
@@ -1859,7 +1878,7 @@ function showDoc(doc, saved) {
   }
   $('btn-back').disabled = true;
   disableComposer();
-  $('hint').textContent = '画像已就绪，去「岗位匹配」看清单吧。';
+  $('hint').textContent = '画像已就绪';
   const el = appendMsg('bot', resultHTML(doc, saved), 'wide');
   el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -1978,7 +1997,7 @@ function renderFootprintStats(marks) {
     };
     const lines = fp.visitedList.map(m => line(m, 'visited'))
       .concat(fp.appliedList.map(m => line(m, 'applied')));
-    detail.innerHTML = lines.length ? lines.join('') : '<div class="fp-empty">还没有逛展或投递记录；去过的企业和投递过的企业会显示在这里。</div>';
+    detail.innerHTML = lines.length ? lines.join('') : '<div class="fp-empty">还没有逛展或投递记录。</div>';
   }
 }
 
@@ -2064,13 +2083,12 @@ async function editStoredCard(doc) {
     : (a.direction_interest || '');
   const html = `<div class="chat-card">
     <div class="cc-title">改哪几项？其余照旧</div>
-    <div class="cc-sub">只改这里列出的，经历、偏好都沿用上次那份；保存后会按新画像重算匹配。</div>
     <div class="grid g2" style="margin-top:8px">
       <div class="f"><label>专业</label><input data-k="major" type="text" maxlength="40" value="${esc(id.major || '')}"></div>
       <div class="f"><label>家乡 / 想留在哪</label><input data-k="home_city" type="text" maxlength="40" value="${esc(fair.home_city || '')}"></div>
     </div>
-    <div class="f" style="margin-top:10px"><label>意向岗位（多个用顿号或逗号隔开）</label><input data-k="jobs" type="text" maxlength="160" value="${esc(jobsVal)}" placeholder="例如 工艺工程师、研发管培生"></div>
-    <div class="f" style="margin-top:10px"><label>硬约束（可空）</label><input data-k="hard" type="text" maxlength="120" value="${esc(a.hard_filter || '')}" placeholder="例如 只要南京、不去教培"></div>
+    <div class="f" style="margin-top:10px"><label>意向岗位</label><input data-k="jobs" type="text" maxlength="160" value="${esc(jobsVal)}" placeholder="例如 工艺工程师、研发管培生"></div>
+    <div class="f" style="margin-top:10px"><label>硬性要求</label><input data-k="hard" type="text" maxlength="120" value="${esc(a.hard_filter || '')}" placeholder="例如 只要南京、不去教培"></div>
     <div class="cc-actions"><button type="button" class="btn btn-p" data-act="save">保存并更新推荐</button></div>
   </div>`;
   return makeCard(html, function(root, done){
@@ -2116,9 +2134,9 @@ function resultHTML(doc, saved) {
         .map(([k, v]) => `${vLabels[k] || k} ${v}`).join(' · ')
     : '';
   const empText = ((fair.target_company_types) || []).join('、');
-  const prefRows = (prefText ? `<div class="kv"><span class="k">偏好权重</span><span class="v">${esc(prefText)}（自述，合计 100）</span></div>` : '')
-    + (empText ? `<div class="kv"><span class="k">企业类型</span><span class="v">${esc(empText)}（软偏好）</span></div>` : '')
-    + (fair.home_city ? `<div class="kv"><span class="k">家乡城市</span><span class="v">${esc(fair.home_city)}（离家近参考）</span></div>` : '');
+  const prefRows = (prefText ? `<div class="kv"><span class="k">偏好权重</span><span class="v">${esc(prefText)}</span></div>` : '')
+    + (empText ? `<div class="kv"><span class="k">企业类型</span><span class="v">${esc(empText)}</span></div>` : '')
+    + (fair.home_city ? `<div class="kv"><span class="k">家乡城市</span><span class="v">${esc(fair.home_city)}</span></div>` : '');
   /* 结构化经历（学生自己填的表）优先于简历抽取：这张卡上「方向」那行是拼成一句话的，
      这里分条列明细，两者视角不同；但如果没填表，仍然要用简历抽取兜底。 */
   const typedExps = [];
@@ -2175,21 +2193,14 @@ function resultHTML(doc, saved) {
       <div class="kv"><span class="k">场次</span><span class="v">${esc(fair.event_date || '—')}</span></div>
       ${prefRows}
 
-      <div class="sec-t">能力关键词（简历/自述，未核实）</div>
+      <div class="sec-t">能力关键词</div>
       <div class="chips">${skillChips}</div>
 
       <div class="sec-t">项目 / 实习经历</div>
       <ul class="explist">${expList}</ul>
 
-      <div class="sec-t">兴趣 / 价值观</div>
-      <div class="note"><span class="ic">i</span><div>${vSum > 0
-        ? 'RIASEC 未施测，兴趣记为「未测量」；价值观按偏好权重收集（合计 100，自述，仅用于排序）。'
-        : '本次未施测 RIASEC，兴趣记为「未测量」；价值观本次不收集，记为「未收集」。都不是低分。'}</div></div>
-
-      ${missing ? `<div class="sec-t">还缺什么（影响后段匹配）</div><ul class="misslist">${missing}</ul>` : ''}
+      ${missing ? `<div class="sec-t">还缺什么</div><ul class="misslist">${missing}</ul>` : ''}
       ${warnings ? `<div class="sec-t">需要注意</div><div class="note warn"><span class="ic">⚠</span><div><ul class="misslist">${warnings}</ul></div></div>` : ''}
-      <div class="sec-t">诚实性摘要</div>
-      <div class="note ok"><span class="ic">✓</span><div>${honesty || '信息来自本人陈述与简历抽取；未做任何能力核实。'}</div></div>
 
       <div class="rc-actions">
         <button type="button" class="btn btn-p rc-go-match" onclick="fairGoMatch()">去岗位匹配，看本场企业 <span aria-hidden="true">›</span></button>
@@ -2243,7 +2254,7 @@ async function fetchActiveProfile(eid) {
 function profileErrorCard(message) {
   const html = `<div class="chat-card error-card" id="profile-error-card">
     <div class="cc-title">没能确认本场画像</div>
-    <div class="cc-sub">${esc(message || '读取超时或网络异常')}。这不代表你没有填过画像，也不代表已经保存。</div>
+    <div class="cc-sub">${esc(message || '读取超时或网络异常')}。</div>
     <div class="cc-actions">
       <button type="button" class="btn btn-p" data-act="retry">重新加载</button>
       <button type="button" class="btn btn-g" data-act="login">去登录</button>
@@ -2258,7 +2269,6 @@ function profileErrorCard(message) {
 function deferredEntryCard() {
   const html = `<div class="chat-card entry-deferred" id="entry-deferred-card">
     <div class="cc-title">本场还没填画像</div>
-    <div class="cc-sub">填好专业和经历，就能看到适合你的岗位和本场企业；也可以先去岗位匹配看看。</div>
     <div class="cc-actions">
       <button type="button" class="btn btn-p" data-act="open">填写本场画像</button>
       <button type="button" class="btn btn-g" data-act="match">先看岗位匹配</button>
@@ -2273,6 +2283,15 @@ function deferredEntryCard() {
 function mountTopbar() {
   const topIn = document.querySelector('.topbar-in');
   if (!topIn) return;
+  /* 被工作台 iframe 内嵌时，画像采集/岗位匹配页签与场次、账号按钮由外层统一承载 */
+  let embedded = false;
+  try { embedded = !!(window.parent && window.parent !== window); } catch (e) { embedded = false; }
+  if (embedded && !document.getElementById('fair-embedded-css')) {
+    const st = document.createElement('style');
+    st.id = 'fair-embedded-css';
+    st.textContent = '#fair-nav,#fair-event-btn,#fair-account-btn{display:none!important}';
+    document.head.appendChild(st);
+  }
   const brand = topIn.querySelector('.brand');
   if (brand) {
     brand.innerHTML = `<span class="brand-logo">${WING_SVG}</span><span class="brand-name">双选会助手</span>`;
@@ -2477,7 +2496,7 @@ function renderAccountDrawer() {
       <button type="button" class="btn btn-p acc-edit" data-act="edit-profile">${doc ? '修改画像' : '填写本场画像'}</button>
     </section>
     <section class="acc-sec">
-      <div class="acc-sec-hd"><b>逛展记录</b><span class="acc-sec-sub">已去 / 已投递分开记</span></div>
+      <div class="acc-sec-hd"><b>逛展记录</b></div>
       <div class="acc-stats">
         <div><b id="acc-fp-events">—</b><span>已去双选会</span></div>
         <div><b id="acc-fp-visited">—</b><span>已逛企业</span></div>
@@ -2536,7 +2555,7 @@ function renderAccountDrawer() {
     };
     const lines = fp.visitedList.map(m => line(m, 'visited')).concat(fp.appliedList.map(m => line(m, 'applied')));
     box.innerHTML = lines.length ? lines.join('')
-      : '<div class="fp-empty">还没有逛展或投递记录。预约不等于已去，只有现场标记才算。</div>';
+      : '<div class="fp-empty">还没有逛展或投递记录。</div>';
   }).catch(err => {
     const box = document.getElementById('acc-records');
     if (!box) return;
@@ -2591,9 +2610,9 @@ async function init() {
   }
   $('status-t').textContent = '在线服务已连接';
   $('status').querySelector('.dot').className = 'dot ok';
-  $('ver').textContent = 'fair_doc ' + Q.fair.doc_version + ' · schema ' + Q.schema_version;
+  $('ver').textContent = '';
   var bt = document.getElementById('build-tag');
-  if (bt) bt.textContent = '页面 1216-V2';
+  if (bt) bt.textContent = '';
 
   $('send').onclick = sendTyped;
   $('msg').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendTyped(); } });
@@ -2725,7 +2744,31 @@ async function init() {
   }
 
   let needEntry = true;
-  if (state.me && state.profState === 'empty') {
+  let entryAct = 'guided';
+  const entryWant = String(_modeQ.get('entry') || '').trim();
+  if (needEntry && entryWant === 'manual' && state.me && state.profState === 'empty') {
+    needEntry = false;
+    entryAct = 'manual';
+  }
+  if (needEntry && entryWant === 'upload' && state.me && state.profState === 'empty') {
+    const wrap = appendMsg('bot', `<div class="chat-card entry-card" id="entry-card">
+      <div class="entry-kicker">求职画像</div>
+      <div id="upload-msg" class="cc-sub entry-msg" role="status" aria-live="polite"><span class="spin"></span> 正在准备简历…</div>
+    </div>`, 'wide');
+    const msg = wrap.querySelector('#upload-msg');
+    const extFile = await takeExternalResume(2500);
+    if (extFile) {
+      const res = await uploadResumeFile(extFile, false, msg, { mergeOnly: false });
+      if (res && res.ok) {
+        needEntry = false;
+        entryAct = 'uploaded';
+        try { wrap.remove(); } catch (e) {}
+      }
+    } else {
+      try { wrap.remove(); } catch (e) {}
+    }
+  }
+  if (needEntry && state.me && state.profState === 'empty') {
     if (skipKey && readFlag(skipKey)) {
       await say('本场画像还没填，先不打扰你；需要时再开始。', { fast: true, cls: 'chatter' });
       const dc = await deferredEntryCard();
@@ -2739,7 +2782,6 @@ async function init() {
     }
   }
 
-  let entryAct = 'guided';
   if (needEntry) {
     await say('我是 CareerSafari。带上简历，写过的就不再问。', { cls: 'chatter' });
     for (;;) {
@@ -2765,13 +2807,12 @@ async function init() {
     state.flowMode = 'guided';
   } else if (entryAct === 'uploaded') {
     state.flowMode = 'resume';
-    await say(`简历解析完了（${state.resume.method === 'rules+llm' ? '规则 + 模型' : '本地规则'}）。`, { fast: true, cls: 'chatter' });
+    await say('简历解析完了。', { fast: true, cls: 'chatter' });
     for (;;) {
       const act = await resumeSummaryCard();
       const code = (act && act.action) || 'ok';
       if (code === 'reuploaded') {
-        const mm = state.resume && state.resume.method === 'rules+llm' ? '规则 + 模型' : '本地规则';
-        await say(`简历重新解析完了（${mm}）。`, { fast: true, cls: 'chatter' });
+        await say('简历重新解析完了。', { fast: true, cls: 'chatter' });
         continue;
       }
       if (code === 'explore') state.exploreJobs = true;

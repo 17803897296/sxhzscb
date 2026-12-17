@@ -6,61 +6,69 @@
 <title>登录 · 双选会助手</title>
 <style>
 :root{
-  --ink:#16181d; --ink2:#3f4653; --muted:#727a89; --faint:#9aa1ad;
-  --line:#e6e8ec; --line2:#eef0f4; --bg:#f4f5f7; --card:#fff;
-  --blue:#2f5bd3; --blue-d:#284fbe; --blue-soft:#eef2fd; --blue-line:#c9d6f8;
-  --red:#c0392b; --red-soft:#fdecea; --green:#0f7b57;
-  --r:14px;
+  --ink:#13231f; --ink2:#3c524b; --muted:#6e827c; --faint:#93a59f;
+  --line:#dfeae5; --line2:#eaf3ef; --bg:#edf4f0; --card:#fff;
+  --blue:#0f7c63; --blue-d:#0a6350; --blue-soft:#e8f4ee; --blue-line:#bfdcd1;
+  --red:#b93a2c; --red-soft:#fdeeeb; --green:#0f7c63;
+  --r:22px;
+  --shadow:0 18px 48px rgba(15,64,50,.10);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;margin:0}
+html,body{min-height:100%;margin:0}
 body{
-  background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;
+  background:
+    radial-gradient(90% 60% at 100% 0%,rgba(190,228,214,.55) 0%,rgba(237,244,240,0) 60%),
+    var(--bg);
+  color:var(--ink);font-size:14px;line-height:1.6;
   font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
   -webkit-font-smoothing:antialiased;
-  display:flex;align-items:center;justify-content:center;padding:24px;
+  display:flex;align-items:center;justify-content:center;padding:24px 16px;
 }
 .wrap{width:100%;max-width:400px}
-.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px}
-.logo{width:34px;height:34px;border-radius:10px;flex:none;position:relative;overflow:hidden;
-  background:linear-gradient(135deg,#3f6fe0,#2f5bd3 60%,#2446a8);
-  box-shadow:0 2px 8px rgba(47,91,211,.3)}
+.brand{display:flex;align-items:center;gap:11px;margin:0 4px 18px}
+.logo{width:38px;height:38px;border-radius:12px;flex:none;position:relative;overflow:hidden;
+  background:linear-gradient(145deg,#1a9a80,#0f7c63 60%,#0a5f4e);
+  box-shadow:0 5px 16px rgba(15,124,99,.28)}
 .logo::after{content:"";position:absolute;inset:0;
   background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.55),transparent 55%)}
-.brand h1{font-size:16px;margin:0;font-weight:700;letter-spacing:.2px}
-.brand p{margin:0;font-size:11.5px;color:var(--faint)}
+.brand h1{font-size:17px;margin:0;font-weight:750;letter-spacing:.01em}
+.brand p{margin:1px 0 0;font-size:11.5px;color:var(--muted)}
+.hero{margin:0 4px 18px}
+.eyebrow{display:inline-block;margin-bottom:7px;padding:3px 9px;border-radius:999px;
+  background:#e2f1ea;color:var(--blue);font-size:11px;font-weight:700;letter-spacing:.06em}
+.hero h2{margin:0;font-size:23px;line-height:1.3;letter-spacing:-.03em;font-weight:750}
+.hero p{margin:7px 0 0;font-size:13px;color:var(--muted)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);
-  padding:22px;box-shadow:0 6px 24px rgba(22,24,29,.05)}
-.tabs{display:flex;gap:6px;background:#f1f3f6;border-radius:10px;padding:4px;margin-bottom:18px}
+  padding:20px 18px 18px;box-shadow:var(--shadow)}
+.tabs{display:flex;gap:4px;background:#eaf3ef;border-radius:12px;padding:4px;margin-bottom:16px}
 .tab{flex:1;border:0;background:transparent;color:var(--muted);font-size:13.5px;
-  padding:8px 0;border-radius:8px;cursor:pointer;font-family:inherit;transition:.15s}
-.tab.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(22,24,29,.08)}
-label{display:block;font-size:12.5px;color:var(--ink2);margin:0 0 6px}
+  padding:9px 0;border-radius:9px;cursor:pointer;font-family:inherit;font-weight:600;transition:.15s}
+.tab.on{background:#fff;color:var(--blue);box-shadow:0 2px 8px rgba(18,62,49,.08)}
+label{display:block;font-size:12px;color:var(--muted);margin:0 0 6px;font-weight:600}
 .field{margin-bottom:14px}
-input{width:100%;height:40px;border:1px solid var(--line);border-radius:9px;padding:0 12px;
-  font-size:14px;font-family:inherit;color:var(--ink);background:#fff;transition:.15s;outline:none}
-input:focus{border-color:var(--blue-line);box-shadow:0 0 0 3px var(--blue-soft)}
+input{width:100%;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 13px;
+  font-size:14px;font-family:inherit;color:var(--ink);background:#fbfdfc;transition:.15s;outline:none}
+input:focus{border-color:var(--blue-line);background:#fff;box-shadow:0 0 0 3px var(--blue-soft)}
 input::placeholder{color:var(--faint)}
 .row2{display:flex;gap:10px}
 .row2 .field{flex:1}
-.go{width:100%;height:42px;border:0;border-radius:10px;margin-top:4px;
-  background:var(--blue);color:#fff;font-size:14.5px;font-weight:600;cursor:pointer;
-  font-family:inherit;transition:.15s}
+.go{width:100%;height:46px;border:0;border-radius:13px;margin-top:4px;
+  background:var(--blue);color:#fff;font-size:14.5px;font-weight:650;cursor:pointer;
+  font-family:inherit;transition:.15s;box-shadow:0 8px 18px rgba(15,124,99,.20)}
 .go:hover{background:var(--blue-d)}
-.go:disabled{opacity:.6;cursor:default}
-.hint{margin-top:14px;font-size:12px;color:var(--faint);text-align:center}
-.msg{display:none;margin-bottom:14px;padding:9px 12px;border-radius:9px;font-size:12.5px}
-.msg.err{display:block;background:var(--red-soft);color:var(--red);border:1px solid #f5c9c4}
-.msg.ok{display:block;background:#eaf7f1;color:var(--green);border:1px solid #cbe9dc}
-.who{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;
+.go:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.go:disabled{opacity:.6;cursor:default;box-shadow:none}
+.hint{margin:14px 0 0;font-size:12px;color:var(--faint);text-align:center}
+.msg{display:none;margin-bottom:14px;padding:10px 12px;border-radius:11px;font-size:12.5px}
+.msg.err{display:block;background:var(--red-soft);color:var(--red);border:1px solid #f4c9c3}
+.msg.ok{display:block;background:var(--blue-soft);color:var(--green);border:1px solid var(--blue-line)}
+.who{display:flex;align-items:center;gap:10px;padding:12px 13px;border-radius:13px;
   background:var(--blue-soft);border:1px solid var(--blue-line);margin-bottom:14px;font-size:13px}
-.who b{font-weight:600}
-.who .acct{color:var(--muted);font-size:12px}
-.who .out{margin-left:auto;border:0;background:transparent;color:var(--blue);
-  font-size:12.5px;cursor:pointer;font-family:inherit}
-.back{display:block;text-align:center;margin-top:16px;font-size:12.5px;color:var(--muted);
-  text-decoration:none}
-.back:hover{color:var(--blue)}
+.who b{font-weight:650}
+.who .acct{color:var(--muted);font-size:12px;margin-top:1px}
+.who .out{margin-left:auto;border:1px solid var(--blue-line);background:#fff;color:var(--blue);
+  font-size:12.5px;cursor:pointer;font-family:inherit;border-radius:9px;padding:5px 10px;font-weight:600}
+.foot{margin:16px 4px 0;text-align:center;font-size:11.5px;color:var(--faint);line-height:1.6}
 </style>
 </head>
 <body>
@@ -69,7 +77,6 @@ input::placeholder{color:var(--faint)}
     <div class="logo"></div>
     <div>
       <h1>双选会助手</h1>
-      <p>登录后画像跟着账号走，换场次不用重填</p>
     </div>
   </div>
 
@@ -79,42 +86,39 @@ input::placeholder{color:var(--faint)}
 
     <div id="auth-box">
       <div class="tabs">
-        <button class="tab on" id="tab-login">登录</button>
-        <button class="tab" id="tab-reg">注册</button>
+        <button class="tab on" id="tab-login" type="button">登录</button>
+        <button class="tab" id="tab-reg" type="button">注册</button>
       </div>
 
       <form id="form" autocomplete="on">
         <div class="field">
-          <label for="account">账号（学号 / 手机号 / 邮箱）</label>
-          <input id="account" name="account" placeholder="例如 20230101" autocomplete="username" required>
+          <label for="account">账号</label>
+          <input id="account" name="account" placeholder="学号 / 手机号 / 邮箱" autocomplete="username" required>
         </div>
         <div class="field">
           <label for="password">密码</label>
-          <input id="password" name="password" type="password" placeholder="至少 6 位" autocomplete="current-password" required>
+          <input id="password" name="password" type="password" placeholder="密码" autocomplete="current-password" required>
         </div>
         <div id="reg-extra" style="display:none">
           <div class="row2">
             <div class="field">
-              <label for="nickname">姓名 / 昵称</label>
-              <input id="nickname" placeholder="页面上显示的名字">
+              <label for="nickname">昵称</label>
+              <input id="nickname">
             </div>
             <div class="field">
               <label for="school">学校</label>
-              <input id="school" placeholder="选填">
+              <input id="school">
             </div>
           </div>
           <div class="field" style="margin-top:10px">
-            <label for="major">专业（填了就不用在问卷里重填）</label>
-            <input id="major" placeholder="例如 化学工程与工艺，选填">
+            <label for="major">专业</label>
+            <input id="major" placeholder="例如 化学工程与工艺">
           </div>
         </div>
         <button class="go" id="submit" type="submit">登录</button>
       </form>
-      <p class="hint" id="hint">没有账号？点上面「注册」，10 秒搞定</p>
     </div>
   </div>
-
-  <a class="back" href="/portal.html">← 返回工作台（不登录也能用演示）</a>
 </div>
 
 <script>
@@ -136,15 +140,19 @@ input::placeholder{color:var(--faint)}
     $('tab-reg').classList.toggle('on', !isLogin);
     $('reg-extra').style.display = isLogin ? 'none' : 'block';
     $('submit').textContent = isLogin ? '登录' : '注册并登录';
-    $('hint').textContent = isLogin ? '没有账号？点上面「注册」，10 秒搞定'
-                                    : '账号建议用学号，方便以后对成绩/名单';
     $('password').setAttribute('autocomplete', isLogin ? 'current-password' : 'new-password');
     clearMsg();
   }
   $('tab-login').onclick = function(){ setMode('login'); };
   $('tab-reg').onclick = function(){ setMode('reg'); };
 
-  function nextUrl(){
+  function isMaintRole(u){
+    var r = u && u.role ? String(u.role) : '';
+    return r === 'maintainer' || r === 'admin';
+  }
+
+  function nextUrl(user){
+    if (isMaintRole(user)) return '/#enterprises';
     var q = new URLSearchParams(location.search);
     var n = q.get('next') || '';
     // 登录后默认落在四端工作台的采集端：画像采集本来就是工作台第一步，
@@ -180,7 +188,7 @@ input::placeholder{color:var(--faint)}
       $('submit').disabled = false;
       if (!d || !d.ok){ say((d && d.error) || '失败了，稍后再试'); return; }
       say('已登录：' + (d.user.nickname || d.user.account), 'ok');
-      setTimeout(function(){ location.href = nextUrl(); }, 400);
+      setTimeout(function(){ location.href = nextUrl(d.user); }, 400);
     }).catch(function(e){
       $('submit').disabled = false;
       say('网络不通：' + e.message);
@@ -191,17 +199,23 @@ input::placeholder{color:var(--faint)}
     .then(function(d){
       if (!d || !d.ok) return;
       var u = d.user;
+      var maint = isMaintRole(u);
       var has = !!(d.profile && d.profile.document);
       $('signed').style.display = 'block';
       $('signed').innerHTML =
         '<div class="who"><div><b>' + (u.nickname || u.account) + '</b>' +
         '<div class="acct">' + u.account + (u.school ? ' · ' + u.school : '') +
-        (has ? ' · 已有画像（' + (d.profile.persona || '未填专业') + '）' : ' · 还没填过画像') +
+        (maint ? '' : (has ? ' · 已有画像（' + (d.profile.persona || '未填专业') + '）' : ' · 还没填过画像')) +
         '</div></div><button class="out" id="btn-out">退出</button></div>';
       $('auth-box').style.display = 'none';
       $('btn-out').onclick = function(){
         var b = $('btn-out');
         b.disabled = true; b.textContent = '退出中…';
+        try{
+          if (window.CareerSafariNotify && typeof window.CareerSafariNotify.reset === 'function'){
+            window.CareerSafariNotify.reset();
+          }
+        }catch(e){}
         post('/api/auth/logout', {}).then(function(){
           // 不再整页 reload：APK 的 WebView 里重载会重新走沙箱鉴权，
           // cookie 时序没对上就 403，触发壳的 error 兜底跳本地快照，看着像"闪退 / 退出不了"。
@@ -212,7 +226,7 @@ input::placeholder{color:var(--faint)}
           setMode('login');
           $('account').value = ''; $('password').value = '';
           clearMsg();
-          say('已退出，可以换账号登录了', 'ok');
+          say('已退出', 'ok');
         }).catch(function(e){
           b.disabled = false; b.textContent = '退出';
           say('退出失败：' + e.message);
@@ -220,8 +234,8 @@ input::placeholder{color:var(--faint)}
       };
       var go = document.createElement('button');
       go.className = 'go';
-      go.textContent = has ? '继续去填画像 / 看榜单' : '去填画像';
-      go.onclick = function(){ location.href = '/fair.html'; };
+      go.textContent = maint ? '进入企业端' : (has ? '继续去填画像 / 看榜单' : '去填画像');
+      go.onclick = function(){ location.href = maint ? '/#enterprises' : '/fair.html'; };
       $('signed').appendChild(go);
     }).catch(function(){});
 })();

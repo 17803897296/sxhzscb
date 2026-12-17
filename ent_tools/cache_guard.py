@@ -130,7 +130,9 @@ REGISTRY = {
                  # 与 hit_verify 缓存相反：融合逻辑（fuse）和提示词都会改变 payload
                  # 里的融合结论，所以这两个都要登记。hit_prompt 变了会触发重问，
                  # 重问结果也要落进 payload。
-                 "hit_verify.py", "hit_prompt.py"],
+                 "hit_verify.py", "hit_prompt.py",
+                 # 名单岗位解析/回填逻辑变化同样改变本场岗位输入。
+                 "roster_store.py"],
         "desc": "三端合并后的页面数据产物",
     },
 }
@@ -197,7 +199,7 @@ BUILD_DEPS = [
     "job_recommend.py", "major_l1_authority.py", "biz_recheck.py",
     "intent_semantics.py", "hit_verify.py", "ind_code.py", "job_profile.py",
     "hard_filter.py", "biz_fit.py", "job_family.py", "job_direction.py",
-    "job_level.py", "unknown_infer.py",
+    "job_level.py", "unknown_infer.py", "roster_store.py",
 ]
 
 

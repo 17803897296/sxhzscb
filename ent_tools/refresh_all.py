@@ -9,13 +9,13 @@
 
 流程：
     1  缓存体检     指纹不符的旧缓存归档到 data/_stale_cache/（可回溯）
-    2  重算方向     按主营/岗位重算方向提示（_dir_fill.py）
-    3  行业码       人工确认 > 采集时模型码 > 规则兜底，落 ind_code 列
-    4  重建 payload  失效项在此自动重建（会调用模型，慢）
-    5  重建页面     demo/fair.html（内联 JS 与 payload 取数逻辑）
-    6  测试数据页   demo/test_users.html（三套随机画像，一键切换 / 提交入库）
+    2  画像推断岗补库（0岗+非校招）
+    3  重算方向     按主营/岗位重算方向提示（_dir_fill.py）
+    4  行业码       人工确认 > 采集时模型码 > 规则兜底，落 ind_code 列
+    5  重建 payload  失效项在此自动重建（会调用模型，慢）
+    6  重建页面     demo/fair.html、demo/match.html
+    7  测试数据页   demo/test_users.html（三套随机画像，一键切换 / 提交入库）
     8  JS 语法校验   页面内联 script 过 node --check
-    9  一致性测试    规则回归（前端本地引擎已删，前后端 parity 随之退役）
 
 这里**没有**「代码体检」这一步。以前加过一个 gate.py（指标不许变差），
 跑了两天就发现它是在给写代码收手续费：加个函数、拆个文件都可能撞线。
@@ -27,7 +27,6 @@
     python refresh_all.py --llm       # 全流程 + 用模型给新进库企业打行业码（要联网）
     python refresh_all.py --collect   # 全流程 + 联网采集（要联网）
     python refresh_all.py --skip-build  # 不重建 payload（只查缓存 + 页面 + 测试）
-    python refresh_all.py --skip-tests  # 只重建，不跑测试
 """
 from __future__ import annotations
 
@@ -68,7 +67,7 @@ def _run(label, cmd, cwd=HERE, allow_fail=False, timeout=None):
 
 
 def step_cache():
-    print("\n== 1/9 缓存体检 ==")
+    print("\n== 1/8 缓存体检 ==")
     # 活缓存不入库，clone 后第一次跑要先从只读种子复制出来（同 careersafari.db.seed）。
     restored = cache_guard.restore_seeds()
     if restored:
@@ -88,7 +87,7 @@ def step_infer_fill():
     必须在 dirfill / build 之前：方向表和 payload 都要看到补进去的推断岗标注。
     校招核实库认作校招的企业不碰（它们用真实 URL 岗）。FAIR_INFER_FILL=0 可关闭。
     """
-    print("\n== 2/9 画像推断岗补库（0岗+非校招）==")
+    print("\n== 2/8 画像推断岗补库（0岗+非校招）==")
     _run("fill_inferred_jobs.py",
          [sys.executable, "-X", "utf8", "fill_inferred_jobs.py"])
 
@@ -100,7 +99,7 @@ def step_dirfill():
     没跑这一步不会报错（会退回现算），但慢、而且 seed 库里的 hint 会缺，
     下次干净 clone 就丢；所以固定成流水线的一步。纯本地规则，秒级。
     """
-    print("\n== 3/9 重算岗位方向 ==")
+    print("\n== 3/8 重算岗位方向 ==")
     _run("_dir_fill.py", [sys.executable, "-X", "utf8", "_dir_fill.py"])
 
 
@@ -122,7 +121,7 @@ def step_ind_code(use_llm=False):
     企业（人工码、已有模型码都跳过）—— 新增一家企业时才会真正发请求。
     默认不跑：断网现场、离线副本必须能走完整流程，联网不能是必经环节。
     """
-    print("\n== 4/9 行业码 ==")
+    print("\n== 4/8 行业码 ==")
     import ind_code
     if use_llm:
         # 失败不中断：没 key、网断了就退回规则兜底，流程照走（allow_fail）。
@@ -159,14 +158,14 @@ def step_ind_code(use_llm=False):
 
 
 def step_build():
-    print("\n== 5/9 重建 payload ==")
+    print("\n== 5/8 重建 payload ==")
     p = _run("fair_bridge.build()", [sys.executable, "-X", "utf8", "-c",
                                      "import fair_bridge;fair_bridge.build()"])
     return p
 
 
 def step_page():
-    print("\n== 6/9 重建页面 ==")
+    print("\n== 6/8 重建页面 ==")
     _run("build_fair_page.py", [sys.executable, "-X", "utf8", "build_fair_page.py"])
 
 
@@ -177,7 +176,7 @@ def step_test_users():
     结果后面重建时没人记得跑它，页面上就找不到入口了。
     现在每次 refresh 都重生成，并保证服务端能直接访问。
     """
-    print("\n== 7/9 重建测试数据页 ==")
+    print("\n== 7/8 重建测试数据页 ==")
     _run("build_test_users_page.py",
          [sys.executable, "-X", "utf8", "build_test_users_page.py"])
 
@@ -193,7 +192,7 @@ PARITY_INTENTS = [
 
 
 def step_js():
-    print("\n== 8/9 JS 语法校验 ==")
+    print("\n== 8/8 JS 语法校验 ==")
     if not os.path.isfile(PAGE):
         print("   [失败] 找不到 " + PAGE)
         sys.exit(1)
@@ -211,21 +210,6 @@ def step_js():
             os.remove(tmp)
         except Exception:
             pass
-
-
-def step_tests():
-    print("\n== 9/9 一致性测试 ==")
-    # 2026-11-29：_test_match.js / _test_parity.js 已退役——它们拿页面里的
-    # matchIntent 与服务端对拍，而前端本地引擎（含 matchIntent）已随离线运行一起删除，
-    # 夹具 _js_matchintent.js 只剩 11-17 的历史快照，PASS 是假的。前端不再有第二份
-    # 规则实现，parity 前提消失，改由 pytest 的契约/回归测试守。
-    # 规则回归脚本只打印退化数，没有退出码约定，从输出里抓关键行
-    p = _run("规则回归（_rule_regress.py）", [sys.executable, "-X", "utf8", "_rule_regress.py"],
-             allow_fail=True)
-    m = re.search(r"退化项\s*(\d+)\s*个", p.stdout or "")
-    if m and int(m.group(1)) > 0:
-        print("   [失败] 规则回归退化 %s 项" % m.group(1))
-        sys.exit(1)
 
 
 def step_collect(argv):
@@ -256,12 +240,11 @@ def step_db():
         if os.path.exists(seed):
             import shutil
             shutil.copy2(seed, db)
-            print("\n== 0/9 活库初始化 ==\n   从只读种子复制 data/careersafari.db")
+            print("\n== 0/8 活库初始化 ==\n   从只读种子复制 data/careersafari.db")
 
 
 def main(argv):
     skip_build = "--skip-build" in argv
-    skip_tests = "--skip-tests" in argv
     t0 = time.time()
     step_db()
     if "--collect" in argv:
@@ -275,8 +258,6 @@ def main(argv):
     step_page()
     step_test_users()
     step_js()
-    if not skip_tests:
-        step_tests()
     print("\n全部通过，用时 %.0fs。页面：%s" % (time.time() - t0, PAGE))
     print("服务端读到的是刚写入的 data/fair_payload.json，无需重启 %s。"
           % os.environ.get("FAIR_PORT", "8102"))

@@ -134,7 +134,7 @@ button.warn:hover{background:#fff4dd}
 code{background:#eceff4;border-radius:4px;padding:1px 5px;font-size:12px}
 </style></head><body><div class="app">
 <h1>测试用户 · 3 套随机画像</h1>
-<p class="sub">由 <code>ent_tools/gen_test_users.py</code> 生成，专业 / 老家 / 意向岗位 / 排序偏好 / 权重各不相同，用来验收「换一个学生会怎样」。</p>
+<p class="sub">由 <code>ent_tools/pipeline/gen_test_users.py</code> 生成，专业 / 老家 / 意向岗位 / 排序偏好 / 权重各不相同，用来验收「换一个学生会怎样」。</p>
 <div class="note">点击「用这套画像打开排行」会把画像写进本浏览器 localStorage 再跳转 <code>/fair.html</code>；测试完点底部「清空画像」即可回到服务端当前画像（李炳成）。画像只存在本地，不写库。</div>
 __CARDS__
 <div class="foot">
@@ -145,7 +145,7 @@ __CARDS__
 <p class="hint">
 原文件：<code>ent_tools/data/test_users/u1.json ~ u3.json</code>（完整 fair_profile 文档）<br>
 也可以 <code>POST /api/fair/profile</code>，body 为 <code>{"document": &lt;那三份 JSON 之一&gt;}</code>，服务端会落库并重建 payload。<br>
-换一批随机：<code>python -X utf8 gen_test_users.py --seed 7</code> 然后 <code>python -X utf8 build_test_users_page.py</code>。
+换一批随机：<code>python -X utf8 pipeline/gen_test_users.py --seed 7</code> 然后 <code>python -X utf8 build_test_users_page.py</code>。
 </p>
 </div>
 <script>
