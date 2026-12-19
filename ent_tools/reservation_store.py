@@ -11,6 +11,7 @@ import datetime
 import hashlib
 import json
 import sqlite3
+import uuid
 
 import auth_srv
 import message_store
@@ -387,6 +388,13 @@ def _build_event_item(ev, inspector=None, now=None):
         sent_current = rec is not None
         had_legacy = uid in old_plain or public_ready
         legacy = bool(not sent_current and had_legacy)
+        if is_reserve_test_event(eid):
+            # 固定测试场次允许重复发送匹配结果：历史发送记录不算“已发”，
+            # 状态始终保持“N 人未发 / M 人可发送”，与其他场次展示口径一致。
+            rec = None
+            sent_current = False
+            had_legacy = False
+            legacy = False
         if sent_current:
             send_status = "sent"
         elif status in READY_STATUSES:
@@ -722,6 +730,50 @@ def notify_reservers(event_id, event_name="", count=None, now=None,
         },
         "snapshot": latest,
     }
+
+
+def notify_test_reservers(event_id, inspector=None, now=None):
+    """固定测试场次：给已预约且结果就绪的学生发送匹配结果，可重复发送不限次数。
+
+    与 notify_reservers 口径一致（只发给 result_status 为 ready/zero_hit 的预约者），
+    区别是不按 fair_result_sends 去重：每次点击都生成一批新的个人通知。
+    """
+    eid = str(event_id or "").strip()
+    if not is_reserve_test_event(eid):
+        raise ValueError("仅固定测试场次支持重复发送匹配结果。")
+    ev = auth_srv.get_event(eid)
+    if not ev:
+        raise ValueError("场次不存在。")
+    if inspector is None:
+        raise ValueError("缺少结果核对逻辑，不能发送匹配结果。")
+    fresh = _build_event_item(ev, inspector=inspector, now=now)
+    targets = [s for s in fresh["subscribers"]
+               if s["result_status"] in READY_STATUSES]
+    title = _ready_title(ev.get("name") or "")
+    body = _ready_body(fresh.get("roster_count") or 0)
+    zero_body = _zero_hit_body()
+    now_s = _now(now)
+    kind = "test_match_ready:%s" % uuid.uuid4().hex[:12]
+    inserted = 0
+    with repository.connect() as con:
+        _ensure(con)
+        for s in targets:
+            uid = s["user_id"]
+            body_i = zero_body if s["result_status"] == "zero_hit" else body
+            cur = con.execute(
+                "INSERT OR IGNORE INTO fair_user_notifications"
+                "(user_id,event_id,kind,title,body,created_at)"
+                " VALUES(?,?,?,?,?,?)",
+                (uid, eid, kind, title, body_i, now_s))
+            inserted += int(bool(cur.rowcount))
+    skipped = ""
+    if not targets:
+        skipped = "no_sendable"
+    elif inserted == 0:
+        skipped = "already_notified"
+    return {"notified": inserted, "recipients": len(targets),
+            "skipped": skipped, "title": title, "body": body,
+            "event_id": eid}
 
 
 def notify_reserved(event_id, user_id, event_name="", now=None):

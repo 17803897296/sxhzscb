@@ -1196,6 +1196,10 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
         _want, _tag = _home, "离家近"
     else:
         _want, _tag = "", ""
+    # 选了离家近时，只有实际工作地包含家乡才点名（含意向城市与家乡相同）。
+    # 岗位原文优先，缺失才看企业招聘城市；企业所在地不算工作地。
+    if _home_selected and _home and _want == _home and _home not in (_job_cities or _bg_wcs):
+        _want, _tag = "", ""
     _anchor = _ok(_job_scope_title) or _job or "对口岗"
     _prev = next((x for x in g if x["kind"] == "城市"), None)
     _q_city, _why_city, _city_answered = None, "", False
@@ -1225,13 +1229,7 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
                 % (_shown, _want),
             ])
             _why_city = "岗位原文多城但未列意向城市，问机会不断言"
-        else:
-            _q_city = _pick(_name_key, [
-                "岗位原文写了多个工作地；问「%s」这次在哪些城市招、怎么分配？" % _anchor,
-                "岗位原文列了 %d 个工作地；问「%s」最终怎么分配城市？"
-                % (len(_job_cities), _anchor),
-            ])
-            _why_city = "岗位原文多城，问实际招聘城市与分配"
+        # 岗位原文已列明多城且没有目标城市：不再问“在哪些城市招”（已知），也不再出城市题。
     elif _roster_only:
         if _want:
             if _want in _bg_wcs:
@@ -1246,9 +1244,7 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
                     "本场名单只列了「%s」；问这次在%s有没有招聘机会？" % (_anchor, _want),
                 ])
                 _why_city = "本场名单仅列岗名，问意向城市机会"
-        elif len(_bg_wcs) >= 2:
-            _q_city = "本场名单未写工作城市；问「%s」这次在哪些城市招？" % _anchor
-            _why_city = "本场名单仅列岗名，企业招聘资料含多城"
+        # 名单仅列岗名且无目标城市：企业招聘资料里的多城列表已知，不再反问“在哪些城市招”。
     elif _wcs and _want:
         if _want in _wcs:
             if len(_wcs) >= 2:
@@ -1269,14 +1265,7 @@ def dynamic_gaps(c, llm_row, booth, profile=None):
                 "「%s」有没有调配机会？" % (_want, _want, _tag, _anchor),
             ])
             _why_city = "企业招聘资料未列意向城市，问机会不承诺调配"
-    elif _wcs and len(_wcs) >= 2 and _prev is None:
-        _q_city = _pick(_name_key, [
-            "企业招聘资料提到多个工作城市；问「%s」这次在哪些城市招、城市怎么分配？"
-            % _anchor,
-            "企业招聘资料列了 %d 个工作城市；问「%s」具体在哪些城市招？"
-            % (len(_wcs), _anchor),
-        ])
-        _why_city = "企业招聘资料多城，未填意向只问实际城市"
+    # 企业招聘资料已列明多城但无目标城市：城市清单已知，不再问“在哪些城市招/怎么分配”。
     if _city_answered:
         if _prev:
             g.remove(_prev)

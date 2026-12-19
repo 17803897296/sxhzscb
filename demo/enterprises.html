@@ -868,7 +868,7 @@
       <div class="test-events-head">
         <div>
           <div class="test-events-title">固定测试场次（有名单）</div>
-          <div class="test-events-sub">「发送预约提醒」可重复点击、不限次数；学生在消息中心点「预约提醒」预约后，下方预约列表会出现本场并发送匹配结果。</div>
+          <div class="test-events-sub">「发送预约提醒」和「发送匹配结果」均可重复点击、不限次数；预约提醒发给已预约或已开启新场次提醒的学生，匹配结果只发给已预约本场且结果已就绪的学生。</div>
         </div>
         <div class="ops-status" id="testEventStatus" role="status"></div>
       </div>
@@ -1460,7 +1460,9 @@
       { id: "FAIR-20261028-NJNU", fallback: "南京师范大学专场招聘会" }
     ];
     const testEventSending = new Set();
+    const testResultSending = new Set();
     let testEventSentCount = 0;
+    let testResultSentCount = 0;
     const reserveSummary = $("reserveSummary");
     const opsOverview = $("opsOverview");
     const rsTitle = $("rsTitle");
@@ -1502,6 +1504,7 @@
     let reserveFilter = "pending";
     const reserveOpen = new Set();
     const reserveSending = new Set();
+    const reserveRegen = new Set();
     const reserveImporting = new Set();
     let opsPipelineActive = false;
     const opsApproving = new Set();
@@ -1756,18 +1759,23 @@
         const rosterN = Number(ev.roster_count || (it && it.roster_count) || 0);
         const count = it ? (Number(it.count) || 0) : 0;
         const sendable = it ? (Number(it.sendable_count) || 0) : 0;
+        const c = it ? reserveCountTexts(it) : null;
         const meta = [];
         if (ev.held_on) meta.push(String(ev.held_on));
         meta.push(rosterN > 0 ? "名单 " + rosterN + " 家" : "名单待核对");
-        meta.push(count > 0 ? "已预约 " + count + " 人" : "暂无预约");
-        if (sendable > 0) meta.push("可发匹配结果 " + sendable + " 人");
         const box = reserveEl("div", "reserve-item");
         const row = reserveEl("div", "reserve-row");
         const main = reserveEl("div", "reserve-main");
         main.append(
           reserveEl("div", "reserve-name", String(ev.name || cfg.fallback)),
-          reserveEl("div", "reserve-meta", meta.join(" · "))
+          reserveEl("div", "reserve-meta", meta.join(" · ")),
+          reserveEl("div", "reserve-meta", c ? c.parts.join(" · ") : "暂无预约")
         );
+        const countEl = reserveEl("span",
+          "reserve-count" + (c && c.pending > 0 ? "" : " zero"),
+          c ? (c.pending > 0 ? c.pending + " 人次未发" : "已全部发送") : "0 人次未发");
+        const st = it ? reserveStateInfo(it) : { text: "暂无预约", kind: "" };
+        const stateEl = reserveEl("span", "reserve-state" + (st.kind ? " " + st.kind : ""), st.text);
         const actions = reserveEl("div", "reserve-actions");
         const btn = reserveEl("button", "reserve-send",
           testEventSending.has(eid) ? "发送中…" : "发送预约提醒（可重复）");
@@ -1777,7 +1785,18 @@
         btn.title = "向已预约本场和已开启新场次提醒的学生发送；每次点击都会新增一条提醒";
         btn.addEventListener("click", () => sendTestReserveReminder(eid));
         actions.append(btn);
-        row.append(main, actions);
+        const resBtn = reserveEl("button", "reserve-send",
+          testResultSending.has(eid) ? "发送中…"
+            : (sendable > 0 ? "发送匹配结果给 " + sendable + " 人（可重复）"
+                            : "发送匹配结果（可重复）"));
+        resBtn.type = "button";
+        resBtn.dataset.testEventId = eid;
+        resBtn.dataset.testEventAction = "match-results";
+        resBtn.disabled = testResultSending.has(eid);
+        resBtn.title = "向已预约本场且匹配结果已就绪的学生发送个人通知；每次点击都会再发一次，发送后仍显示未发人数";
+        resBtn.addEventListener("click", () => sendTestMatchResults(eid));
+        actions.append(resBtn);
+        row.append(main, countEl, stateEl, actions);
         box.append(row);
         testEventList.append(box);
       });
@@ -1816,6 +1835,43 @@
         setStatus(testEventStatus, "预约提醒发送失败，请检查服务连接。", "err");
       } finally {
         testEventSending.delete(eid);
+        renderTestEvents();
+      }
+    }
+
+    async function sendTestMatchResults(eid) {
+      eid = String(eid || "").trim();
+      if (!eid || testResultSending.has(eid)) return;
+      testResultSending.add(eid);
+      renderTestEvents();
+      setStatus(testEventStatus, "正在发送匹配结果…", "busy");
+      try {
+        const r = await fetch("/api/fair/ops/test-events/match-results", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event_id: eid })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权发送匹配结果。"
+            : (d && d.error) || "匹配结果发送失败。";
+          setStatus(testEventStatus, err, "err");
+          return;
+        }
+        testResultSentCount += 1;
+        const n = Number(d.notified) || 0;
+        setStatus(testEventStatus,
+          "已发送第 " + testResultSentCount + " 次匹配结果，通知 " + n + " 人"
+          + (n > 0 ? "；可继续点击发送。"
+                   : "（当前没有已预约且结果就绪的学生）；可继续点击发送。"),
+          "ok");
+        loadReservations(true);
+      } catch (e) {
+        setStatus(testEventStatus, "匹配结果发送失败，请检查服务连接。", "err");
+      } finally {
+        testResultSending.delete(eid);
         renderTestEvents();
       }
     }
@@ -2111,6 +2167,15 @@
           send.addEventListener("click", () => sendReservationResults(it));
           if (toggle) actions.append(toggle);
           actions.append(send);
+          if (c.processing > 0 || c.stale > 0) {
+            const regen = reserveEl("button", "reserve-send", "");
+            regen.type = "button";
+            regen.textContent = reserveRegen.has(eid) ? "提交中…" : "重算等待结果";
+            regen.disabled = reserveRegen.has(eid);
+            regen.title = "把仍在生成或待重算的预约学生加入后台补算队列，结果就绪后本页会自动刷新";
+            regen.addEventListener("click", () => regenReservationResults(it));
+            actions.append(regen);
+          }
         }
         row.append(main, countEl, stateEl, actions);
         box.appendChild(row);
@@ -2442,6 +2507,41 @@
         setStatus(reserveStatus, "发送失败，请检查服务连接。", "err");
       } finally {
         reserveSending.delete(eid);
+        renderReservations();
+      }
+    }
+
+    async function regenReservationResults(it) {
+      const eid = String(it && it.event_id || "");
+      if (!eid || reserveRegen.has(eid)) return;
+      reserveRegen.add(eid);
+      renderReservations();
+      setStatus(reserveStatus, "已提交后台重算，结果就绪后本页会自动刷新…", "busy");
+      try {
+        const r = await fetch("/api/fair/reservations/regenerate", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event_id: eid })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权触发重算。"
+            : (d && d.error) || "触发重算失败，请稍后重试。";
+          setStatus(reserveStatus, err, "err");
+          return;
+        }
+        const n = Number(d.queued) || 0;
+        setStatus(reserveStatus, n > 0
+          ? "已加入后台重算队列 " + n + " 人，结果就绪后本页会自动刷新。"
+          : "没有需要重算的预约学生，已刷新最新状态。", "ok");
+        await loadReservations(true);
+      } catch (e) {
+        setStatus(reserveStatus, "触发重算失败，请检查服务连接。", "err");
+      } finally {
+        reserveRegen.delete(eid);
         renderReservations();
       }
     }

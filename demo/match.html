@@ -62089,8 +62089,8 @@ function refreshFromServer(){
   var _eid=(typeof fairEventId==='function')?fairEventId():'';
   var _retryFlag=window.__payloadRetry===true;
   window.__payloadRetry=false;
-  var _url='/api/fair/payload'+( _eid?'?event_id='+encodeURIComponent(_eid):'')
-    +(_retryFlag?(_eid?'&':'?')+'retry=1':'');
+  var _url='/api/fair/payload'+( _eid?'?event_id='+encodeURIComponent(_eid):'');
+  var _retryNext=_retryFlag;
   // 挂载、初始化和登录信息返回都可能请求同一场次，合并进行中的读取与轮询。
   if(payloadRun && payloadRun.eid===_eid && isReportView()) return;
   if(payloadRun) clearTimeout(payloadRun.timer);
@@ -62119,7 +62119,9 @@ function refreshFromServer(){
     if(left<=0){ fail(polls?'still-computing':'failed'); return; }
     let p;
     try{
-      p=await matchJson(_url,{},Math.min(left,12000));
+      var _reqUrl=_url+(_retryNext?(_eid?'&':'?')+'retry=1':'');
+      _retryNext=false;
+      p=await matchJson(_reqUrl,{},Math.min(left,12000));
     }catch(err){
       if(stale()) return;
       const status=err.status||0;

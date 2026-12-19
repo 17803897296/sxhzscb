@@ -34,6 +34,7 @@ import time
 import uuid
 
 import repository
+import cache_guard
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = repository.DATA
@@ -313,6 +314,7 @@ def clear_cookie_header(secure=True):
 # ---------------------------------------------------------------- profiles
 def save_profile(user_id, event_id, doc, persona="", completeness=0, db=None):
     event_id = event_id or default_event_id(db)
+    doc = cache_guard.normalize_profile_doc(doc)
     con = connect(db)
     try:
         con.execute(
@@ -346,7 +348,8 @@ def get_profile(user_id, event_id=None, db=None, inherit=True):
         if r:
             return {"event_id": r["event_id"], "updated_at": r["updated_at"],
                     "persona": r["persona"], "completeness": r["completeness"],
-                    "document": json.loads(r["document_json"]),
+                    "document": cache_guard.normalize_profile_doc(
+                        json.loads(r["document_json"])),
                     "inherited": False, "from_event_id": "", "from_event_name": ""}
         if not event_id or not inherit:
             return None
@@ -364,9 +367,7 @@ def get_profile(user_id, event_id=None, db=None, inherit=True):
         doc = json.loads(r["document_json"])
     except Exception:
         doc = {}
-    if not isinstance(doc, dict):
-        doc = {}
-    doc = dict(doc)
+    doc = cache_guard.normalize_profile_doc(doc)
     doc["fair_id"] = event_id
     return {"event_id": event_id, "updated_at": r["updated_at"],
             "persona": r["persona"], "completeness": r["completeness"],

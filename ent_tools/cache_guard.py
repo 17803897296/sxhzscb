@@ -562,6 +562,113 @@ def main(argv):
 if __name__ == "__main__":
     sys.exit(main(sys.argv))
 
+def _as_profile_dict(val):
+    """画像文档子字段归一：不是字典就尽量从 JSON 字符串恢复，否则降级为空字典。"""
+    if isinstance(val, dict):
+        return val
+    if isinstance(val, str) and val.strip().startswith("{"):
+        try:
+            got = json.loads(val)
+            if isinstance(got, dict):
+                return got
+        except Exception:
+            pass
+    return {}
+
+
+def _as_profile_list(val):
+    """列表字段归一：列表原样用；字符串尝试 JSON 数组，否则按常见分隔符拆成多项。"""
+    if isinstance(val, list):
+        return val
+    if isinstance(val, tuple):
+        return list(val)
+    if isinstance(val, str):
+        text = val.strip()
+        if not text:
+            return []
+        if text.startswith("["):
+            try:
+                got = json.loads(text)
+                if isinstance(got, list):
+                    return got
+            except Exception:
+                pass
+        for sep in ("、", "；", ";", "，", ",", "\n"):
+            text = text.replace(sep, "\n")
+        return [x.strip() for x in text.split("\n") if x.strip()]
+    return []
+
+
+def _as_experience_list(val):
+    """简历经历统一成 [{"text": "..."}]：前端编辑确认页后旧结构会存成字符串数组，
+    fair_bridge.profile_from 对每项调用 e.get("text")，字符串项会直接报
+    AttributeError: 'str' object has no attribute 'get'。"""
+    items = _as_profile_list(val)
+    out = []
+    for x in items:
+        if isinstance(x, dict):
+            t = x.get("text")
+            if t is None or str(t).strip() == "":
+                t = x.get("work") or x.get("title") or x.get("name") or ""
+            d = dict(x)
+            d["text"] = "" if t is None else str(t)
+            if d["text"].strip():
+                out.append(d)
+        elif x is not None and str(x).strip():
+            out.append({"text": str(x).strip()})
+    return out
+
+
+def normalize_profile_doc(doc):
+    """把历史/异常画像文档归一成可安全读取的结构。
+
+    背景：旧版本或外部写入的 document_json 里，identity / answers / resume /
+    values 等字段可能被存成字符串（或重复 JSON 编码），导致 profile_fp、
+    profile_from 等链路出现 AttributeError: 'str' object has no attribute 'get'
+    （学生端表现为「暂时没拿到匹配结果」）。这里只修类型、不猜业务内容：
+    子字段类型不对就降级为空、能按 JSON/常见分隔符恢复就恢复。
+    """
+    if isinstance(doc, str):
+        try:
+            parsed = json.loads(doc)
+        except Exception:
+            parsed = {}
+        doc = parsed if isinstance(parsed, dict) else {}
+    if not isinstance(doc, dict):
+        return {}
+    out = dict(doc)
+    out["identity"] = _as_profile_dict(out.get("identity"))
+    out["fair"] = _as_profile_dict(out.get("fair"))
+    out["profile"] = _as_profile_dict(out.get("profile"))
+    out["consent"] = _as_profile_dict(out.get("consent"))
+    ans = dict(_as_profile_dict(out.get("answers")))
+    ans["intended_jobs"] = _as_profile_list(ans.get("intended_jobs"))
+    for k in ("internships", "competitions", "papers", "field_priorities", "skills"):
+        if k in ans:
+            ans[k] = _as_profile_list(ans.get(k))
+    for k in ("values", "tri_weights", "city_rank",
+              "company_type_rank", "industry_rank"):
+        if k in ans:
+            ans[k] = _as_profile_dict(ans.get(k))
+    for k in ("hard_filter", "region", "direction_interest", "timeline", "major_fit"):
+        if k in ans and not isinstance(ans.get(k), str):
+            ans[k] = "" if ans.get(k) is None else str(ans.get(k))
+    out["answers"] = ans
+    res = dict(_as_profile_dict(out.get("resume")))
+    ext = dict(_as_profile_dict(res.get("extraction")))
+    if "experiences" in ext:
+        ext["experiences"] = _as_experience_list(ext.get("experiences"))
+    for k in ("skills", "certificates", "competitions", "papers"):
+        if k in ext:
+            ext[k] = _as_profile_list(ext.get(k))
+    res["extraction"] = ext
+    out["resume"] = res
+    for k in ("quality", "summary", "collector", "downstream"):
+        if k in out:
+            out[k] = _as_profile_dict(out.get(k))
+    return out
+
+
 def profile_fp(prof):
     """画像口径指纹：专业 + 意向岗位集合（排序后）。
 
@@ -572,10 +679,20 @@ def profile_fp(prof):
     """
     import hashlib as _h
     import json as _j
-    p = prof or {}
-    major = (p.get("major") or (p.get("identity") or {}).get("major") or "")
-    intents = (p.get("intended_jobs")
-               or (p.get("answers") or {}).get("intended_jobs") or [])
+    p = normalize_profile_doc(prof) if isinstance(prof, dict) else {}
+    ident = p.get("identity") if isinstance(p.get("identity"), dict) else {}
+    ans = p.get("answers") if isinstance(p.get("answers"), dict) else {}
+    major = p.get("major") if isinstance(p.get("major"), str) else ""
+    if not major:
+        major = ident.get("major") if isinstance(ident.get("major"), str) else ""
+    def _norm_intents(v):
+        if isinstance(v, str):
+            return [v.strip()] if v.strip() else []
+        if isinstance(v, (list, tuple)):
+            return [str(x) for x in v if str(x).strip()]
+        return []
+
+    intents = _norm_intents(p.get("intended_jobs")) or _norm_intents(ans.get("intended_jobs"))
     key = _j.dumps([str(major), sorted([str(x) for x in intents])],
                    ensure_ascii=False)
     return _h.blake2b(key.encode("utf-8"), digest_size=8).hexdigest()

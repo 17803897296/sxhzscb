@@ -340,7 +340,15 @@ def _run_user_gen(uid, event_id):
             last_err = None if _res else "empty_payload: profile_missing"
         except Exception as exc:                       # noqa: BLE001
             traceback.print_exc()
-            last_err = "%s: %s" % (type(exc).__name__, str(exc)[:200])
+            _loc = ""
+            try:
+                _tb = traceback.extract_tb(exc.__traceback__)
+                if _tb:
+                    _loc = " @ %s:%d" % (os.path.basename(_tb[-1].filename),
+                                         _tb[-1].lineno)
+            except Exception:
+                _loc = ""
+            last_err = "%s: %s%s" % (type(exc).__name__, str(exc)[:200], _loc)
         with _USER_GEN_LOCK:
             st = _USER_GEN.get(key)
             if st is None:
@@ -1158,6 +1166,7 @@ def _recompute_worker():
             _RECOMPUTE["started"] = time.strftime("%Y-%m-%d %H:%M:%S")
             _RECOMPUTE["error"] = None
             _companies, _llm, _raw = fair_bridge.read_db()
+            _raw = cache_guard.normalize_profile_doc(_raw)
             _prof = fair_bridge.profile_from(_raw)
             _RECOMPUTE["profile"] = "%s / 意向 %s" % (
                 _prof.get("major"), "、".join(_prof.get("intended_jobs") or []))
@@ -2731,6 +2740,7 @@ class Handler(BaseHTTPRequestHandler):
             # ---- 原有 fair 接口 ----
             if p == "/api/fair/profile":
                 doc = body.get("document") or body
+                doc = cache_guard.normalize_profile_doc(doc)
                 user = self._auth_user()
                 if user:
                     # 登录用户：只写自己那份 (user_id, event_id)，不动全局生效画像，
@@ -3007,6 +3017,7 @@ class Handler(BaseHTTPRequestHandler):
                 # 返回与 payload 同形状的结果。不动 fair_active、不写 fair_profiles、
                 # 不覆盖 data/fair_payload.json —— 生效画像仍是当前学生那份。
                 doc = body.get("document") or body.get("profile") or body
+                doc = cache_guard.normalize_profile_doc(doc)
                 _raw_peid = str(body.get("event_id") or body.get("fair_id") or "").strip()
                 _peid = str(doc.get("fair_id") or _raw_peid or "").strip()
                 if _raw_peid and _peid != _raw_peid:
