@@ -35,7 +35,7 @@ import threading
 import time
 import traceback
 import urllib.parse
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -140,7 +140,8 @@ def _up_lock(uid):
 def _user_payload_spec(user, event_id=None):
     """只读推导某用户该场结果的缓存路径、key 与输入指纹，不构建结果。"""
     uid = user["user_id"]
-    prof = auth_srv.get_profile(uid, event_id) if event_id else auth_srv.get_profile(uid)
+    prof = (auth_srv.effective_profile(uid, event_id) if event_id
+            else auth_srv.get_profile(uid))
     if not prof:
         return {"profile_missing": True, "uid": uid}
     eid = str(prof["event_id"] or "")
@@ -162,13 +163,21 @@ def _user_payload_spec(user, event_id=None):
             else fair_bridge.legacy_event_context())
     with _ctx:
         _ifp = fair_bridge.input_fingerprint(eid, prof.get("document") or {})
-    key = cache_guard.key("fair_payload_user", eid, prof["updated_at"],
-                          _ifp["input_fp"], _ifp["roster_fp"], _ifp["meta_fp"],
-                          _ifp["archive_fp"], _ifp["profile_fp"],
-                          _ifp["profile_doc_fp"], _ifp["code_fp"],
-                          _ifp.get("match_ctx") or fair_bridge.match_context())
+    _k_args = [eid, prof["updated_at"]]
+    if prof.get("inherited"):
+        # 只有沿用往场画像时才把来源写进 key。本场自有画像保持旧 key 不变，
+        # 避免“沿用画像”上线把全部老缓存判成 stale（企业端一直“等待结果”）。
+        _k_args += [True, str(prof.get("from_event_id") or "")]
+    _k_args += [_ifp["input_fp"], _ifp["roster_fp"], _ifp["meta_fp"],
+                _ifp["archive_fp"], _ifp["profile_fp"],
+                _ifp["profile_doc_fp"], _ifp["code_fp"],
+                _ifp.get("match_ctx") or fair_bridge.match_context()]
+    key = cache_guard.key("fair_payload_user", *_k_args)
     return {"profile_missing": False, "uid": uid, "prof": prof, "eid": eid,
-            "path": path, "ifp": _ifp, "key": key}
+            "path": path, "ifp": _ifp, "key": key,
+            "profile_inherited": bool(prof.get("inherited")),
+            "profile_from_event": str(prof.get("from_event_id") or ""),
+            "profile_from_event_name": str(prof.get("from_event_name") or "")}
 
 
 def _user_payload(user, event_id=None, *, build=True):
@@ -201,7 +210,15 @@ def _user_payload(user, event_id=None, *, build=True):
         except Exception:
             return None
 
+    def _attach_inherited(payload):
+        if isinstance(payload, dict):
+            payload["profile_inherited"] = bool(spec.get("profile_inherited"))
+            payload["profile_from_event"] = spec.get("profile_from_event") or ""
+            payload["profile_from_event_name"] = spec.get("profile_from_event_name") or ""
+        return payload
+
     def _save(payload):
+        _attach_inherited(payload)
         payload.setdefault("_user_meta", {}).update({
             "key": key, "user_id": uid, "event_id": prof["event_id"],
             "updated_at": prof["updated_at"], "display_fp": disp,
@@ -232,7 +249,7 @@ def _user_payload(user, event_id=None, *, build=True):
     if got is not None:
         if (got.get("_user_meta") or {}).get("display_fp") != disp:
             return _redecorate(got)
-        return got
+        return _attach_inherited(got)
     if not build:
         return {"ok": False, "_cache_missing": True, "event_id": prof["event_id"],
                 "profile_missing": False}
@@ -241,7 +258,7 @@ def _user_payload(user, event_id=None, *, build=True):
         if got is not None:
             if (got.get("_user_meta") or {}).get("display_fp") != disp:
                 return _redecorate(got)
-            return got
+            return _attach_inherited(got)
         _bctx = (fair_bridge.strict_event_context() if event_id
                  else fair_bridge.legacy_event_context())
         with _bctx:
@@ -294,7 +311,7 @@ def _claim_user_gen(uid, event_id, rejudge=False):
 
 
 def _gen_user_payload_once(uid, event_id, rejudge=False):
-    prof = auth_srv.get_profile(uid, event_id) or {}
+    prof = auth_srv.effective_profile(uid, event_id) or {}
     doc = prof.get("document") or {}
     if not doc:
         return None
@@ -319,8 +336,8 @@ def _run_user_gen(uid, event_id):
             rej = bool(st.get("rejudge_pending"))
             st["rejudge_pending"] = False
         try:
-            _gen_user_payload_once(uid, event_id, rejudge=rej)
-            last_err = None
+            _res = _gen_user_payload_once(uid, event_id, rejudge=rej)
+            last_err = None if _res else "empty_payload: profile_missing"
         except Exception as exc:                       # noqa: BLE001
             traceback.print_exc()
             last_err = "%s: %s" % (type(exc).__name__, str(exc)[:200])
@@ -357,7 +374,7 @@ def _gen_user_for_pipeline(uid, event_id):
     if not uid or not eid:
         return {"status": "unreadable", "reason": "missing_ids"}
     try:
-        if not auth_srv.get_profile(uid, eid):
+        if not auth_srv.effective_profile(uid, eid):
             return _inspect_user_result(uid, eid)
     except Exception:                                  # noqa: BLE001
         traceback.print_exc()
@@ -387,7 +404,7 @@ def _pregenerate_event_payloads(event_id):
     done = 0
     for uid in uids:
         try:
-            if not auth_srv.get_profile(uid, eid):
+            if not auth_srv.effective_profile(uid, eid):
                 continue
         except Exception:                              # noqa: BLE001
             traceback.print_exc()
@@ -404,6 +421,76 @@ def _pregenerate_event_payloads(event_id):
         if info.get("status") in ("ready", "zero_hit"):
             done += 1
     return done
+
+
+# ---- 企业端“等待结果”自动补算：pending/stale 的预约学生后台排队重算 ----------
+_AUTO_GEN_LOCK = threading.Lock()
+_AUTO_GEN_QUEUE = deque()
+_AUTO_GEN_QUEUED = set()
+_AUTO_GEN_LAST = {}
+_AUTO_GEN_RUNNING = {"busy": False}
+_AUTO_GEN_COOLDOWN = 60
+
+
+def _auto_regen_collect(items, event_id="", force=False):
+    """把 pending/stale 的预约学生加入后台补算队列（去重 + 冷却 + 单线程串行）。"""
+    eid_filter = str(event_id or "").strip()
+    now = time.time()
+    added = []
+    with _AUTO_GEN_LOCK:
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            eid = str(it.get("event_id") or "")
+            if eid_filter and eid != eid_filter:
+                continue
+            if it.get("expired") or it.get("expired_pending"):
+                continue
+            if not (int(it.get("roster_count") or 0) > 0):
+                continue
+            if not (int(it.get("processing_count") or 0) > 0
+                    or int(it.get("stale_count") or 0) > 0):
+                continue
+            for sub in it.get("subscribers") or []:
+                if not isinstance(sub, dict):
+                    continue
+                if str(sub.get("result_status") or "") not in ("pending", "stale"):
+                    continue
+                if not sub.get("has_profile"):
+                    continue
+                uid = str(sub.get("user_id") or "").strip()
+                if not uid:
+                    continue
+                k = (uid, eid)
+                if k in _AUTO_GEN_QUEUED:
+                    continue
+                if not force and now - _AUTO_GEN_LAST.get(k, 0) < _AUTO_GEN_COOLDOWN:
+                    continue
+                _AUTO_GEN_LAST[k] = now
+                _AUTO_GEN_QUEUED.add(k)
+                _AUTO_GEN_QUEUE.append(k)
+                added.append(k)
+        start = bool(added) and not _AUTO_GEN_RUNNING["busy"]
+        if start:
+            _AUTO_GEN_RUNNING["busy"] = True
+    if start:
+        threading.Thread(target=_auto_regen_worker, daemon=True).start()
+    return len(added)
+
+
+def _auto_regen_worker():
+    while True:
+        with _AUTO_GEN_LOCK:
+            if not _AUTO_GEN_QUEUE:
+                _AUTO_GEN_RUNNING["busy"] = False
+                return
+            uid, eid = _AUTO_GEN_QUEUE.popleft()
+            _AUTO_GEN_QUEUED.discard((uid, eid))
+        try:
+            if _claim_user_gen(uid, eid, rejudge=False):
+                _run_user_gen(uid, eid)
+        except Exception:                              # noqa: BLE001
+            traceback.print_exc()
 
 
 def _invalidate_user_payload(uid, event_id=None):
@@ -512,7 +599,8 @@ def _message_category(kind, title="", is_public=False):
     t = str(title or "")
     if k == "new_event":
         return "new"
-    if k == "match_ready" or k.startswith("match_ready:"):
+    if k == "match_ready" or k.startswith("match_ready:") \
+            or k.startswith("test_match_ready:"):
         return "ready"
     if k == "reserve_ack":
         return "reserve"
@@ -837,7 +925,7 @@ def _match_preview_for_user(user, event_id):
         traceback.print_exc()
         total = 0
     base["total_companies"] = total
-    prof = auth_srv.get_profile(uid, eid)
+    prof = auth_srv.effective_profile(uid, eid)
     if not prof:
         base["status"] = "profile_missing"
         return base
@@ -1582,6 +1670,11 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 items = reservation_store.overview_for_ops(
                     inspector=_inspect_user_result)
+                # 只读核对发现 pending/stale 时，后台自动补算，避免企业端一直“等待结果”。
+                try:
+                    _auto_regen_collect(items)
+                except Exception:                      # noqa: BLE001
+                    traceback.print_exc()
                 self._json({"ok": True, "items": items,
                             "summary": reservation_store.summary_for_ops(items),
                             "total": sum(int(it["count"] or 0) for it in items)})
@@ -1881,6 +1974,8 @@ class Handler(BaseHTTPRequestHandler):
                     _q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                     _eid = ((_q.get("event_id") or [_q.get("fair_id") or [""]])[0]
                             or "").strip()
+                    _retry = str((_q.get("retry") or [""])[0]).strip().lower() in (
+                        "1", "true", "yes")
                     if _eid and not roster_store.has_event(_eid):
                         self._json({"ok": False, "fair_id": _eid,
                                     "error": "场次未登记：%s" % _eid}, 400)
@@ -1895,11 +1990,22 @@ class Handler(BaseHTTPRequestHandler):
                                        "application/json; charset=utf-8")
                             return
                         _busy = _user_gen_busy(_uid, _eff)
+                        _gi = _user_gen_info(_uid, _eff)
                         if _busy or _up.get("_cache_missing"):
                             # 已在生成时不重复排队；仅在缺缓存且无人生成时补一次后台预生成。
                             if not _busy and _up.get("_cache_missing"):
+                                if _gi.get("error") and not _retry:
+                                    # 上次后台生成已失败：直接把失败告诉前端，不再每次轮询
+                                    # 都重开一个线程让页面无限转圈。用户点重试带 retry=1。
+                                    self._json({"ok": False, "computing": False,
+                                                "failed": True, "event_id": _eff,
+                                                "error": str(_gi.get("error") or "")[:300],
+                                                "started": _gi.get("started"),
+                                                "done": _gi.get("done"),
+                                                "note": "生成匹配结果失败，请稍后重试。"})
+                                    return
                                 _precompute_user_async(_u, _eff, rejudge=False)
-                            _gi = _user_gen_info(_uid, _eff)
+                                _gi = _user_gen_info(_uid, _eff)
                             self._json({"ok": False, "computing": True,
                                         "event_id": _eff,
                                         "started": _gi.get("started"),
@@ -2141,7 +2247,7 @@ class Handler(BaseHTTPRequestHandler):
             if company not in roster_store.get_names(fair_id):
                 self._json({"ok": False, "error": "这家企业不在本场名单里。"}, 403)
                 return
-            if not auth_srv.get_profile(_u["user_id"], fair_id):
+            if not auth_srv.effective_profile(_u["user_id"], fair_id):
                 self._json({"ok": False,
                             "error": "请先在本场生成画像，再提交现场记录。"}, 403)
                 return
@@ -2279,6 +2385,35 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json(dict({"ok": True}, **out), 201)
                 return
+            if p == "/api/fair/ops/test-events/reserve-remind":
+                # 维护者：固定测试场次可重复发送预约提醒（不关联待办、不限次数）。
+                _u = self._maint_user()
+                if not _u:
+                    return
+                try:
+                    out = fair_ops.send_test_reservation_reminder(
+                        body.get("event_id") or body.get("fair_id"),
+                        created_by=_u.get("user_id", ""),
+                        created_by_name=_u.get("nickname") or _u.get("account") or "")
+                except ValueError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 400)
+                    return
+                self._json(dict({"ok": True}, **out), 201)
+                return
+            if p == "/api/fair/ops/test-events/match-results":
+                # 维护者：固定测试场次可重复发送匹配结果（仅已预约且结果就绪的学生，不限次数）。
+                _u = self._maint_user()
+                if not _u:
+                    return
+                try:
+                    out = reservation_store.notify_test_reservers(
+                        body.get("event_id") or body.get("fair_id"),
+                        inspector=_inspect_user_result)
+                except ValueError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 400)
+                    return
+                self._json(dict({"ok": True}, **out), 201)
+                return
             if p == "/api/fair/ops/tasks/register":
                 # 维护者：把场次类待办一键登记为正式场次（按来源幂等）。
                 if not self._maint_user():
@@ -2310,6 +2445,20 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json(out)
                 return
+            if p == "/api/fair/reservations/regenerate":
+                # 维护者：手动触发本场（或全部）pending/stale 预约学生的后台补算。
+                if not self._maint_user():
+                    return
+                eid = str(body.get("event_id") or body.get("fair_id") or "").strip()
+                items = reservation_store.overview_for_ops(
+                    inspector=_inspect_user_result)
+                if eid:
+                    items = [it for it in items
+                             if str(it.get("event_id") or "") == eid]
+                queued = _auto_regen_collect(items, event_id=eid, force=True)
+                self._json({"ok": True, "event_id": eid, "queued": queued,
+                            "pending": len(_AUTO_GEN_QUEUE)})
+                return
             if p == "/api/fair/reservations/notify":
                 # 维护者：核对审核快照后，只向当前可发的有效预约者写个人消息。
                 if not self._maint_user():
@@ -2318,6 +2467,15 @@ class Handler(BaseHTTPRequestHandler):
                 snapshot = str(body.get("snapshot") or body.get("snapshot_token")
                                or "").strip()
                 try:
+                    if reservation_store.is_reserve_test_event(eid):
+                        # 固定测试场次：可重复发送匹配结果，状态始终保留“未发/可发送”。
+                        out = reservation_store.notify_test_reservers(
+                            eid, inspector=_inspect_user_result)
+                        latest = reservation_store.overview_for_event(
+                            eid, inspector=_inspect_user_result, include_empty=True)
+                        out.update({"already": 0, "snapshot": latest})
+                        self._json(dict({"ok": True, "event_id": eid}, **out))
+                        return
                     out = reservation_store.notify_reservers(
                         eid, snapshot=snapshot, inspector=_inspect_user_result)
                 except reservation_store.SnapshotConflict as exc:
@@ -2382,7 +2540,7 @@ class Handler(BaseHTTPRequestHandler):
                 if action == "subscribe" and out.get("subscribed"):
                     # 预约先于填画像：预约成功时若本场画像已存在，补一次线上预生成。
                     try:
-                        if auth_srv.get_profile(_u["user_id"], eid):
+                        if auth_srv.effective_profile(_u["user_id"], eid):
                             _precompute_user_async(_u, eid, rejudge=False)
                     except Exception:                  # noqa: BLE001
                         traceback.print_exc()

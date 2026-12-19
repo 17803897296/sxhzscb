@@ -1828,7 +1828,7 @@ def _clean_map(mp, title_set):
     return cleaned
 
 
-def build_map(intended, all_titles, timeout=45):
+def build_map(intended, all_titles, timeout=15):
     """返回 {意向岗位: {titles, terms, reason, via}}；失败返回上次判定或 {}。"""
     intended = [str(x).strip() for x in (intended or []) if str(x).strip()]
     titles = sorted({str(t).strip() for t in (all_titles or []) if str(t).strip()})

@@ -2987,6 +2987,7 @@ body.student-home .sh-home{
 }
 .v3-bg-notify.on{background:#e4f3ec;border-color:#9acbb8;color:#07553f}
 .v3-bg-notify:disabled{opacity:.6;cursor:default}
+.v3-bg-notify.on:disabled{opacity:1;cursor:default}
 .v3-find{
   display:flex;align-items:center;gap:10px;min-height:50px;padding:0 16px;
   background:#fff;border:1px solid #dce9e2;border-radius:15px;color:#537369;
@@ -4106,7 +4107,7 @@ body.cs-app-open .sh-collect-bar{display:none !important}
               <strong>新场次提醒</strong>
             </span>
           </label>
-          <button type="button" id="v3-bg-notify" class="v3-bg-notify" hidden>开启 30 分钟后台提醒</button>
+          <button type="button" id="v3-bg-notify" class="v3-bg-notify" hidden>开启后台提醒（长期）</button>
           <div id="v3-event-list" class="v3-list" aria-live="polite"></div>
         </div>
       </div>
@@ -5021,6 +5022,7 @@ body.cs-app-open .sh-collect-bar{display:none !important}
   var bgNotifyReason = '';
   var bgNotifyLegacyDeadline = 0;
   var bgNotifyNoticeKey = '';
+  var bgNotifyStoppedEventId = '';
 
   function bgNotifyBridge(){
     try { return window.CareerSafariNotify || null; } catch(e){ return null; }
@@ -5054,21 +5056,21 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     if (bgNotifyBusy){
       if (bgNotifyStatus === 'connecting') return '正在连接…';
       if (bgNotifyStatus === 'idle') return '正在开启…';
-      return '正在停止…';
+      return '正在连接…';
     }
     if (bgNotifyStatus === 'connecting') return '正在连接…';
-    if (bgNotifyStatus === 'waiting') return '等待重连…（点击停止）';
+    if (bgNotifyStatus === 'waiting') return '等待重连…';
     if (bgNotifyStatus === 'blocked'){
       if (bgNotifyReason === 'channel_off') return '场次提醒渠道已关闭 · 点击去设置';
       if (bgNotifyReason === 'permission' || bgNotifyReason === 'system_off') return '通知未开启 · 点击去设置';
       return '后台提醒受阻 · 点击去设置';
     }
     if (bgNotifyStatus === 'running'){
-      if (!bgNotifyRemaining) return '后台提醒中 · 点击停止';
+      if (!bgNotifyRemaining) return '后台提醒中';
       var mins = Math.max(1, Math.ceil(bgNotifyRemaining / 60));
-      return '后台提醒中（约 ' + mins + ' 分钟）· 点击停止';
+      return '后台提醒中（约 ' + mins + ' 分钟）';
     }
-    return '开启 30 分钟后台提醒';
+    return '开启后台提醒（长期）';
   }
   function syncBgNotifyUI(){
     var btn = byId('v3-bg-notify');
@@ -5080,9 +5082,10 @@ body.cs-app-open .sh-collect-bar{display:none !important}
       return;
     }
     btn.hidden = false;
-    btn.disabled = !!bgNotifyBusy;
+    var activeStatus = bgNotifyActive(bgNotifyStatus) && bgNotifyStatus !== 'blocked';
+    btn.disabled = !!bgNotifyBusy || activeStatus;
     btn.textContent = bgNotifyLabel();
-    if (bgNotifyActive(bgNotifyStatus) && bgNotifyStatus !== 'blocked') btn.classList.add('on');
+    if (activeStatus) btn.classList.add('on');
     else btn.classList.remove('on');
   }
   function bgNotifyNotice(key, text, level, ms){
@@ -5109,7 +5112,7 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     bgNotifyStatus = next;
     bgNotifyReason = reason;
     bgNotifyRemaining = bgNotifyActive(next) ? rem : 0;
-    if (next === 'running' && !bgNotifyHasQuery() && !fromCallback){
+    if (next === 'running' && !bgNotifyHasQuery() && !fromCallback && bgNotifyLegacyDeadline > 0){
       rem = Math.max(0, Math.ceil((bgNotifyLegacyDeadline - Date.now()) / 1000));
       bgNotifyRemaining = rem;
       if (rem <= 0){
@@ -5141,6 +5144,11 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     if (st){
       var prev = bgNotifyStatus;
       bgNotifyApplyState(st, false);
+      var nativeManualEid = String(st.event_id || '');
+      if (bgNotifyStatus === 'idle' && bgNotifyReason === 'manual'
+          && nativeManualEid && nativeManualEid === String(selectedEventId || '')){
+        bgNotifyStoppedEventId = nativeManualEid;
+      }
       if (!silent && prev !== 'idle' && bgNotifyStatus === 'idle'){
         if (bgNotifyReason === 'expired') bgNotifyNotice('bg_expired', '后台提醒已到期', 'info', 3000);
         else bgNotifyNotice('bg_stopped', '已停止后台提醒', 'info', 2200);
@@ -5160,6 +5168,50 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     }
     syncBgNotifyUI();
   }
+  function beginBgNotifyStart(quiet){
+    var b = bgNotifyBridge();
+    if (!bgNotifySupported() || !bgNotifyEligible()){
+      if (!quiet) notice('请先登录学生账号并选择场次', 'warn', 3000);
+      return;
+    }
+    bgNotifyStoppedEventId = '';
+    bgNotifyBusy = true;
+    bgNotifyStatus = 'connecting';
+    bgNotifyRemaining = 0;
+    bgNotifyReason = '';
+    bgNotifyNoticeKey = '';
+    syncBgNotifyUI();
+    try{
+      b.startBackground(String(selectedEventId), 0);
+    }catch(e){
+      bgNotifyBusy = false;
+      bgNotifyStatus = 'idle';
+      bgNotifyRemaining = 0;
+      syncBgNotifyUI();
+      if (!quiet) notice('当前版本不支持后台提醒', 'warn', 3000);
+      return;
+    }
+    setTimeout(function(){
+      if (!bgNotifyBusy) return;
+      var st = bgNotifyParseNative();
+      if (st){
+        bgNotifyBusy = false;
+        bgNotifyApplyState(st, false);
+        if (bgNotifyStatus === 'idle' && !quiet) notice('未能确认后台提醒状态，请重试', 'warn', 3500);
+      }else{
+        bgNotifyBusy = false;
+        syncBgNotifyUI();
+      }
+    }, 12000);
+  }
+  function maybeAutoStartBgNotify(){
+    if (!bgNotifySupported() || !bgNotifyHasQuery()) return;
+    if (!bgNotifyEligible() || bgNotifyBusy) return;
+    if (bgNotifyStatus !== 'idle') return;
+    var eid = String(selectedEventId || '');
+    if (!eid || bgNotifyStoppedEventId === eid) return;
+    beginBgNotifyStart(true);
+  }
   function toggleBgNotify(){
     var b = bgNotifyBridge();
     if (!bgNotifySupported() || bgNotifyBusy) return;
@@ -5172,61 +5224,12 @@ body.cs-app-open .sh-collect-bar{display:none !important}
         bgNotifyBlockedTip(bgNotifyReason) + '；开启后会自动继续连接', 'warn', 4500);
       return;
     }
-    if (bgNotifyActive(bgNotifyStatus)){
-      bgNotifyBusy = true;
-      syncBgNotifyUI();
-      try{ b.stopBackground(); }catch(e){ bgNotifyBusy = false; refreshBgNotifyState(true); return; }
-      setTimeout(function(){
-        if (!bgNotifyBusy) return;
-        var st = bgNotifyParseNative();
-        if (st){
-          bgNotifyBusy = false;
-          var wasActive = bgNotifyActive(bgNotifyStatus);
-          bgNotifyApplyState(st, false);
-          if (wasActive && !bgNotifyActive(bgNotifyStatus)){
-            bgNotifyNotice('bg_stopped', '已停止后台提醒', 'info', 2200);
-          }
-        }else{
-          bgNotifyBusy = false;
-          bgNotifyStatus = 'idle';
-          bgNotifyRemaining = 0;
-          syncBgNotifyUI();
-        }
-      }, 2500);
-      return;
-    }
+    if (bgNotifyActive(bgNotifyStatus)) return;
     if (!bgNotifyEligible()){
       notice('请先登录学生账号并选择场次', 'warn', 3000);
       return;
     }
-    bgNotifyBusy = true;
-    bgNotifyStatus = 'connecting';
-    bgNotifyRemaining = 30 * 60;
-    bgNotifyReason = '';
-    bgNotifyNoticeKey = '';
-    syncBgNotifyUI();
-    try{
-      b.startBackground(String(selectedEventId), 30);
-    }catch(e){
-      bgNotifyBusy = false;
-      bgNotifyStatus = 'idle';
-      bgNotifyRemaining = 0;
-      syncBgNotifyUI();
-      notice('当前版本不支持后台提醒', 'warn', 3000);
-      return;
-    }
-    setTimeout(function(){
-      if (!bgNotifyBusy) return;
-      var st = bgNotifyParseNative();
-      if (st){
-        bgNotifyBusy = false;
-        bgNotifyApplyState(st, false);
-        if (bgNotifyStatus === 'idle') notice('未能确认后台提醒状态，请重试', 'warn', 3500);
-      }else{
-        bgNotifyBusy = false;
-        syncBgNotifyUI();
-      }
-    }, 12000);
+    beginBgNotifyStart(false);
   }
   window.__csBgNotifyResult = function(status, info){
     if (!status) return;
@@ -5237,7 +5240,7 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     if (status === 'connecting'){
       bgNotifyStatus = 'connecting';
       bgNotifyReason = '';
-      bgNotifyRemaining = remaining > 0 ? remaining : 30 * 60;
+      bgNotifyRemaining = remaining > 0 ? remaining : 0;
       bgNotifyBusy = false;
       syncBgNotifyUI();
       return;
@@ -5245,11 +5248,13 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     if (status === 'started'){
       bgNotifyStatus = 'running';
       bgNotifyReason = '';
-      bgNotifyRemaining = remaining > 0 ? remaining : 30 * 60;
-      if (!bgNotifyHasQuery()) bgNotifyLegacyDeadline = Date.now() + bgNotifyRemaining * 1000;
+      bgNotifyRemaining = remaining > 0 ? remaining : 0;
+      if (!bgNotifyHasQuery() && bgNotifyRemaining > 0) bgNotifyLegacyDeadline = Date.now() + bgNotifyRemaining * 1000;
       bgNotifyBusy = false;
       if (prev !== 'running'){
-        bgNotifyNotice('bg_started', '已开启后台提醒，30 分钟后自动停止', 'info', 3000);
+        bgNotifyNotice('bg_started',
+          bgNotifyRemaining > 0 ? '已开启后台提醒，30 分钟后自动停止' : '已开启后台提醒，直到退出登录',
+          'info', 3000);
       }
       syncBgNotifyUI();
       return;
@@ -5277,6 +5282,11 @@ body.cs-app-open .sh-collect-bar{display:none !important}
       bgNotifyRemaining = 0;
       bgNotifyReason = reason;
       bgNotifyBusy = false;
+      if (reason === 'manual'){
+        var stoppedEid = String(info.event_id || '');
+        if (!stoppedEid && bgNotifyEligible()) stoppedEid = String(selectedEventId || '');
+        if (stoppedEid) bgNotifyStoppedEventId = stoppedEid;
+      }
       if (reason === 'invalid' || reason === 'session_invalid' || reason === 'account_changed'){
         bgNotifyNotice('bg_invalid', '登录已失效，后台提醒已停止', 'warn', 4000);
       }else if (reason === 'expired'){
@@ -5291,6 +5301,7 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     if (status === 'failed'){
       bgNotifyStatus = 'idle';
       bgNotifyRemaining = 0;
+      if (bgNotifyEligible() && selectedEventId) bgNotifyStoppedEventId = String(selectedEventId);
       if (/401|403|no_cookie|not_login|no_user_id|not_student|invalid|account_changed/.test(reason)){
         bgNotifyNotice('bg_failed_auth', '登录状态无效，未开启后台提醒', 'warn', 3800);
       }else{
@@ -5303,6 +5314,7 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     }else if (status === 'denied'){
       bgNotifyStatus = 'idle';
       bgNotifyRemaining = 0;
+      if (bgNotifyEligible() && selectedEventId) bgNotifyStoppedEventId = String(selectedEventId);
       notice('未获得通知权限，未开启后台提醒', 'warn', 3500);
     }else if (status === 'untrusted'){
       notice('当前页面不支持后台提醒', 'warn', 3500);
@@ -5323,13 +5335,17 @@ body.cs-app-open .sh-collect-bar{display:none !important}
       var b = window.CareerSafariNotify;
       if (!b){ refreshBgNotifyState(true); return; }
       if (account && !isMaintUser() && selectedEventId && userRole() === 'student'){
+        var curEid = String(selectedEventId);
+        if (bgNotifyStoppedEventId && bgNotifyStoppedEventId !== curEid) bgNotifyStoppedEventId = '';
         if (typeof b.requestPermission === 'function') b.requestPermission();
-        b.watch(String(selectedEventId));
-      }else if (typeof b.unwatch === 'function'){
-        b.unwatch();
+        b.watch(curEid);
+      }else{
+        bgNotifyStoppedEventId = '';
+        if (typeof b.unwatch === 'function') b.unwatch();
       }
     }catch(e){}
     refreshBgNotifyState(true);
+    maybeAutoStartBgNotify();
   }
 
   function renderTopbarEvent(){
@@ -6139,16 +6155,28 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     });
   }
 
+  var RESERVE_TEST_EVENT_IDS = {
+    'FAIR-20261121-NJAU': true,
+    'FAIR-64U75QJ9': true,
+    'FAIR-20261028-NJNU': true
+  };
+  function v3ReserveTestOpen(eid){
+    return !!(eid && RESERVE_TEST_EVENT_IDS[eid]);
+  }
+
   function v3EventState(ev){
     var eid = eventIdOf(ev);
     var hasRoster = !!(ev && (ev.has_roster || ev.action === 'match'
       || ev.action === 'view' || Number(ev.roster_count || 0) > 0));
     var d = String((ev && ev.held_on) || '').slice(0, 10);
     var ended = !!(v3DayParts(d).d && d < isoToday());
+    var testOpen = ended && v3ReserveTestOpen(eid);
+    if (testOpen) ended = false;
     return {
       eid: eid,
       hasRoster: hasRoster,
       ended: ended,
+      testOpen: testOpen,
       subscribed: !!subState.items[eid],
       busy: !!subState.busy[eid] || subState.loading || subState.error,
       label: String((ev && ev.state_label) || (hasRoster ? '有名单' : '名单待公布'))
@@ -6184,7 +6212,10 @@ body.cs-app-open .sh-collect-bar{display:none !important}
     }
     var stateTxt = st.ended
       ? '已结束'
-      : (Number(ev.roster_count) > 0 ? ev.roster_count + ' 家企业' : st.label);
+      : (st.testOpen
+        ? ('可预约提醒' + (Number(ev.roster_count) > 0 ? ' · ' + ev.roster_count + ' 家企业' : ''))
+        : (Number(ev.roster_count) > 0 ? ev.roster_count + ' 家企业' : st.label));
+    var pastLike = st.ended || st.testOpen;
     var acts = '';
     if (st.hasRoster){
       if (st.subscribed){
@@ -6192,10 +6223,11 @@ body.cs-app-open .sh-collect-bar{display:none !important}
           + ' data-eid="' + esc(st.eid) + '"' + (st.busy ? ' disabled' : '') + '>取消预约</button>';
       }else if (!st.ended){
         acts += '<button class="v3-btn soft" type="button" data-v3-act="reserve"'
-          + ' data-eid="' + esc(st.eid) + '"' + (st.busy ? ' disabled' : '') + '>预约接收结果</button>';
+          + ' data-eid="' + esc(st.eid) + '"' + (st.busy ? ' disabled' : '') + '>'
+          + (st.testOpen ? '预约提醒' : '预约接收结果') + '</button>';
       }
-      acts += '<button class="v3-btn' + (st.ended ? ' soft' : '') + '" type="button" data-v3-act="match"'
-        + ' data-eid="' + esc(st.eid) + '">' + (st.ended ? '回看结果' : '查看匹配') + '</button>';
+      acts += '<button class="v3-btn' + (pastLike ? ' soft' : '') + '" type="button" data-v3-act="match"'
+        + ' data-eid="' + esc(st.eid) + '">' + (pastLike ? '回看结果' : '查看匹配') + '</button>';
     }else if (st.ended){
       stateTxt = '已结束 · 暂无名单';
     }else if (st.subscribed){

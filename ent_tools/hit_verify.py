@@ -254,7 +254,7 @@ def _save_cache(fp, items, model):
         pass
 
 
-def verify_pairs(pairs, timeout=120):
+def verify_pairs(pairs, timeout=25):
     """按给定的 (岗位名, 意向) 对复核，返回 (verdicts, meta)。
 
     与 build_verdicts 的区别：不生成候选、不做本地粗筛，只判传进来的对。
@@ -359,7 +359,7 @@ def verify_pairs(pairs, timeout=120):
     return verdicts, meta
 
 
-def build_verdicts(intents, titles, timeout=120, biz_by_co=None, major=""):
+def build_verdicts(intents, titles, timeout=25, biz_by_co=None, major=""):
     """返回 (verdicts, meta)。
 
     verdicts: {"意向||岗位名": 0|0.5|1}——只含真正判过的对；没判的键不存在。

@@ -1395,14 +1395,7 @@ def api_lookup(payload):
     if todo:
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
-        def work(n):
-            try:
-                item = build(n)
-            except Exception as exc:
-                item = {"id": "web-x", "name": n, "nature": "未知", "city": "未知",
-                        "industry": "未知", "jobs": [], "jobSource": "未知",
-                        "jobEvidence": "未知", "source": "未知", "date": "未知",
-                        "note": str(exc)[:80]}
+        def finish(n, item):
             # 名称地理校验：名单写「成都中科集团」，搜出来却是北京的中科实业集团
             # （同音/同字号的不同公司）。这种档案宁可不给——把别家企业的岗位算到
             # 这家头上，比「没查到」错得多。这里先挡一次，省下落库与后续处理；
@@ -1435,14 +1428,48 @@ def api_lookup(payload):
                                      % (n[:16], str(exc)[:80]))
             return item
 
-        workers = min(4, max(1, len(todo)))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {pool.submit(work, n): n for n in todo}
-            for fut in as_completed(futures):
-                item = fut.result()
+        # 有模型时走并行大模型流程（查询/抓取/模型多路并发）；没配置模型或并行
+        # 整体失败时仍用原来的 build() 逐家补，行为不变。PORTAL_PARALLEL=0 可关。
+        parallel_items = {}
+        _parallel_on = os.environ.get("PORTAL_PARALLEL", "1").strip().lower() \
+            not in ("0", "false", "no", "off")
+        if MODEL_ON and _parallel_on:
+            try:
+                import portal_parallel
+                parallel_items = portal_parallel.parallel_lookup(
+                    list(todo), model_cfg=MODEL_ON, use_model=True,
+                    persist=persist)
+            except Exception as exc:
+                sys.stderr.write("  parallel lookup fail: %s\n" % str(exc)[:120])
+                parallel_items = {}
+            for n in todo:
+                if n not in parallel_items:
+                    continue
+                item = finish(n, parallel_items[n])
                 (out if item["jobs"] else missed).append(item)
-                sys.stderr.write("  lookup %-24s -> %s jobs=%d\n"
+                sys.stderr.write("  lookup %-24s -> %s jobs=%d (parallel)\n"
                                  % (item["name"][:22], item["city"], len(item["jobs"])))
+        todo = [n for n in todo if n not in parallel_items]
+
+        def work(n):
+            try:
+                item = build(n)
+            except Exception as exc:
+                item = {"id": "web-x", "name": n, "nature": "未知", "city": "未知",
+                        "industry": "未知", "jobs": [], "jobSource": "未知",
+                        "jobEvidence": "未知", "source": "未知", "date": "未知",
+                        "note": str(exc)[:80]}
+            return finish(n, item)
+
+        if todo:
+            workers = min(4, max(1, len(todo)))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(work, n): n for n in todo}
+                for fut in as_completed(futures):
+                    item = fut.result()
+                    (out if item["jobs"] else missed).append(item)
+                    sys.stderr.write("  lookup %-24s -> %s jobs=%d\n"
+                                     % (item["name"][:22], item["city"], len(item["jobs"])))
         if persist:
             try:
                 save_cache()

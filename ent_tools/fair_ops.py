@@ -621,6 +621,30 @@ def send_reservation_reminder(task_id, created_by="", created_by_name="",
             "task": get_task(task["id"])}
 
 
+def send_test_reservation_reminder(event_id, created_by="",
+                                   created_by_name="", now=None):
+    """固定测试场次可重复发送预约提醒：不关联待办，不限制发送次数。"""
+    eid = str(event_id or "").strip()
+    if not reservation_store.is_reserve_test_event(eid):
+        raise ValueError("仅固定测试场次支持重复发送预约提醒。")
+    ev = auth_srv.get_event(eid)
+    if not ev:
+        raise ValueError("场次不存在。")
+    name = str(ev.get("name") or "双选会").strip() or "双选会"
+    title = "预约提醒：%s" % name
+    if len(title) > 80:
+        title = title[:79] + "…"
+    body = ("本场为固定测试场次，参会企业名单已就绪。"
+            "点击「预约提醒」预约本场；预约后由企业端发送匹配结果。")
+    item = message_store.create_message(
+        eid, title, body, created_by=str(created_by or ""),
+        created_by_name=str(created_by_name or ""))
+    out = reservation_store.notify_reminder(
+        eid, title, body, message_id=item["id"], now=now, audience="new_event")
+    return {"item": item, "event_id": eid, "notified": out["notified"],
+            "recipients": out["recipients"], "audience": out["audience"]}
+
+
 def _link_out(row):
     return {
         "event_id": row["event_id"], "item_key": row["item_key"],

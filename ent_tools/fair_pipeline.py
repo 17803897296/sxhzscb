@@ -1160,7 +1160,7 @@ def _run_task(task_id):
                 uid = u["user_id"]
                 prof = None
                 try:
-                    prof = auth_srv.get_profile(uid, eid)
+                    prof = auth_srv.effective_profile(uid, eid)
                 except Exception as exc:               # noqa: BLE001
                     _set_user(task_id, uid, "failed", error=str(exc)[:200],
                               error_kind="profile_error")

@@ -164,6 +164,13 @@
 
     /* ── 学生预约（按场次展开名单） ───────────────────────── */
     .reserve-card { margin: 0 0 20px; }
+    .test-events { margin: 12px 0 4px; padding: 12px 13px; border: 1px dashed #b9d9cf; border-radius: 12px; background: #f6fbf9; }
+    .test-events-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 9px; }
+    .test-events-title { color: var(--ink); font-size: 14px; font-weight: 700; }
+    .test-events-sub { margin-top: 2px; color: var(--muted); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+    .test-events-list { display: flex; flex-direction: column; gap: 8px; }
+    .test-events .reserve-row { padding: 9px 10px; }
+    .test-events .reserve-name { font-size: 14px; }
     .reserve-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding-right: 2px; }
     .reserve-item { flex:none; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); overflow: hidden; }
     .reserve-item.open { border-color: #CFE8DF; background: var(--surface); }
@@ -857,6 +864,16 @@
       </div>
     </header>
     <div class="ops-status" id="reserveStatus" role="status">正在加载预约…</div>
+    <section class="test-events" id="testEventPanel" aria-label="固定测试场次">
+      <div class="test-events-head">
+        <div>
+          <div class="test-events-title">固定测试场次（有名单）</div>
+          <div class="test-events-sub">「发送预约提醒」可重复点击、不限次数；学生在消息中心点「预约提醒」预约后，下方预约列表会出现本场并发送匹配结果。</div>
+        </div>
+        <div class="ops-status" id="testEventStatus" role="status"></div>
+      </div>
+      <div class="test-events-list" id="testEventList"></div>
+    </section>
     <div class="reserve-list" id="reserveList"></div>
   </article>
 
@@ -1435,6 +1452,15 @@
     const reserveRefresh = $("reserveRefresh");
     const reserveStatus = $("reserveStatus");
     const reserveList = $("reserveList");
+    const testEventList = $("testEventList");
+    const testEventStatus = $("testEventStatus");
+    const TEST_EVENTS = [
+      { id: "FAIR-20261121-NJAU", fallback: "南京农业大学专场招聘会" },
+      { id: "FAIR-64U75QJ9", fallback: "南京大学 2026 届秋季仙林大型双选会" },
+      { id: "FAIR-20261028-NJNU", fallback: "南京师范大学专场招聘会" }
+    ];
+    const testEventSending = new Set();
+    let testEventSentCount = 0;
     const reserveSummary = $("reserveSummary");
     const opsOverview = $("opsOverview");
     const rsTitle = $("rsTitle");
@@ -1720,6 +1746,80 @@
       return el;
     }
 
+    function renderTestEvents() {
+      if (!testEventList) return;
+      testEventList.replaceChildren();
+      TEST_EVENTS.forEach(cfg => {
+        const eid = cfg.id;
+        const ev = eventMap.get(eid) || {};
+        const it = reserveItems.find(x => String(x.event_id || "") === eid) || null;
+        const rosterN = Number(ev.roster_count || (it && it.roster_count) || 0);
+        const count = it ? (Number(it.count) || 0) : 0;
+        const sendable = it ? (Number(it.sendable_count) || 0) : 0;
+        const meta = [];
+        if (ev.held_on) meta.push(String(ev.held_on));
+        meta.push(rosterN > 0 ? "名单 " + rosterN + " 家" : "名单待核对");
+        meta.push(count > 0 ? "已预约 " + count + " 人" : "暂无预约");
+        if (sendable > 0) meta.push("可发匹配结果 " + sendable + " 人");
+        const box = reserveEl("div", "reserve-item");
+        const row = reserveEl("div", "reserve-row");
+        const main = reserveEl("div", "reserve-main");
+        main.append(
+          reserveEl("div", "reserve-name", String(ev.name || cfg.fallback)),
+          reserveEl("div", "reserve-meta", meta.join(" · "))
+        );
+        const actions = reserveEl("div", "reserve-actions");
+        const btn = reserveEl("button", "reserve-send",
+          testEventSending.has(eid) ? "发送中…" : "发送预约提醒（可重复）");
+        btn.type = "button";
+        btn.dataset.testEventId = eid;
+        btn.disabled = testEventSending.has(eid);
+        btn.title = "向已预约本场和已开启新场次提醒的学生发送；每次点击都会新增一条提醒";
+        btn.addEventListener("click", () => sendTestReserveReminder(eid));
+        actions.append(btn);
+        row.append(main, actions);
+        box.append(row);
+        testEventList.append(box);
+      });
+    }
+
+    async function sendTestReserveReminder(eid) {
+      eid = String(eid || "").trim();
+      if (!eid || testEventSending.has(eid)) return;
+      testEventSending.add(eid);
+      renderTestEvents();
+      setStatus(testEventStatus, "正在发送预约提醒…", "busy");
+      try {
+        const r = await fetch("/api/fair/ops/test-events/reserve-remind", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event_id: eid })
+        });
+        let d = null;
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok || !d || !d.ok) {
+          const err = r.status === 401 ? "登录已失效，请重新登录。"
+            : r.status === 403 ? "无权发送预约提醒。"
+            : (d && d.error) || "预约提醒发送失败。";
+          setStatus(testEventStatus, err, "err");
+          return;
+        }
+        testEventSentCount += 1;
+        const n = Number(d.notified) || 0;
+        setStatus(testEventStatus,
+          "已发送第 " + testEventSentCount + " 次，通知 " + n + " 人"
+          + (n > 0 ? "；可继续点击发送。"
+                   : "（当前没有已预约或已开启新场次提醒的学生）；可继续点击发送。"),
+          "ok");
+        loadReservations(true);
+      } catch (e) {
+        setStatus(testEventStatus, "预约提醒发送失败，请检查服务连接。", "err");
+      } finally {
+        testEventSending.delete(eid);
+        renderTestEvents();
+      }
+    }
+
     function canViewReservationStudents() {
       return meRole === "maintainer" || meRole === "admin";
     }
@@ -1913,6 +2013,7 @@
 
     function renderReservations() {
       reserveList.replaceChildren();
+      renderTestEvents();
       renderReserveSummary();
       if (reserveLoaded) {
         const pendingEvents = reserveItems.filter(it =>
@@ -2056,11 +2157,17 @@
                   ].filter(Boolean).join(" · "))
               );
               const tags = reserveEl("div", "reserve-person-tags");
-              tags.appendChild(reserveEl("span",
+              const profileTag = reserveEl("span",
                 "reserve-tag" + (sub.has_profile ? "" : " muted"),
                 sub.has_profile
-                  ? "本场画像 " + (Number(sub.profile_completeness) || 0) + "%"
-                  : "本场未填画像"));
+                  ? (sub.profile_inherited ? "沿用往场画像 " : "本场画像 ")
+                    + (Number(sub.profile_completeness) || 0) + "%"
+                  : "本场未填画像");
+              if (sub.profile_inherited) {
+                profileTag.title = "沿用「" + (sub.profile_from_event_name || sub.profile_from_event || "其他场次")
+                  + "」的画像，未单独填写本场；匹配和发送按这份画像进行";
+              }
+              tags.appendChild(profileTag);
               const info = reserveResultTagInfo(sub);
               const statusTag = reserveEl("span",
                 "reserve-tag" + (info.cls ? " " + info.cls : ""), info.text);

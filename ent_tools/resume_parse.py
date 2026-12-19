@@ -399,6 +399,99 @@ def parse_fields(text: str):
     return f
 
 
+INTENT_LABELS = (
+    "求职意向", "意向岗位", "求职方向", "求职目标", "职业意向",
+    "目标岗位", "目标职位", "应聘岗位", "应聘职位", "期望岗位",
+    "期望职位", "申请岗位", "申请职位", "意向职位", "意向方向",
+    "应聘方向", "期望方向",
+)
+_INTENT_LABEL_PAT = "(?:" + "|".join(
+    re.escape(x) for x in sorted(INTENT_LABELS, key=len, reverse=True)) + ")"
+_INTENT_NEXT_FIELD_RE = re.compile(
+    r"(?:期望城市|意向城市|期望地点|工作地点|期望薪资|薪资要求|到岗时间|入职时间|"
+    r"手机号码?|联系电话|电话|邮箱|姓名|学校|专业|学历|年级|毕业时间|现居|所在地)\s*[:：]")
+
+
+def _split_intent_jobs(raw: str):
+    s = re.sub(r"^[\s·•\-*—:：]+", "", str(raw or "")).strip()
+    if not s:
+        return []
+    cut = _INTENT_NEXT_FIELD_RE.search(s)
+    if cut:
+        s = s[:cut.start()]
+    held = []
+
+    def hold(m):
+        held.append(m.group(0))
+        return "@@H%d@@" % (len(held) - 1)
+
+    # 括号里的斜杠（如「研发工程师（化工/医药）」）不是岗位分隔符，先临时保护。
+    s = re.sub(r"[（(【\[][^）)】\]]{0,30}[）)】\]]", hold, s)
+    out = []
+    for chunk in re.split(r"[、，,；;｜|\n\r]+", s):
+        chunk = chunk.strip(" \t:：")
+        if not chunk:
+            continue
+        segs = [x.strip() for x in re.split(r"[/／]", chunk) if x.strip()]
+        merged = []
+        i = 0
+        while i < len(segs):
+            cur = segs[i]
+            # 「化验/质检岗」这类合写岗位：短前半段并回后一段，避免拆错。
+            if len(cur) <= 2 and i + 1 < len(segs):
+                merged.append(cur + "/" + segs[i + 1])
+                i += 2
+            else:
+                merged.append(cur)
+                i += 1
+        for x in merged:
+            for k in range(len(held)):
+                x = x.replace("@@H%d@@" % k, held[k])
+            x = re.sub(r"^(?:求职意向|意向岗位|求职方向|目标岗位|应聘岗位|期望岗位|"
+                       r"意向职位|期望职位)\s*[:：]?\s*", "", x)
+            x = x.strip(" \t\r\n·•-—:：;；,，。、|｜")
+            x = re.sub(r"(?:等|优先)$", "", x).strip()
+            if not (2 <= len(x) <= 30):
+                continue
+            if re.fullmatch(r"(?:无|暂无|不限|待定|面议|未填|未知)", x):
+                continue
+            if x not in out:
+                out.append(x)
+            if len(out) >= 12:
+                return out
+    return out
+
+
+def parse_intended_jobs(text: str):
+    """抽取「求职意向 / 意向岗位」；支持同行冒号、单独标题行和常见分隔符。"""
+    lines = [line.strip() for line in str(text or "").splitlines()]
+    inline = re.compile(
+        r"(?:^|[\s，,；;｜|])" + _INTENT_LABEL_PAT + r"\s*(?:[:：]\s*|\s+|$)(.*)$")
+    jobs = []
+    for i, line in enumerate(lines):
+        if not line:
+            continue
+        m = inline.search(line)
+        if not m:
+            continue
+        rest = (m.group(1) or "").strip()
+        if not rest:
+            # 标题单独一行：看下面最多两行，遇到下一个字段就停。
+            for nxt in lines[i + 1:i + 3]:
+                if not nxt:
+                    continue
+                if re.match(r"^[^\s：:]{1,8}\s*[:：]", nxt):
+                    break
+                rest = nxt
+                break
+        for x in _split_intent_jobs(rest):
+            if x not in jobs:
+                jobs.append(x)
+        if jobs:
+            break
+    return jobs[:12]
+
+
 def _sections(text: str):
     """按简历里的小标题给每行打段落标签。"""
     tagged = []
@@ -558,6 +651,7 @@ def parse_resume(filename: str, data: bytes, use_llm: bool = False) -> dict:
         "fields": fields, "skills": sec["skills"],
         "experiences": sec["experiences"], "competitions": sec["competitions"],
         "papers": sec["papers"], "certificates": sec["certificates"],
+        "intended_jobs": parse_intended_jobs(text),
         "warnings": warnings, "llm": {},
     }
     # 教育经历里出现过的所有「…专业」，本科 + 硕士都留着，避免只留一个口径。

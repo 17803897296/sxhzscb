@@ -2501,9 +2501,19 @@ def rejudge_profile(profile_doc, names=None, workers=10, batch=8):
     import llm_match
     pfp = cache_guard.profile_fp(profile_doc)
     companies, llm, _ = read_db()
-    todo = [n for n in companies
-            if (names is None and (llm.get(n) or {}).get("profile_fp") != pfp)
-            or (names is not None and n in set(names))]
+    _lp_cached = _load_lp().get(pfp) or {}
+    if names is None:
+        todo = []
+        for n in companies:
+            if (llm.get(n) or {}).get("profile_fp") == pfp:
+                continue
+            rec = _lp_cached.get(n) or {}
+            if rec.get("profile_fp") == pfp and rec.get("state"):
+                continue
+            todo.append(n)
+    else:
+        _names = set(names)
+        todo = [n for n in companies if n in _names]
     if not todo:
         return 0
     prof = profile_from(profile_doc)

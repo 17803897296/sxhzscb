@@ -327,7 +327,12 @@ def save_profile(user_id, event_id, doc, persona="", completeness=0, db=None):
         con.close()
 
 
-def get_profile(user_id, event_id=None, db=None):
+def get_profile(user_id, event_id=None, db=None, inherit=True):
+    """按场次取画像。本场没有时默认沿用最近更新的其他场次（只读兜底）。
+
+    沿用不改 user_profiles、不覆盖原场；返回文档把 fair_id 投影到请求场次，
+    并带 inherited / from_event_id / from_event_name。inherit=False 仅查本场。
+    """
     con = connect(db)
     try:
         if event_id:
@@ -338,13 +343,49 @@ def get_profile(user_id, event_id=None, db=None):
             r = con.execute(
                 "SELECT * FROM user_profiles WHERE user_id=?"
                 " ORDER BY updated_at DESC LIMIT 1", (user_id,)).fetchone()
+        if r:
+            return {"event_id": r["event_id"], "updated_at": r["updated_at"],
+                    "persona": r["persona"], "completeness": r["completeness"],
+                    "document": json.loads(r["document_json"]),
+                    "inherited": False, "from_event_id": "", "from_event_name": ""}
+        if not event_id or not inherit:
+            return None
+        r = con.execute(
+            "SELECT * FROM user_profiles WHERE user_id=? AND event_id<>?"
+            " ORDER BY updated_at DESC, rowid DESC LIMIT 1",
+            (user_id, event_id)).fetchone()
         if not r:
             return None
-        return {"event_id": r["event_id"], "updated_at": r["updated_at"],
-                "persona": r["persona"], "completeness": r["completeness"],
-                "document": json.loads(r["document_json"])}
+        ev = con.execute("SELECT name FROM events WHERE event_id=?",
+                         (r["event_id"],)).fetchone()
     finally:
         con.close()
+    try:
+        doc = json.loads(r["document_json"])
+    except Exception:
+        doc = {}
+    if not isinstance(doc, dict):
+        doc = {}
+    doc = dict(doc)
+    doc["fair_id"] = event_id
+    return {"event_id": event_id, "updated_at": r["updated_at"],
+            "persona": r["persona"], "completeness": r["completeness"],
+            "document": doc, "inherited": True,
+            "from_event_id": r["event_id"],
+            "from_event_name": ev["name"] if ev else ""}
+
+
+def effective_profile(user_id, event_id=None, db=None):
+    """匹配/发送用的有效画像（与 get_profile 同一套沿用规则）。"""
+    prof = (get_profile(user_id, event_id, db) if db is not None
+            else get_profile(user_id, event_id))
+    if not prof:
+        return None
+    out = dict(prof)
+    out["inherited"] = bool(out.get("inherited"))
+    out.setdefault("from_event_id", "")
+    out.setdefault("from_event_name", "")
+    return out
 
 
 def list_profiles(user_id, db=None):

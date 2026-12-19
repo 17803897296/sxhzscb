@@ -17,6 +17,17 @@ import message_store
 import repository
 import roster_store
 
+RESERVE_TEST_EVENT_IDS = (
+    "FAIR-20261121-NJAU",
+    "FAIR-64U75QJ9",
+    "FAIR-20261028-NJNU",
+)
+
+
+def is_reserve_test_event(event_id):
+    return str(event_id or "").strip() in RESERVE_TEST_EVENT_IDS
+
+
 DDL = """
 CREATE TABLE IF NOT EXISTS fair_reservations (
     user_id     TEXT NOT NULL,
@@ -214,11 +225,24 @@ def list_subscribers(event_id):
                     " FROM users"):
                 users[r["user_id"]] = dict(r)
         profiles = {}
+        inherited = {}
         if "user_profiles" in tables:
             for r in con.execute(
                     "SELECT user_id,persona,completeness,updated_at"
                     " FROM user_profiles WHERE event_id=?", (eid,)):
                 profiles[r["user_id"]] = dict(r)
+            # 本场没画像的人沿用其最近更新的其他场次画像（只读、不落库）
+            for r in con.execute(
+                    "SELECT user_id,event_id,persona,completeness,updated_at"
+                    " FROM user_profiles ORDER BY updated_at DESC"):
+                uid0 = r["user_id"]
+                if uid0 in profiles or uid0 in inherited:
+                    continue
+                inherited[uid0] = dict(r)
+        ev_names = {}
+        if "events" in tables:
+            for r in con.execute("SELECT event_id,name FROM events"):
+                ev_names[r["event_id"]] = r["name"] or ""
         old_plain = set()
         for r in con.execute(
                 "SELECT user_id FROM fair_user_notifications"
@@ -240,6 +264,12 @@ def list_subscribers(event_id):
         uid = row["user_id"]
         u = users.get(uid) or {}
         prof = profiles.get(uid) or {}
+        is_inherited = False
+        from_event = ""
+        if not prof and uid in inherited:
+            prof = inherited[uid]
+            is_inherited = True
+            from_event = prof.get("event_id") or ""
         out.append({
             "user_id": uid,
             "account": u.get("account") or "",
@@ -249,6 +279,9 @@ def list_subscribers(event_id):
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "has_profile": bool(prof),
+            "profile_inherited": is_inherited,
+            "profile_from_event": from_event,
+            "profile_from_event_name": ev_names.get(from_event, ""),
             "profile_completeness": int(prof.get("completeness") or 0),
             "profile_updated_at": prof.get("updated_at") or "",
             "sent": uid in sent,
@@ -259,6 +292,8 @@ def list_subscribers(event_id):
 
 
 def _is_expired(ev, now=None):
+    if is_reserve_test_event((ev or {}).get("event_id")):
+        return False
     held = str((ev or {}).get("held_on") or "").strip()[:10]
     if not held:
         return False

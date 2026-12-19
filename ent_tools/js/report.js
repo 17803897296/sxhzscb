@@ -41,7 +41,9 @@ const WMAP = {岗位:'industry', 行业:'industry', 职责:'scale', 阶段:'scal
               作息:'city', 证据:'scale'};
 let injected=false, suppress=false, timer=null, lastSig='', filter='all';
 let wOverride=null, visited=0, remainMin=210, currentRows=[], visitedSet={};
-let sortMode=(new URLSearchParams(location.search).get('sort')==='booth')?'booth':'hit'; // 推荐顺序(默认) / 按展位
+function parseSortMode(v){ return v==='booth'?'booth':(v==='score'?'score':'hit'); }
+let sortMode=parseSortMode(new URLSearchParams(location.search).get('sort')); // 推荐顺序(默认) / 按展位 / 按分数
+let searchQuery=String(new URLSearchParams(location.search).get('q')||'').trim();
 /* 榜单分页：每页 10 家，避免长表一拉到底；页码存在 URL 里，进出详情页保持原页。 */
 const PAGE_SIZE=10;
 let listPage=Math.max(1,parseInt(new URLSearchParams(location.search).get('page')||'1',10)||1);
@@ -56,7 +58,66 @@ try{
   });
 }catch(err){}
 /* v11：完整报告是另一个页面（新标签 fair.html?detail=企业名）；列表页只显示两行摘要 */
-const DETAIL_NAME = new URLSearchParams(location.search).get('detail') || '';
+let DETAIL_NAME = new URLSearchParams(location.search).get('detail') || '';
+const COMPANY_TABS=[['jobs','岗位信息和提问'],['score','匹配分析'],['profile','企业画像']];
+let companyTab='jobs';
+const companyScrollState={};
+function _detailCompanyKey(row){
+  if(!row||!row.closest) return '';
+  const co=row.closest('.company-detail-row');
+  return (co&&co.getAttribute('data-company-id'))||window.__detailKey||DETAIL_NAME||'';
+}
+function setCompanyTab(row,key,focus){
+  if(!row||!COMPANY_TABS.some(function(t){return t[0]===key;})) return;
+  const coKey=_detailCompanyKey(row);
+  if(key!==companyTab && coKey){
+    companyScrollState[coKey+'|'+companyTab]=window.scrollY||window.pageYOffset||0;
+  }
+  companyTab=key;
+  row.querySelectorAll('[data-company-tab]').forEach(function(b){
+    const on=b.getAttribute('data-company-tab')===key;
+    b.setAttribute('aria-selected',String(on));
+    b.tabIndex=on?0:-1;
+    if(on&&focus) b.focus();
+  });
+  row.querySelectorAll('[data-company-panel]').forEach(function(p){
+    p.hidden=p.getAttribute('data-company-panel')!==key;
+  });
+  if(coKey){
+    const y=companyScrollState[coKey+'|'+key];
+    requestAnimationFrame(function(){ window.scrollTo(0,(typeof y==='number'&&y>0)?y:0); });
+  }
+}
+function bindCompanyTabs(){
+  if(window.__companyTabUI) return;
+  window.__companyTabUI=1;
+  document.addEventListener('click',function(ev){
+    const t=ev.target;
+    if(!t||!t.closest) return;
+    const jump=t.closest('[data-company-tab-jump]');
+    if(jump){
+      const row=jump.closest('.company-detail-row');
+      if(row) setCompanyTab(row,jump.getAttribute('data-company-tab-jump'),false);
+      return;
+    }
+    const b=t.closest('[data-company-tab]');
+    if(b){
+      const row=b.closest('.company-detail-row');
+      if(row) setCompanyTab(row,b.getAttribute('data-company-tab'),false);
+    }
+  });
+  document.addEventListener('keydown',function(ev){
+    const t=ev.target;
+    const b=t&&t.closest&&t.closest('[data-company-tab]');
+    if(!b||['ArrowLeft','ArrowRight','Home','End'].indexOf(ev.key)<0) return;
+    const row=b.closest('.company-detail-row');
+    if(!row) return;
+    ev.preventDefault();
+    const i=COMPANY_TABS.findIndex(function(x){return x[0]===b.getAttribute('data-company-tab');});
+    const n=ev.key==='Home'?0:ev.key==='End'?2:(i+(ev.key==='ArrowRight'?1:2))%3;
+    setCompanyTab(row,COMPANY_TABS[n][0],true);
+  });
+}
 const DIM_LABEL={city:'城市条件',home:'离家近',company_type:'企业类型',
                  industry:'行业',scale:'企业规模档',
                  industry_status:'行业地位',growth:'成长性'};
@@ -74,15 +135,7 @@ __RULES_JS__
 var COMPUTE_STATE='idle';
 function showComputing(p){
   COMPUTE_STATE='busy';
-  var el=document.getElementById('recompute-note');
-  if(!el){
-    el=document.createElement('div'); el.id='recompute-note';
-    el.style.cssText='position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:9999;'
-      +'background:#0f7c63;color:#fff;padding:9px 16px;border-radius:9px;font-size:13px;'
-      +'box-shadow:0 2px 10px rgba(0,0,0,.25);max-width:90vw;text-align:center';
-    document.body.appendChild(el);
-  }
-  el.textContent=(p&&p.note)?p.note:'正在生成你的匹配结果，请稍候……';
+  var el=document.getElementById('recompute-note'); if(el) el.remove();
 }
 function hideComputing(){ COMPUTE_STATE='idle'; var el=document.getElementById('recompute-note'); if(el) el.remove(); }
 
@@ -254,49 +307,109 @@ function _rosterHasNoPositions(r){
     return !jobs.length && !ph.length && !raw && !m.has_positions_record;
   });
 }
+// 获取响应头和读取正文共用同一个超时。网络中断时必须让等待页有出口。
+async function matchJson(url, options, ms){
+  const controller=typeof AbortController==='function'?new AbortController():null;
+  const opts=Object.assign({cache:'no-store'}, options);
+  if(controller) opts.signal=controller.signal;
+  let timer;
+  try{
+    const timeout=new Promise(function(_,reject){
+      timer=setTimeout(function(){
+        reject(new Error('匹配请求超时'));
+        if(controller) controller.abort();
+      }, ms);
+    });
+    const request=fetch(url,opts).then(async function(r){
+      if(!r.ok){
+        let detail='';
+        try{ const j=await r.json(); detail=(j&&(j.error||j.note||j.message))||''; }catch(_e){}
+        throw Object.assign(new Error('HTTP '+r.status+(detail?'：'+detail:'')),
+          {status:r.status,serverError:detail});
+      }
+      return r.json();
+    });
+    return await Promise.race([request,timeout]);
+  }finally{ clearTimeout(timer); }
+}
+let payloadRun=null;
+var MATCH_LAST_ERROR='';
+function cancelMatchRequests(){
+  if(payloadRun) clearTimeout(payloadRun.timer);
+  payloadRun=null;
+  window.__payloadReq=(window.__payloadReq||0)+1;
+  window.__previewReq=(window.__previewReq||0)+1;
+  PREVIEW=null;
+}
 function refreshFromServer(){
   if(!/^https?:$/.test(location.protocol)) return;
   if(isMatchStart()) return;
   var _eid=(typeof fairEventId==='function')?fairEventId():'';
-  var _url='/api/fair/payload'+(_eid?'?event_id='+encodeURIComponent(_eid):'');
+  var _retryFlag=window.__payloadRetry===true;
+  window.__payloadRetry=false;
+  var _url='/api/fair/payload'+( _eid?'?event_id='+encodeURIComponent(_eid):'')
+    +(_retryFlag?(_eid?'&':'?')+'retry=1':'');
+  // 挂载、初始化和登录信息返回都可能请求同一场次，合并进行中的读取与轮询。
+  if(payloadRun && payloadRun.eid===_eid && isReportView()) return;
+  if(payloadRun) clearTimeout(payloadRun.timer);
+  const run=payloadRun={eid:_eid,timer:null,deadline:Date.now()+180000};
   var _seq=(window.__payloadReq=(window.__payloadReq||0)+1);
   var _liveEid=function(){return (typeof fairEventId==='function')?fairEventId():'';};
-  var _stale=function(){ return _seq!==window.__payloadReq || _liveEid()!==_eid; };
-  var tries=0;
-  function go(){
-    if(_stale()) return;
-    fetch(_url).then(function(r){
-      return r.json().catch(function(){
-        return {ok:false, error:'HTTP '+r.status, _http:r.status};
-      }).then(function(j){
-        if(j && typeof j==='object' && j._http==null) j._http=r.status;
-        return j;
-      });
-    }).then(function(p){
-      if(_stale()) return;
+  function stale(){
+    if(_seq!==window.__payloadReq) return true;
+    if(_liveEid()===_eid) return false;
+    payloadRun=null;
+    refreshFromServer();
+    return true;
+  }
+  let polls=0, failures=0;
+  function fail(state){
+    payloadRun=null;
+    matchPreparing=false; payloadReady=true;
+    COMPUTE_STATE=state; render();
+  }
+  function later(delay){
+    run.timer=setTimeout(go,Math.min(delay,Math.max(0,run.deadline-Date.now())));
+  }
+  async function go(){
+    if(stale()) return;
+    const left=run.deadline-Date.now();
+    if(left<=0){ fail(polls?'still-computing':'failed'); return; }
+    let p;
+    try{
+      p=await matchJson(_url,{},Math.min(left,12000));
+    }catch(err){
+      if(stale()) return;
+      const status=err.status||0;
+      const permanent=status>=400 && status<500 && status!==408 && status!==429;
+      if(!permanent && failures++<1){ later(800); return; }
+      MATCH_LAST_ERROR=(err&&(err.serverError||err.message))||String(err);
+      console.error('匹配请求失败',err);
+      fail('failed'); return;
+    }
+    if(stale()) return;
+    try{
       if(p && p.profile_missing){
         /* 切到场次但没填过这份画像：给明确入口，不显示上一场的榜单。 */
-        matchPreparing=false; payloadReady=true;
-        COMPUTE_STATE='profile-missing'; lastSig=''; render(); return;
+        lastSig=''; fail('profile-missing'); return;
       }
       /* 提交画像后服务端正在按新画像重算命中/排除，前端轮询直到算完，
          期间绝不把上一个学生的意向岗位结论当成当前结果展示。 */
       if(p && p.computing){
         matchPreparing=false;
         showComputing(p);
-        if(tries===0) render();          /* 立刻切到「算不出来不给看」的遮罩 */
-        if(tries++<45) setTimeout(go,4000);
-        else { COMPUTE_STATE='failed'; render(); }   /* 3 分钟还没算完：明说失败，不给旧榜 */
+        if(!polls) render();
+        failures=0;
+        later([900,1800,3000][polls++]||4000);
         return;
       }
-      /* 请求失败不是「没有匹配」，不能把错误响应当成空榜。 */
-      if(!p || p.ok===false){
-        const http=Number((p&&p._http)||0);
-        const permanent=http>=400 && http<500 && http!==408 && http!==429;
-        if(!permanent && tries++<4){ setTimeout(go,4000); return; }
-        matchPreparing=false; payloadReady=true;
-        COMPUTE_STATE='failed'; render(); return;
+      if(!p || p.ok===false || !Array.isArray(p.rows)){
+        MATCH_LAST_ERROR=(p&&(p.error||p.note))||'服务端未返回匹配结果';
+        console.warn('匹配接口返回失败',p);
+        fail('failed'); return;
       }
+      MATCH_LAST_ERROR='';
+      payloadRun=null;
       hideComputing();
       matchPreparing=false;
       if(COMPUTE_STATE==='profile-missing') COMPUTE_STATE='idle';
@@ -307,6 +420,8 @@ function refreshFromServer(){
       if(p.roster) D.roster=p.roster;
       if(p.active_fair_id) D.active_fair_id=p.active_fair_id;
       if(p.stats) D.stats=p.stats;
+      D.biz_fit_no=p.biz_fit_no||{count:0,items:[]};
+      D.campus_no_fit=p.campus_no_fit||{count:0,items:[]};
       if(!p.rows || !p.rows.length){
         /* 空态分开说：名单未发布 / 名单有但没岗位资料 / 名单已发布但没有匹配。 */
         payloadReady=true;
@@ -320,23 +435,26 @@ function refreshFromServer(){
          ||COMPUTE_STATE==='no-match') COMPUTE_STATE='idle';
       payloadReady=true;
       D.rows=hydrateDecision(p.rows); D.weights=p.weights||D.weights; D.profile=p.profile||D.profile;
+      D.profile_inherited=!!p.profile_inherited;
+      D.profile_from_event=p.profile_from_event||'';
+      D.profile_from_event_name=p.profile_from_event_name||'';
       D.stats=p.stats||D.stats; D.sources=p.sources||D.sources;
       /* 提交新画像后服务端会按新的 intended_jobs 重算语义映射；
          这里必须同步刷新，否则学生刚勾的岗位查不到映射、静默退化成字面匹配。 */
       if(p.intent_semantics) D.intent_semantics=p.intent_semantics;
+      if(p.biz_fit_no) D.biz_fit_no=p.biz_fit_no;
+      if(p.campus_no_fit) D.campus_no_fit=p.campus_no_fit;
       if(p.hard_filter) D.hard_filter=p.hard_filter;
       if(p.roster) D.roster=p.roster;
       if(p.active_fair_id) D.active_fair_id=p.active_fair_id;
       if(p.province_map) D.province_map=p.province_map;   /* 旧 PM 变量已死，只透传 */
       BASE=D.rows; W0=D.weights;
       lastSig=''; render();
-    }).catch(function(){
-      if(_stale()) return;
-      if(tries++<4){ setTimeout(go,4000); return; }
-      /* 服务连不上 / 一直超时：同样不给旧榜，明确告知失败。 */
-      matchPreparing=false; payloadReady=true;
-      COMPUTE_STATE='failed'; render();
-    });
+    }catch(err){
+      MATCH_LAST_ERROR='页面显示异常：'+((err&&err.message)||String(err));
+      console.error('匹配结果显示失败',err);
+      if(!stale()) fail('failed');
+    }
   }
   go();
 }
@@ -383,17 +501,15 @@ function previewFromServer(P){
      每次都是 24.8s 的同步重算，表现为 app 一直「换画像预览」（2026-12-12）。 */
   PREVIEW={sig:sig, byName:{}, inflight:true, tried:sig};
   window.__previewState='requested';   /* 诊断探针 */
-  semNote('正在按当前画像重算匹配结果…');
   var _pseq=(window.__previewReq=(window.__previewReq||0)+1);
   var _liveEid=function(){return (typeof fairEventId==='function')?fairEventId():'';};
   var _pstale=function(){ return _pseq!==window.__previewReq || _liveEid()!==_eid; };
-  fetch(SEM_BASE+'/api/fair/preview',{method:'POST',
+  matchJson(SEM_BASE+'/api/fair/preview',{method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({document:doc, event_id:_eid})})
-    .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+        body:JSON.stringify({document:doc, event_id:_eid})},45000)
     .then(function(j){
       if(_pstale()) return;    /* 切场后迟到响应丢弃，不覆盖新场次的预览 */
-      if(!j||!j.ok) throw new Error(j&&j.error||'preview failed');
+      if(!j||!j.ok||!Array.isArray(j.rows)) throw new Error(j&&j.error||'preview failed');
       const byName={};
       (j.rows||[]).forEach(function(rw){ byName[rw.name]=rw; });
       /* 新画像的语义映射并进 D，报告里「语义命中」的口径跟着换画像走 */
@@ -401,11 +517,13 @@ function previewFromServer(P){
         D.intent_semantics=D.intent_semantics||{};
         Object.keys(j.intent_semantics).forEach(function(k){ D.intent_semantics[k]=j.intent_semantics[k]; });
       }
+      if(j.biz_fit_no) D.biz_fit_no=j.biz_fit_no;
+      if(j.campus_no_fit) D.campus_no_fit=j.campus_no_fit;
       /* tried 必须带回去：预览只覆盖部分企业，没覆盖的行会一直标 pending；
          丢了 tried，下一轮 render 的守卫（tried!==sig）恒成立，就会重新发起
          预览 → PREVIEW 被重置成空 → 遮罩判断看到 byName 空又把排行遮住，
          表现为「判定完了排行永远不出来、一直转预览」（2026-12-12 用户实测）。 */
-      PREVIEW={sig:sig, byName:byName, inflight:false, tried:sig};
+      PREVIEW={sig:sig, byName:byName, inflight:false, tried:sig, empty:j.rows.length===0};
       window.__previewState='done rows='+(j.rows||[]).length;   /* 诊断探针 */
       semNote('匹配结果已更新');
       lastSig=''; render();
@@ -415,7 +533,7 @@ function previewFromServer(P){
       /* 失败同样要带 tried：否则失败一次就无限自动重发，失败遮罩永远刷不掉 */
       PREVIEW={sig:sig, byName:{}, inflight:false, tried:sig};
       window.__previewState='failed: '+(err&&err.message||err);   /* 诊断探针 */
-      semNote('重算失败，请稍后重试。');
+      lastSig=''; render();
     });
 }
 
@@ -494,6 +612,60 @@ let matchEntered = window.__FORCE_REPORT===1
   && new URLSearchParams(location.search).get('enter')==='1';
 let matchPreparing=matchEntered;
 let payloadReady=false;
+let matchingStartedAt=0, matchingTimer=null, matchingUnload=null;
+const MATCHING_TIP_DEFAULT='匹配结果生成后将自动展示，请稍候…';
+const MATCHING_TIP_LATE='还在等待结果，完成后将自动展示。';
+const MATCHING_LATE_MS=30000;
+function stopMatchingWait(){
+  matchingStartedAt=0;
+  if(matchingTimer){ clearTimeout(matchingTimer); matchingTimer=null; }
+  if(matchingUnload){ window.removeEventListener('pagehide',matchingUnload); matchingUnload=null; }
+}
+function startMatchingWait(){
+  if(!matchingStartedAt) matchingStartedAt=Date.now();
+  if(!matchingUnload){
+    matchingUnload=function(){ stopMatchingWait(); };
+    window.addEventListener('pagehide',matchingUnload);
+  }
+  if(matchingTimer){ clearTimeout(matchingTimer); matchingTimer=null; }
+  const setTip=function(){
+    const tip=document.getElementById('matching-tip');
+    const late=Date.now()-matchingStartedAt>=MATCHING_LATE_MS;
+    if(tip) tip.textContent=late?MATCHING_TIP_LATE:MATCHING_TIP_DEFAULT;
+    const back=document.getElementById('matching-back');
+    if(back){
+      back.hidden=!(late && isMatchView());
+      back.onclick=exitMatchRanking;
+    }
+  };
+  setTip();
+  const schedule=function(){
+    const left=MATCHING_LATE_MS-(Date.now()-matchingStartedAt);
+    if(left<=0) return;
+    matchingTimer=setTimeout(function(){
+      matchingTimer=null;
+      if(!matchingStartedAt) return;
+      setTip();
+      if(Date.now()-matchingStartedAt<MATCHING_LATE_MS) schedule();
+    },left+20);
+  };
+  schedule();
+}
+function showMatchingCard(box){
+  if(!box) return;
+  if(box.querySelector('#matching-placeholder')){
+    currentRows=[];
+    if(!matchingStartedAt) startMatchingWait();
+    return;
+  }
+  suppress=true;
+  semNote('');
+  var rn=document.getElementById('recompute-note'); if(rn) rn.remove();
+  box.innerHTML=matchPreparingHtml();
+  currentRows=[];
+  startMatchingWait();
+  setTimeout(function(){ suppress=false; },60);
+}
 let eventsLoaded=false, eventsError='';
 let matchReserve={event_id:'',loaded:false,busy:false,subscribed:false,count:0,error:''};
 let matchNotify={loaded:false,busy:false,enabled:false,error:''};
@@ -815,9 +987,16 @@ function bindMatchStart(box){
   }
 }
 function matchPreparingHtml(){
-  return '<div class="match-start"><div class="match-start-card ms-preparing">'
-    +'<div class="ms-spinner" aria-hidden="true"></div>'
-    +'<div class="ms-loading">正在准备你的匹配结果…</div></div></div>';
+  return '<div class="match-start"><div id="matching-placeholder" class="matching-loading" role="status" aria-live="polite" aria-label="正在准备你的匹配结果">'
+    +'<div class="matching-head">'
+    +'<div class="matching-spinner" aria-hidden="true"></div>'
+    +'<div><h3>正在为你匹配合适的岗位</h3>'
+    +'<p>正在结合你的个人画像、求职偏好与企业信息进行分析。</p></div>'
+    +'</div>'
+    +'<div class="matching-track" aria-hidden="true"><div class="matching-bar"></div></div>'
+    +'<p class="matching-tip" id="matching-tip">匹配结果生成后将自动展示，请稍候…</p>'
+    +'<button hidden type="button" id="matching-back" style="margin-top:12px;padding:8px 14px;color:#08765d;background:white;border:1px solid #cfded8;border-radius:10px">返回选场次</button>'
+    +'</div></div>';
 }
 function _reuseSourceLabel(eid){
   const evs=window.__fairEvents||[];
@@ -873,7 +1052,7 @@ function applyReuseProfile(sourceEid){
       return postProfileDocument({document:copy,event_id:targetEid});
     }).then(function(){
       matchReuse={event_id:targetEid,loaded:true,busy:false,profiles:[],error:''};
-      COMPUTE_STATE='idle'; hideComputing(); lastSig=''; PREVIEW=null;
+      COMPUTE_STATE='idle'; hideComputing(); lastSig=''; PREVIEW=null; stopMatchingWait();
       if(isMatchView()){ matchPreparing=true; payloadReady=false; }
       render();
       refreshFromServer();
@@ -910,7 +1089,7 @@ function enterMatchRanking(){
   const ev=currentMatchEvent();
   if(!ev||ev.action!=='match') return;
   const eid=String(ev.event_id||'');
-  matchEntered=true; matchPreparing=true; payloadReady=false; listPage=1;
+  matchEntered=true; matchPreparing=true; payloadReady=false; listPage=1; stopMatchingWait();
   const q=new URLSearchParams(location.search);
   if(eid) q.set('event_id',eid); else q.delete('event_id');
   q.set('enter','1');
@@ -921,11 +1100,12 @@ function enterMatchRanking(){
   refreshFromServer();
 }
 function exitMatchRanking(){
+  cancelMatchRequests();
   matchEntered=false; matchPreparing=false; payloadReady=false;
-  COMPUTE_STATE='idle'; hideComputing();
+  COMPUTE_STATE='idle'; hideComputing(); stopMatchingWait();
   listPage=1;
   const q=new URLSearchParams(location.search);
-  q.delete('enter'); q.delete('detail'); q.delete('name'); q.delete('from'); q.delete('page');
+  q.delete('enter'); q.delete('detail'); q.delete('name'); q.delete('from'); q.delete('page'); q.delete('q');
   const qs=q.toString();
   try{ history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash); }catch(err){}
   render();
@@ -940,7 +1120,7 @@ function matchHeaderEventHtml(){
   const ready=ev.action==='match';
   return '<div class="match-event-bar">'
     +'<div class="match-event-where">'
-    +'<span class="match-event-name">'+e(_eventTitle(ev))+'</span>'
+    +'<span class="match-event-name" title="'+e(_eventTitle(ev))+'">'+e(_eventTitle(ev))+'</span>'
     +'<span class="match-event-pill'+(ready?' is-ready':'')+'">'+e(_eventStatusLabel(ev))+'</span>'
     +'</div>'
     +'<button type="button" class="match-switch" id="match-switch">切换场次</button></div>';
@@ -970,6 +1150,7 @@ function loadEvents(){
       if(isMatchStart()) loadNotifyPref();
     }
     render();
+    if(isMatchView() && matchEntered && (!payloadReady || COMPUTE_STATE==='busy')) refreshFromServer();
   }).catch(function(err){
     eventsLoaded=true; window.__fairEvents=[];
     eventsError=(err&&err.code==='login')?'login':'net';
@@ -1666,44 +1847,102 @@ function _goodSummaryFromReview(raw){
 
 /* 口碑：保留原文限定词与分歧，不把员工体验裁成全公司好评；
    有评分就展示分母、样本量与平台，并给原文出处。 */
-function goodHTML(r){
+function _zqInfo(r){
   const cs=(r&&r.clues)||[];
-  const v=cs.filter(function(c){return c&&c.field==='员工口碑好评差评';})[0];
   const s=cs.filter(function(c){return c&&c.field==='职Q综合评分';})[0];
-  if(!v && !s) return '';
-  let scoreHtml='', sampleHtml='', platform='', sUrl='';
-  if(s){
-    const val=String(s.value||'').trim();
-    sUrl=String(s.url||'').trim();
-    platform=_zqPlatform(sUrl);
-    const m=val.match(/([\d.]+)\s*\/\s*5[（(]\s*(\d+)\s*条点评(?:[、,，]\s*(\d+)\s*条工资样本)?/);
-    if(m && _urlIsHttp(sUrl)){
-      const pct=Math.max(0,Math.min(100,parseFloat(m[1])/5*100));
-      scoreHtml='<span class="gb-score-row"><span class="gb-k">综合评分</span>'
-        +'<b class="gb-score">'+e(m[1])+'<small> / 5</small></b>'
-        +'<i class="gb-bar" aria-hidden="true"><em style="width:'+pct.toFixed(0)+'%"></em></i></span>';
-      sampleHtml='<span class="gb-sample">'+e(m[2])+' 条点评'
-        +(m[3]?' · '+e(m[3])+' 条工资样本':'')+'</span>'
-        +(platform?'<span class="gb-plat">'+e(platform)+'</span>':'');
-    }else if(!m && val && _urlIsHttp(sUrl)){
-      scoreHtml='<span class="gb-score-row"><span class="gb-k">综合评分</span>'
-        +'<b class="gb-score">'+e(short(val,40))+'</b></span>';
+  if(!s) return null;
+  const val=String(s.value||'').trim(), url=String(s.url||'').trim();
+  const m=val.match(/([\d.]+)\s*\/\s*5[（(]\s*(\d+)\s*条点评/);
+  if(!m) return null;
+  return {score:m[1], count:m[2], url:_urlIsHttp(url)?url:''};
+}
+function _reviewMentions(r){
+  const map={};
+  ((r&&r.clues)||[]).forEach(function(c){
+    if(!c||!/^口碑·/.test(String(c.field||''))) return;
+    const val=String(c.value||'');
+    const m=val.match(/[：:]([^：:]*)$/);
+    if(!m) return;
+    m[1].split(/[\/、·,，]+/).forEach(function(seg){
+      const mm=seg.match(/^\s*([^\d\s]+?)\s*(\d+)\s*(?:次)?\s*$/);
+      if(!mm) return;
+      const k=mm[1], n=Number(mm[2]);
+      if(k && n>0 && (!map[k]||map[k]<n)) map[k]=n;
+    });
+  });
+  const keys=Object.keys(map);
+  if(!keys.length) return '';
+  const prio=['加班','培训','晋升','调休','双休','工资','薪资','五险一金'];
+  const picked=[];
+  prio.forEach(function(k){ if(map[k]&&picked.length<3) picked.push(k); });
+  keys.sort(function(a,b){ return map[b]-map[a]; }).forEach(function(k){
+    if(picked.length<3 && picked.indexOf(k)<0) picked.push(k);
+  });
+  return picked.map(function(k){ return k+' '+map[k]+' 次'; }).join(' · ');
+}
+/* 每句只强调一到两个关键词：优先岗位名，其次场地/待遇/发展类实词。 */
+const _Q_KW_RE=/(应届生|独立负责[^，。？?、]{0,4}|工艺放大|路线开发|夜班|调休|加班费|加班|双休|大小周|倒班|税前|税后|年薪|月薪|薪资|工资|晋升|调薪|培训|导师|带教|试用期|转正|五险一金|公积金|住宿|宿舍|补贴|年终奖|绩效|面试|名额|工作地[点]?|城市|地点)/g;
+function _markQuestion(text, r){
+  const raw=String(text||'');
+  if(!raw) return '';
+  const spans=[];
+  const addSpan=function(st,en){
+    if(en>st && !spans.some(function(x){return st<x[1]&&en>x[0];})) spans.push([st,en]);
+  };
+  const names=[];
+  ((r&&r.hits)||[]).concat((r&&r.matched_jobs)||[]).forEach(function(h){
+    const t=String(h&&h.title?h.title:h||'').replace(/[（(].*?[）)]/g,'').trim();
+    if(t.length>=2 && names.indexOf(t)<0) names.push(t);
+  });
+  names.sort(function(a,b){ return b.length-a.length; }).forEach(function(nm){
+    let from=0;
+    while(spans.length<2){
+      const i=raw.indexOf(nm, from);
+      if(i<0) break;
+      addSpan(i, i+nm.length);
+      from=i+nm.length;
+    }
+  });
+  if(spans.length<2){
+    _Q_KW_RE.lastIndex=0;
+    let m;
+    while(spans.length<2 && (m=_Q_KW_RE.exec(raw))!==null){
+      addSpan(m.index, m.index+m[0].length);
     }
   }
-  let vUrl='', summary='';
-  if(v){
-    vUrl=String(v.url||'').trim();
-    summary=_goodSummaryFromReview(v.value);
-  }
-  const url=vUrl||sUrl||'';
-  if(!scoreHtml && !summary) return '';
-  if(!_urlIsHttp(url)) return '';
-  return '<div class="goodbox">'
-    + '<div class="gb-title"><b>职Q 员工点评</b>'
-      + '<a class="gb-a" href="'+e(url)+'" target="_blank" rel="noopener noreferrer">查看点评 ↗</a></div>'
-    + ((scoreHtml||sampleHtml)?'<div class="gb-h">'+(scoreHtml||'')+(sampleHtml||'')+'</div>':'')
-    + (summary?'<div class="gb-sum"><b>员工好评摘要</b><p>'+e(summary)+'</p></div>':'')
-    + '</div>';
+  if(!spans.length) return e(raw);
+  spans.sort(function(a,b){ return a[0]-b[0]; });
+  let out='', pos=0;
+  spans.forEach(function(sp){
+    out+=e(raw.slice(pos, sp[0]))+'<mark>'+e(raw.slice(sp[0], sp[1]))+'</mark>';
+    pos=sp[1];
+  });
+  return out+e(raw.slice(pos));
+}
+/* 员工口碑 · 点评摘要（有来源的简短反馈；观点来源/统计说明放折叠） */
+function goodHTML(r){
+  const zq=_zqInfo(r);
+  const cs=(r&&r.clues)||[];
+  const v=cs.filter(function(c){return c&&c.field==='员工口碑好评差评';})[0];
+  const summary=v?_goodSummaryFromReview(v.value):'';
+  const mentions=_reviewMentions(r);
+  if(!summary && !mentions && !zq) return '';
+  const vUrl=v?String(v.url||'').trim():'';
+  const srcUrl=_urlIsHttp(vUrl)?vUrl:(zq&&zq.url?zq.url:'');
+  const foot='<details class="more review-src"><summary>职Q来源与统计说明</summary>'
+    + (zq?'<div class="rv-line">职Q综合评分 <b>'+e(zq.score)+'/5</b> · '+e(zq.count)+' 条点评'
+        + (zq.url?' '+_srcLink(zq.url,'职Q点评'):'')+'</div>':'')
+    + (mentions?'<div class="rv-line">点评提及为员工评价中的词频，只表示提及次数，不代表好评或差评。</div>':'')
+    + (srcUrl && !(zq&&zq.url)?'<div class="rv-line">'+_srcLink(srcUrl,'职Q点评')+'</div>':'')
+    + '</details>';
+  return '<section class="paper d-card review-card" id="sec-review">'
+    + '<div class="card-head"><span class="eyebrow">员工口碑 · 点评摘要</span></div>'
+    + (summary
+        ? '<div class="review-sum"><p>'+e(summary)+'</p></div>'
+        : '<div class="review-sum"><p class="fine">'+(zq||mentions?'暂无文字点评摘要，请看下方职Q评分与提及次数。':'暂无可核对的点评，现场可以直接问。')+'</p></div>')
+    + (mentions?'<div class="review-mentions">点评提及　'+e(mentions)+'</div>':'')
+    + foot
+    + '</section>';
 }
 function coreBlockHTML(r, P){
   const pri = fieldPriorities(P);
@@ -1714,29 +1953,9 @@ function coreBlockHTML(r, P){
   }).join('');
   const co=_companyOf(r);
   const pj=_primaryJob(r,co);
-  const sal=_salaryInfo(r,co,P);
   const td=_treatmentData(r);
   const qSalary=_firstQuestionForTopic(r,P,'salary');
   const qSchedule=_firstQuestionForTopic(r,P,'schedule');
-
-  let salaryBlock='<div class="pay-block">'
-    + '<div class="pay-label">本岗薪资'+(pj.title?' · '+e(short(pj.title,22)):'')+'</div>'
-    + '<div class="pay-big">'+e(sal.text)+'</div>'
-    + ((sal.source||sal.url||sal.note||sal.entries.length)
-        ?'<details class="more salary-more"><summary>薪资来源</summary>'
-        + (sal.note?'<div class="pay-note">'+e(sal.note)+'</div>':'')
-        + ((sal.source||sal.url)?'<div class="pay-src">'+e(sal.source||'')
-            +(sal.url?_srcLink(sal.url,'查看来源'):'')+'</div>':'')
-        + sal.entries.map(function(x){
-            const label=x.ok?(x.applyText||x.raw):((x.applyText||x.raw)+'（'+x.note+'）');
-            return '<div class="sal-row"><span class="sal-raw">'+e(label)+'</span>'
-              + '<span class="sal-meta">'+e(x.source||'')+(x.job?' · '+e(x.job):'')+'</span>'
-              + (x.isPlatform?'<span class="tag-plat">平台参考价</span>':'')
-              + (x.url?_srcLink(x.url,'出处'):'')+'</div>';
-          }).join('')
-        + '</details>':'')
-    + (!sal.entries.length && qSalary ? '<div class="pay-q">现场可问：'+e(qSalary)+'</div>':'')
-    + '</div>';
 
   const clueRow=function(label, text, url){
     return '<div class="pay-row"><b>'+e(label)+'</b><span>'+e(short(text,110))+'</span>'
@@ -1782,10 +2001,7 @@ function coreBlockHTML(r, P){
     : '';
 
   let payCore='<div class="core">'
-    + '<div class="core-h"><b>这家给什么</b><span class="focus-chips">'+chips+'</span>'
-    +   '<button type="button" class="fbtn" data-fb-open="'+e(r.name)+'">记录现场</button>'
-    +   '<button type="button" class="fbtn" data-site-open="'+e(r.name)+'">拍照记录</button></div>'
-    + salaryBlock
+    + '<div class="core-h"><b>这家给什么</b><span class="focus-chips">'+chips+'</span></div>'
     + (trainHtml?'<div class="pay-block"><div class="pay-label">带教、培养与晋升</div>'+trainHtml+'</div>':'')
     + (schedHtml?'<div class="pay-block"><div class="pay-label">作息</div>'+schedHtml+'</div>':'')
     + (settleHtml?'<div class="pay-block"><div class="pay-label">住宿、通勤与补贴</div>'+settleHtml+'</div>':'')
@@ -1808,8 +2024,7 @@ function coreBlockHTML(r, P){
     +   '<div class="frow fsub"><button type="submit">保存</button>'
     +     '<button type="button" data-site-close>取消</button></div>'
     + '</form>'
-    + '</div>'
-    + goodHTML(r);
+    + '</div>';
   return payCore;
 }
 
@@ -1878,6 +2093,49 @@ function siteMsg(form,txt){
   el._t=setTimeout(function(){ el.style.opacity='0'; },2200);
 }
 
+const sitePhotos={};
+function renderSitePhotos(key, form){
+  const row=form?form.closest('.company-detail-row'):null;
+  const strip=row?row.querySelector('[data-photo-strip]'):null;
+  const arr=sitePhotos[key]||[];
+  if(!strip) return;
+  strip.hidden=!arr.length;
+  strip.innerHTML=arr.map(function(p,i){
+    const st=p.status==='uploading'?'上传中…':(p.status==='failed'?('未保存'+(p.error?'：'+p.error:'')):'已记录');
+    return '<span class="ph-item'+(p.status==='failed'?' is-fail':'')+'"><img alt="现场记录" src="'+p.url+'"><i>'+e(st)+'</i>'
+      +(p.status==='failed'?'<button type="button" data-site-retry="'+i+'">重试</button>':'')+'</span>';
+  }).join('')+(arr.length?'<span class="ph-count">已拍 '+arr.length+' 张</span>':'');
+}
+function siteUpload(form, key, file, rec){
+  rec.file=file;
+  rec.status='uploading';
+  renderSitePhotos(key, form);
+  const fd=new FormData();
+  fd.append('photo', file);
+  fd.append('company', key);
+  fd.append('event_id',(typeof fairEventId==='function'?fairEventId():'')||'');
+  fetch('/api/fair/site-record',{method:'POST',body:fd})
+   .then(function(res){
+     return res.json().catch(function(){
+       return {ok:false,error:'HTTP '+res.status};
+     }).then(function(j){ return {ok:res.ok,j:j}; });
+   })
+   .then(function(r){
+     if(!r.ok||!r.j||!r.j.ok){
+       rec.status='failed'; rec.error=(r.j&&r.j.error)||'保存失败';
+       siteMsg(form,'未保存，照片已保留，可点重试。');
+     }else{
+       rec.status='done'; rec.error='';
+       siteMsg(form,'已记录，赛后审核。');
+     }
+     renderSitePhotos(key, form);
+   })
+   .catch(function(){
+     rec.status='failed'; rec.error='网络不通';
+     siteMsg(form,'网络不通，照片已保留，可点重试。');
+     renderSitePhotos(key, form);
+   });
+}
 function siteSubmit(form){
   if(form.__siteBusy) return;
   const fd=new FormData(form);
@@ -1916,7 +2174,7 @@ function bindFieldUI(){
   if(window.__fieldUI) return;
   window.__fieldUI=1;
   document.addEventListener('click',function(ev){
-    const el=ev.target&&ev.target.closest?ev.target.closest('[data-focus-toggle],[data-fb-open],[data-fb-close],[data-site-open],[data-site-close]'):null;
+    const el=ev.target&&ev.target.closest?ev.target.closest('[data-focus-toggle],[data-fb-open],[data-fb-close],[data-site-open],[data-site-close],[data-site-cam],[data-site-alb],[data-site-retry]'):null;
     if(!el) return;
     if(el.hasAttribute('data-focus-toggle')){
       const P=getProfile(), k=el.getAttribute('data-focus-toggle');
@@ -1938,6 +2196,24 @@ function bindFieldUI(){
       if(form) form.hidden=true;
       return;
     }
+    if(el.hasAttribute('data-site-cam')||el.hasAttribute('data-site-alb')){
+      const row=el.closest('.company-detail-row');
+      const form=row&&row.querySelector('[data-site-form]');
+      if(!form) return;
+      const cam=el.hasAttribute('data-site-cam');
+      const inp=form.querySelector('[data-site-input="'+(cam?'cam':'alb')+'"]');
+      if(inp){ inp.value=''; inp.click(); }
+      return;
+    }
+    if(el.hasAttribute('data-site-retry')){
+      const row=el.closest('.company-detail-row');
+      const form=row&&row.querySelector('[data-site-form]');
+      const key=form&&form.getAttribute('data-company');
+      const i=Number(el.getAttribute('data-site-retry'));
+      const rec=key&&(sitePhotos[key]||[])[i];
+      if(form&&rec&&rec.file) siteUpload(form,key,rec.file,rec);
+      return;
+    }
     if(el.hasAttribute('data-site-open')){
       const sec=el.closest('.core');
       const form=sec&&sec.querySelector('[data-site-form]');
@@ -1948,6 +2224,19 @@ function bindFieldUI(){
       const form=el.closest('[data-site-form]');
       if(form) form.hidden=true;
     }
+  });
+  document.addEventListener('change',function(ev){
+    const inp=ev.target;
+    if(!inp||!inp.getAttribute||!inp.getAttribute('data-site-input')) return;
+    const form=inp.closest('[data-site-form]');
+    const key=form?form.getAttribute('data-company'):'';
+    const file=inp.files&&inp.files[0];
+    if(!form||!key||!file) return;
+    const arr=sitePhotos[key]||(sitePhotos[key]=[]);
+    const rec={url:URL.createObjectURL(file), status:'uploading', error:''};
+    arr.push(rec);
+    inp.value='';
+    siteUpload(form,key,file,rec);
   });
   document.addEventListener('submit',function(ev){
     const t=ev.target&&ev.target.closest?ev.target:null;
@@ -2214,14 +2503,10 @@ function recompute(P){
       r.rank_reason+='；细分 '+(r.sector.why||r.sector.band);
   });
   /* 薄变体：有行等待换画像预览，且这个画像还没问过 → 触发一次。
-     三种情况要发：① PREVIEW 为 null（新开页面第一次换画像——上午的守卫
-     把 null 也拦了，预览永远没人发，遮罩干转，2026-12-12 用户实测）；
-     ② 上一次预览是别的画像（tried!==sig）；③ 没在算（inflight 才拦）。
-     tried 由 previewFromServer 的成功/失败分支带回，失败不再自动重发，
-     遮罩上有「重新算一次」按钮。preview 只覆盖部分企业，pending 行恒存在，
-     所以绝不能只看 pending 来判断要不要发。 */
-  if(P && (!PREVIEW
-           || (!PREVIEW.inflight && PREVIEW.tried!==_psig(P)))
+     两种情况要发：① PREVIEW 为 null（新开页面第一次换画像——上午的守卫
+     把 null 也拦了，预览永远没人发）；② 当前场次或画像已变，旧请求的
+     返回由 _pstale 丢弃。同一指纹失败或结果为空时只等用户主动重试。 */
+  if(_custom && COMPUTE_STATE==='idle' && (!PREVIEW || PREVIEW.tried!==_psig(P))
      && rows.some(function(r){return r.preview_pending;})) previewFromServer(P);
   return rows;
 }
@@ -2417,6 +2702,29 @@ function _inferAskOnly(text){
   const out=m[1].trim().replace(/[）)]\s*$/,'').trim();
   return out||s;
 }
+/* 自动生成的问题只做展示层顺句：去掉社招提问，改掉生硬模板句，不参与评分。 */
+function _polishQuestionText(r, text){
+  let t=String(text||'').trim();
+  if(!t) return '';
+  if(/社招/.test(t)) return '';
+  if(/我是应届|走校招通道/.test(t)) return '请问这个岗位接受应届生投递吗？';
+  t=t.replace(/\s+/g,' ').replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g,'$1');
+  if(/^问一句[：:]/.test(t)) t=t.replace(/^问一句[：:]\s*/,'请问');
+  t=t.replace(/你是化学([；，])/g,'我是化学专业$1');
+  if(/公告里\s*\d*\s*个岗都没写双休|都没写双休/.test(t)){
+    return '公告没有写明作息安排，请问这个岗位是双休还是大小周？'
+      +(/加班费/.test(t)?'加班费怎么算？':'周末需要加班吗？');
+  }
+  const cn=String((r&&r.name)||'').trim();
+  if(cn && t.indexOf('请问')===0 && t.indexOf(cn)>=0){
+    t=t.replace(cn,'').replace(/^请问\s*的?\s*/,'请问').replace(/\s+/g,' ').trim();
+    if(/^请问工作地点/.test(t)) t=t.replace(/^请问/,'请问这个岗位的');
+  }
+  t=t.replace(/([；，。])\s*问(?![一问])/g,'$1请问');
+  t=t.replace(/\s+([？?！!，。；：])/g,'$1');
+  if(/吗$/.test(t)) t+='？';
+  return t.trim();
+}
 function questionList(r,P){
   const fps=(function(){
     try{ return fieldPriorities(P||{}); }catch(err){ return []; }
@@ -2437,7 +2745,8 @@ function questionList(r,P){
   const seenTopic={}, seenText={}, out=[];
   indexed.forEach(function(x){
     const qt=x.q;
-    const text=qt.infer?(_inferAskOnly(String(qt.q||'').trim())||String(qt.q||'').trim()):String(qt.q||'').trim();
+    const rawText=qt.infer?(_inferAskOnly(String(qt.q||'').trim())||String(qt.q||'').trim()):String(qt.q||'').trim();
+    const text=_polishQuestionText(r,rawText);
     const norm=_qNormText(text);
     if(!norm) return;
     if(x.topic==='verify'){
@@ -2467,13 +2776,14 @@ function _qTopicKey(t){
 function questionItems(r,P){
   const out=[], seenTopic={}, seenText={};
   const push=function(it){
+    const text=_polishQuestionText(r, String(it.text||''));
     const topic=_qTopicKey(it.topic);
-    const norm=_qNormText(it.text);
+    const norm=_qNormText(text);
     if(!norm) return;
     if(topic!=='verify' && seenTopic[topic]) return;
     if(seenText[norm]) return;
     seenTopic[topic]=1; seenText[norm]=1;
-    out.push(Object.assign({topic:topic}, it));
+    out.push(Object.assign({}, it, {topic:topic, text:text}));
   };
   questionList(r,P).forEach(function(q){
     let kind='缺口', label='缺口·'+(q.kind||'信息'), color='#c0392b', sub='证据不足';
@@ -2503,6 +2813,14 @@ function questionItems(r,P){
           text:'问一句：「'+a.job+'」是这个方向吗', topic:'direction',
           sub:'名字不带方向', why:a.why||'', src:''});
   });
+  if(out.length<3){
+    (r.gaps||[]).forEach(function(g){
+      if(out.length>=3 || !g || !g.question) return;
+      push({kind:'缺口', label:'缺口·'+(g.kind||'信息'), color:'#c0392b', text:g.question,
+            topic:_Q_TOPIC_BY_KIND[g.kind]||g.kind||'other',
+            sub:'证据不足', why:g.why||'', src:''});
+    });
+  }
   return out;
 }
 function firstQuestion(r,P){
@@ -2731,12 +3049,12 @@ function _partState(p){
           text:'权重 '+w+' × 档位 '+_pct(p)+'% = +'+_f1(p.contribution), basis:basis};
 }
 function _radarParts(parts){
-  return (parts||[]).filter(function(p){ return p && p.name && p.id!=='home' && _partHasData(p); });
+  return (parts||[]).filter(function(p){ return p && p.name; });
 }
 function radarSVG(parts){
   var items=_radarParts(parts);
   if(items.length<3) return '';
-  var W=340, H=252, cx=170, cy=124, R=74, n=items.length;
+  var W=360, H=266, cx=180, cy=133, R=91, n=items.length;
   var pt=function(i,r){
     var a=-Math.PI/2+i*2*Math.PI/n;
     return [cx+Math.cos(a)*r, cy+Math.sin(a)*r];
@@ -2749,30 +3067,31 @@ function radarSVG(parts){
   };
   var rings=[25,50,75,100].map(function(r){
     return '<polygon points="'+poly(items.map(function(){return r;}))
-      +'" fill="none" stroke="#e3ece8" stroke-width="1"/>';
+      +'" fill="none" stroke="#dfe9e5" stroke-width="1"/>';
   }).join('');
   var spokes=items.map(function(p,i){
     var q=pt(i,R);
     return '<line x1="'+cx+'" y1="'+cy+'" x2="'+q[0].toFixed(1)
-      +'" y2="'+q[1].toFixed(1)+'" stroke="#e3ece8" stroke-width="1"/>';
+      +'" y2="'+q[1].toFixed(1)+'" stroke="#e7efec" stroke-width="1"/>';
   }).join('');
   var vals=items.map(_pct);
+  var wts=items.map(function(p){ return Number(p.weight||0); });
   var dots=items.map(function(p,i){
     var q=pt(i,R*vals[i]/100);
-    return '<circle cx="'+q[0].toFixed(1)+'" cy="'+q[1].toFixed(1)+'" r="3" fill="#07775e"/>';
+    return '<circle cx="'+q[0].toFixed(1)+'" cy="'+q[1].toFixed(1)+'" r="2.3" fill="#007657"/>';
   }).join('');
   var labels=items.map(function(p,i){
-    var q=pt(i,R+18);
+    var q=pt(i,R+15);
     var anchor=q[0]>cx+6?'start':(q[0]<cx-6?'end':'middle');
-    return '<text x="'+q[0].toFixed(1)+'" y="'+(q[1]-1).toFixed(1)+'" text-anchor="'
-      +anchor+'" font-size="11" fill="#3d5a54">'+e(_dimName(p.name))+'</text>'
-      +'<text x="'+q[0].toFixed(1)+'" y="'+(q[1]+11).toFixed(1)+'" text-anchor="'
-      +anchor+'" font-size="10.5" font-weight="600" fill="#07775e">'+vals[i]+'</text>';
+    var nm=_dimName(p.name).replace(/^企业规模档$/,'企业规模');
+    return '<text x="'+q[0].toFixed(1)+'" y="'+(q[1]+3).toFixed(1)+'" text-anchor="'
+      +anchor+'" font-size="11.5" font-weight="500" fill="#526079">'+e(nm)+'</text>';
   }).join('');
   return '<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H
-    +'" role="img" aria-label="有数据的企业条件雷达图">'
+    +'" role="img" aria-label="七维档位雷达图">'
     + rings + spokes
-    + '<polygon points="'+poly(vals)+'" fill="rgba(7,119,94,.13)" stroke="#07775e" stroke-width="1.8"/>'
+    + '<polygon points="'+poly(wts)+'" fill="none" stroke="#9b681f" stroke-width="1.2" stroke-dasharray="4 3"/>'
+    + '<polygon points="'+poly(vals)+'" fill="rgba(0,136,95,.14)" stroke="#007657" stroke-width="1.6"/>'
     + dots + labels + '</svg>';
 }
 
@@ -2883,13 +3202,13 @@ function _enterpriseHTML(r, co, P, cities, pj){
         ? ('公告未逐岗写明；企业招聘城市：'+(cities.cities.join('、')||'未写明'))
         : '公告未写明');
   const facts=[];
-  facts.push(['企业所在地',[r.province,r.city].filter(Boolean).join(' · ')||'未写明']);
-  facts.push(['企业招聘城市',companyCities.length?companyCities.join('、'):'未写明']);
-  facts.push(['该岗位工作城市',jobCityText]);
+  facts.push(['招聘涉及城市',jobCityText]);
   facts.push(['企业性质',r.nature||'未写明']);
   facts.push(['所属行业',(r.industry||'未写明')+(r.ind_name?' · '+r.ind_name:'')]);
   facts.push(['规模档',r.scale_tier||'未写明']);
-  if(v.segment) facts.push(['细分领域',v.segment]);
+  const _placeBits=[r.province,r.city].filter(Boolean).filter(function(x,i,arr){ return arr.indexOf(x)===i; });
+  facts.push(['企业所在地',_placeBits.join(' · ')||'未写明']);
+  facts.push(['企业招聘城市',companyCities.length?companyCities.join('、'):'未写明']);
   facts.push(['本次招聘主体',r.name]);
   facts.push(['资料时间',ev.date||'日期未注明']);
   const links=[], seenU={};
@@ -2913,8 +3232,9 @@ function _enterpriseHTML(r, co, P, cities, pj){
   if(v.industry_rank_label) originBits.push(['行业地位',v.industry_rank_label]);
   if(growth) originBits.push(['成长性',growth+(v.growth_note?'：'+short(v.growth_note,90):'')]);
   return '<section class="paper d-card" id="sec-ent">'
-    + '<div class="card-head"><span class="eyebrow">企业概况</span>'
-    +   '</div>'
+    + '<div class="card-head"><span class="eyebrow">企业画像</span></div>'
+    + (v.segment?'<div class="seg-box"><div class="sub-h">主营业务</div><p>'+e(v.segment)+'</p>'
+        +(v.segment_source_url&&_urlIsHttp(v.segment_source_url)?'<div class="mj-src">'+_srcLink(v.segment_source_url,'业务出处')+'</div>':'')+'</div>':'')
     + '<dl class="facts">' + facts.map(function(x){
         return '<div><dt>'+e(x[0])+'</dt><dd>'+e(x[1])+'</dd></div>';
       }).join('') + '</dl>'
@@ -2925,22 +3245,144 @@ function _enterpriseHTML(r, co, P, cities, pj){
     +   _rankHitsHTML(r)
     + '</div>'
     + _opsFactsHTML(r)
-    + (links.length?'<details class="more src-links"><summary>来源</summary>'
-        + links.slice(0,8).map(function(x){ return _srcLink(x.u,x.label); }).join('')+'</details>':'')
     + '</section>';
 }
 
+function _matchDiffHTML(r, parts){
+  const scored=(parts||[]).filter(function(p){ return p&&p.name&&Number(p.weight||0)>0; });
+  const adv=scored.filter(function(p){ return Number(p.contribution||0)>0; })
+    .sort(function(a,b){ return Number(b.contribution||0)-Number(a.contribution||0); }).slice(0,2);
+  const gap=scored.filter(function(p){ return _partHasData(p) && Number(p.weight||0)-Number(p.contribution||0)>0.05; })
+    .sort(function(a,b){ return (Number(b.weight||0)-Number(b.contribution||0))-(Number(a.weight||0)-Number(a.contribution||0)); }).slice(0,2);
+  const miss=scored.filter(function(p){ return !_partHasData(p); });
+  const gaps=((r&&r.gaps)||[]).slice(0,3);
+  const gapRows=[], gapStats=[];
+  gaps.forEach(function(g){
+    if(g&&typeof g==='object'){
+      const k=g.kind?String(g.kind):'';
+      const t=String(g.why||g.text||g.question||'').trim();
+      if(!t&&!k) return;
+      if(k==='作息'||/公开\s*JD\s*中|出现\s*\d+\s*\/\s*\d+/.test(t)){
+        gapRows.push('<div class="md-line"><b>'+e(k||'作息')+'</b><span>作息待确认</span></div>');
+        if(t) gapStats.push((k?k+'：':'')+short(t,80));
+        return;
+      }
+      gapRows.push('<div class="md-line">'+(k?'<b>'+e(k)+'</b>':'')+'<span>'+e(short(t,60))+'</span></div>');
+      return;
+    }
+    const t=String(g==null?'':g).trim();
+    if(t) gapRows.push('<div class="md-line"><span>'+e(short(t,60))+'</span></div>');
+  });
+  const gapStatsHtml=gapStats.length
+    ? '<details class="more md-stats"><summary>统计依据</summary><div class="fine">'
+      + gapStats.map(function(x){ return '<div>'+e(x)+'</div>'; }).join('')+'</div></details>'
+    : '';
+  const line=function(p){
+    return '<div class="md-line"><b>'+e(_dimName(p.name))+'</b>'
+      + '<span>'+e(_f1(p.contribution))+' / '+e(String(p.weight==null?'':p.weight))+'</span></div>';
+  };
+  return '<div class="match-diff">'
+    + (adv.length?'<div class="md-block md-adv"><div class="md-h">匹配优势</div>'+adv.map(line).join('')+'</div>':'')
+    + (gap.length?'<div class="md-block md-gap"><div class="md-h">主要差距</div>'+gap.map(line).join('')+'</div>':'')
+    + ((miss.length||gapRows.length)?'<div class="md-block md-miss"><div class="md-h">信息不足</div>'
+        + miss.map(function(p){ return '<div class="md-line"><b>'+e(_dimName(p.name))+'</b><span>缺少评分数据，本次按 0 计</span></div>'; }).join('')
+        + gapRows.join('')
+        + gapStatsHtml
+        + '</div>':'')
+    + '</div>';
+}
+// 只清理学生页摘要中的经验时长。保留同一字段里的学历、技术方向和毕业日期。
+function _jobRequirementSummary(value){
+  const raw=String(value||'').replace(/\s+/g,' ').trim();
+  const duration=/(^|[^\d])(?:\d{1,2}|[一二三四五六七八九十]+)(\s*[-~～—至到]\s*(?:\d{1,2}|[一二三四五六七八九十]+))?\s*年(及以上|及以下|以上|以下|左右|起)?/g;
+  return raw.split(/[；;]/).map(function(part){
+    if(/^(?:职责[:：]\s*(?:未知|面议)$|工作地点[:：]|招聘阶段[:：])/.test(part.trim())) return '';
+    const label=/^要求[:：]/.test(part.trim())?'要求：':'';
+    const body=part.split(/[,，]/).map(function(field){
+      const text=field.trim().replace(/^要求[:：]\s*/, '');
+      return text.replace(duration,function(hit,prev,range,limit,index){
+        const tail=text.slice(index+hit.length);
+        const head=text.slice(0,index+prev.length).trim();
+        const standalone=!tail && (!head || /(?:学历|本科|硕士|博士|大专|专科|高中|中专|经验[:：])$/.test(head));
+        if(/^制/.test(tail)) return hit;
+        if(!range && !limit && !standalone && !/^[^。；]{0,30}经验/.test(tail)) return hit;
+        return prev;
+      }).replace(/\s+/g,' ').trim()
+        .replace(/^(?:工作经验|经验要求|经验年限)[:：]\s*/, '')
+        .replace(/^(?:有|具备|具有|拥有)?(?:相关)?(?:工作)?经验(?:优先)?$/, '')
+        .replace(/(本科|硕士|博士|大专|专科)(及以上)?(?:相关)?工作经验$/, '$1$2');
+    }).filter(Boolean).join('，');
+    return body?label+body:'';
+  }).filter(Boolean).join('；').replace(/^要求[:：]/,'');
+}
+// 招聘表格转为纯文本后可能连入下一行。仅在本岗标题、学历和同企业下一岗位标题均明确时分行。
+function _displayJobRecord(job, co){
+  if(!job || !job.title || !job.requirements) return job;
+  const raw=String(job.requirements).replace(/\s+/g,' ').trim();
+  const title=String(job.title).trim();
+  const start=raw.indexOf(title+' ');
+  if(start<0) return job;
+  const body=raw.slice(start+title.length).trim();
+  if(!/^(?:博士|硕士|研究生|本科|大专|专科)/.test(body)) return job;
+  let end=body.length;
+  for(const other of ((co&&co.jobs)||[])){
+    const name=String(other.title||'').trim();
+    if(name.length<2 || name===title) continue;
+    const n=(' '+body+' ').indexOf(' '+name+' ');
+    if(n<=0 || n>=end) continue;
+    const group=/\s+(?:研发|技术|职能|生产|销售|质量|营销|管理|制造|工程|运营)(?:类|岗)?$/.exec(body.slice(0,n).trimEnd());
+    if(group) end=group.index;
+  }
+  if(end===body.length) return job;
+  const section=body.slice(0,end).trim();
+  const rec=Object.assign({},job,{requirements:section});
+  const loc=section.match(/\s((?:浙江|江苏|山东|安徽|广东|福建|四川|河南|河北|湖北|湖南|江西|辽宁|陕西|云南|黑龙江|甘肃|吉林|贵州|海南|山西|青海|内蒙古|广西|新疆|西藏|宁夏)(?:省)?[\u4e00-\u9fa5]{2,5}|北京|上海|天津|重庆)$/);
+  if(loc && !(job.work_cities||[]).length && !(job.cities||[]).length && !_jobCitiesFromReq(section).length) rec.work_cities=[loc[1]];
+  return rec;
+}
+function _detailRecord(co,t){
+  const list=(co&&co.jobs)||[];
+  const job=list.find(x=>String(x.title||'').trim()===t)||list.find(x=>_titleMatch(x.title,t));
+  return _displayJobRecord(job,co);
+}
+function _matchedJobsHTML(r){
+  const jobs=[]; ((r.hits&&r.hits.length)?r.hits:(r.matched_jobs||[])).forEach(function(j){
+    j=String(j&&j.title?j.title:j||'').trim(); if(j&&jobs.indexOf(j)<0) jobs.push(j);
+  });
+  if(!jobs.length) return '';
+  const co=_companyOf(r);
+  return '<section class="paper d-card" id="sec-matchjobs">'
+    + '<div class="card-head"><span class="eyebrow">匹配岗位与关键要求 · '+jobs.length+'</span></div>'
+    + jobs.slice(0,8).map(function(t){
+        const j=_detailRecord(co,t);
+        const edu=j?_eduOf(j.requirements):'';
+        const where=_jobCities(j,co,r);
+        const cities=where.level==='job'?where.cities:[];
+        return '<div class="mj-row"><b>'+e(t)+'</b>'
+          + (edu?'<span class="tag">学历 '+e(edu)+'</span>':'')
+          + (cities.length?'<span class="tag">地点 '+e(cities.slice(0,3).join('、'))+'</span>':'')+'</div>';
+      }).join('')
+    + (jobs.length>8?'<div class="fine">另有 '+(jobs.length-8)+' 个匹配岗位，见匹配岗位卡。</div>':'')
+    + '</section>';
+}
 function _scoringHTML(r, P, parts){
   parts=parts||[];
   const radarList=_radarParts(parts);
   const radar=radarList.length>=3
     ? '<div class="radar-box">'+radarSVG(parts)+'</div>'
+      + '<div class="radar-legend"><span>企业档位（0–100）</span><span>个人权重（%）</span></div>'
+    : '<div class="fine">评分维度数据不足，暂时画不出雷达图，请看下方分项表。</div>';
+  const weighted=parts.filter(function(p){ return p&&p.name&&Number(p.weight||0)>0; })
+    .sort(function(a,b){ return Number(b.weight||0)-Number(a.weight||0); });
+  const table=weighted.length
+    ? '<table class="tbl dim-table"><tr><th>维度</th><th>权重</th><th>档位</th><th>贡献</th></tr>'
+      + weighted.map(function(p){
+          return '<tr><td>'+e(_dimName(p.name))+'</td><td>'+e(String(p.weight==null?'':p.weight))+'%</td>'
+            + '<td>'+_pct(p)+'</td><td>'+_f1(p.contribution)+'</td></tr>';
+        }).join('')
+      + '</table>'
     : '';
-  const top=parts.filter(function(p){ return _partHasData(p)&&Number(p.weight||0)>0; })
-    .sort(function(a,b){ return Number(b.contribution||0)-Number(a.contribution||0); })[0];
-  const notes=[];
-  if(top) notes.push('贡献最多：'+_dimName(top.name)+' +'+_f1(top.contribution)+'。');
-  const rows=parts.map(function(p){
+  const rows=parts.filter(function(p){ return p&&p.name; }).map(function(p){
     const st=_partState(p);
     return '<div class="score-row '+st.cls+'">'
       + '<div class="sr-head"><b>'+e(_dimName(p.name))+'</b>'
@@ -2950,9 +3392,11 @@ function _scoringHTML(r, P, parts){
       + '</div>';
   }).join('');
   const wSum=parts.reduce(function(n,p){ return n+Number(p.weight||0); },0);
-  const table='<details class="more d-fold"><summary>权重与算式（权重 × 档位 = 贡献）</summary>'
+  const basisFold='<details class="more d-fold"><summary>评分依据（各维度档位、算式与排序说明）</summary>'
+    + '<div class="score-total"><div><span>排序分</span><b>'+e(String(r.score==null?'':r.score))+'</b></div></div>'
+    + '<div class="score-rows">'+rows+'</div>'
     + '<table class="calc-table"><tr><th>维度</th><th>权重</th><th>档位</th><th>贡献</th></tr>'
-    + parts.map(function(p){
+    + parts.filter(function(p){return p&&p.name;}).map(function(p){
         return '<tr><td>'+e(_dimName(p.name))+'</td><td>'+e(String(p.weight==null?'':p.weight))+'</td>'
           + '<td>'+_pct(p)+'</td><td>+'+_f1(p.contribution)+'</td></tr>';
       }).join('')
@@ -2960,40 +3404,39 @@ function _scoringHTML(r, P, parts){
     + '<div class="fine">权重合计 '+e(String(wSum))+'</div>'
     + (r.rank_reason?'<div class="fine">'+e(_flatParen(r.rank_reason))+'</div>':'')
     + '</details>';
-  return '<section class="paper d-card" id="sec-score">'
-    + '<div class="card-head"><span class="eyebrow">评分依据</span></div>'
-    + '<div class="score-total"><div><span>排序分</span><b>'+e(String(r.score==null?'':r.score))+'</b></div></div>'
+  const basisCard='<section class="paper d-card" id="sec-score">'
+    + '<div class="card-head"><span class="eyebrow">匹配分析</span>'+fitBadgeHTML(r)+'</div>'
+    + '<div class="verdict-line">'+e(_verdictLine(r))+'</div>'
     + radar
-    + (notes.length?'<div class="score-note">'+notes.map(function(n){return '<div>'+e(n)+'</div>';}).join('')+'</div>':'')
-    + '<div class="score-rows">'+rows+'</div>'
     + table
+    + _matchDiffHTML(r,parts)
     + '</section>';
+  return basisCard + _matchedJobsHTML(r) + '<section class="paper d-card" id="sec-basis">'+basisFold+'</section>';
 }
 
 function detailPageHTML(r, position, total, prevT, nextT, P, infoHtml, pageOf){
   const ev=r.evidence||{}, parts=r.parts||[], v=r.v42||{};
   const co=_companyOf(r);
-  const pj=_primaryJob(r,co);
+  const allJ=[];
+  ((r.hits&&r.hits.length)?r.hits:(r.matched_jobs||[])).forEach(function(x){
+    const t=String(x&&x.title?x.title:x||'').trim(); if(t&&allJ.indexOf(t)<0) allJ.push(t);
+  });
+  const pj=allJ.length?{title:allJ[0],rec:_detailRecord(co,allJ[0])}:_primaryJob(r,co);
   const cities=_jobCities(pj.rec,co,r);
-  const sal=_salaryInfo(r,co,P);
   const items=questionItems(r,P);
   const directQ=items.slice(0,3), moreQ=items.slice(3);
   const allCities=cities.cities||[];
   const companyCities=_companyCities(r,co);
   const wanted=(P&&P.region_explicit&&String(P.region||'').trim())?String(P.region).trim():'';
   const backHref=reportHref();
-  const nextHref=nextT?reportHref(nextT.name, typeof pageOf==='function'?pageOf(position+1):undefined):'';
-  const prevHref=prevT?reportHref(prevT.name, typeof pageOf==='function'?pageOf(position-1):undefined):'';
-  const metaBits=[r.industry,r.nature,r.scale_tier,short(v.segment||'',18)].filter(Boolean);
+  const metaBits=[r.industry,r.nature,r.scale_tier].filter(Boolean);
+  const zq=_zqInfo(r);
   const ticket='<section class="pass">'
     + '<div class="pass-top"><div class="pass-co"><h1>'+e(r.name)+'</h1>'
     +   (metaBits.length?'<p class="pass-meta">'+e(metaBits.join(' · '))+'</p>':'')+'</div>'
-    +   '<div class="pass-right"><div class="pass-booth">'+e(boothLabel(r.booth))+'</div>'
-    +   '<a class="pass-score" href="#sec-score">排序分 <b>'+e(String(r.score==null?'—':r.score))+'</b></a></div>'
+    +   '<div class="pass-right"><button type="button" class="pass-score" data-company-tab-jump="score" aria-label="匹配分 '+e(String(r.score==null?'—':r.score))+'，查看匹配分析">匹配分 <b>'+e(String(r.score==null?'—':r.score))+'</b></button></div>'
     + '</div>'
-    + '<div class="pass-foot"><span>'+(position>=0?('第 '+(position+1)+' / '+total+' 家'):'榜外档案')+'</span>'
-    +   '<span>资料 '+e(ev.date||'日期未注明')+(ev.jobSource?' · '+e(ev.jobSource):'')+'</span></div>'
-    + '<span class="pass-mark" aria-hidden="true">'+(r.state==='hit'?'公告对口':'待核实')+'</span>'
+    + (zq?'<div class="pass-zq">职Q <span aria-hidden="true">★</span> <b>'+e(zq.score)+'/5</b> · '+e(zq.count)+' 条点评</div>':'')
     + '</section>';
   const placeChips=function(list){
     return (list||[]).map(function(c){
@@ -3001,137 +3444,129 @@ function detailPageHTML(r, position, total, prevT, nextT, P, infoHtml, pageOf){
       return '<span class="place'+(on?' wanted':'')+'">'+e(c)+(on?' <em>你的意向</em>':'')+'</span>';
     }).join('');
   };
-  let cityHtml='', sheetNote='', sheetTitle='';
-  if(cities.level==='job' && allCities.length){
-    sheetTitle='该岗位工作地点';
-    sheetNote='以上 '+allCities.length+' 城来自招聘原文。'
-      + (companyCities.length?'企业资料提及：'+companyCities.join('、')+'。':'');
-    cityHtml='<div class="city-block"><div class="city-lbl">该岗位工作城市</div>'
-      + '<div class="places">'+placeChips(allCities)+'</div>'
-      + '<button type="button" class="city-more" data-city-open>查看 '+allCities.length+' 城 ›</button>'
-      + '</div>';
-  }else if(cities.level==='company' && allCities.length){
-    sheetTitle='企业招聘资料提及的城市';
-    sheetNote='来自企业招聘资料';
-    cityHtml='<div class="city-block"><div class="city-lbl">企业招聘城市</div>'
-      + '<div class="places">'+placeChips(allCities)+'</div>'
-      + '<button type="button" class="city-more" data-city-open>查看 '+allCities.length+' 城 ›</button>'
-      + '</div>';
-  }else{
-    cityHtml='<div class="city-block"><div class="city-lbl">工作城市</div>'
-      + '<span class="city-none">未写明</span></div>';
-  }
-  const sheetHtml=allCities.length
+  const jobPlaces=cities.level==='job'?allCities:[];
+  const sheetForJob=jobPlaces.length>1;
+  const sheetPlaces=sheetForJob?jobPlaces:companyCities;
+  const citySheet=sheetPlaces.length>1;
+  const sheetTitle=sheetForJob?'该岗位工作地点':'企业招聘资料提及的城市';
+  const sheetNote=sheetForJob?'来自本岗位招聘原文':'企业招聘范围，具体工作地点以各岗位为准。';
+  const cityHtml=(jobPlaces.length===1?'<span class="tag">地点 '+e(jobPlaces[0])+'</span>':
+      (!citySheet&&companyCities.length===1?'<span class="tag">企业招聘地 '+e(companyCities[0])+'</span>':''))
+    +(citySheet?'<button type="button" class="city-more" data-city-open aria-haspopup="dialog">'
+      +(sheetForJob?'岗位地点':'企业招聘地')+' · '+sheetPlaces.length+' 城 ›</button>':'');
+  const sheetHtml=citySheet
     ? '<div class="dshade" data-city-close hidden></div>'
       + '<section class="dsheet" role="dialog" aria-modal="true" aria-labelledby="city-sheet-title" hidden>'
       + '<div class="dsheet-h"><h3 id="city-sheet-title">'+e(sheetTitle)+'</h3>'
       + '<button type="button" class="dsheet-x" data-city-close aria-label="关闭">'
       + '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
       + '</button></div>'
-      + '<div class="places">'+placeChips(allCities)+'</div>'
+      + '<div class="places">'+placeChips(sheetPlaces)+'</div>'
       + '<p class="fine">'+e(sheetNote)+'</p>'
-      + (v.work_cities_url||ev.source
-          ? '<div class="dsheet-src">'+_srcLink(v.work_cities_url||ev.source,'查看招聘资料')+'</div>':'')
+      + ((sheetForJob&&pj.rec&&pj.rec.source_url)||v.work_cities_url||ev.source
+          ? '<div class="dsheet-src">'+_srcLink((sheetForJob&&pj.rec&&pj.rec.source_url)||v.work_cities_url||ev.source,'查看招聘资料')+'</div>':'')
       + '</section>'
     : '';
   const degreeTxt=pj.rec?(_eduOf(pj.rec.requirements)||'原文未写学历要求'):'公告未写学历要求';
   const hc=(pj.rec&&pj.rec.headcount!=null&&String(pj.rec.headcount)!=='')
     ? pj.rec.headcount : r.headcount;
-  const reqRaw=String((pj.rec&&pj.rec.requirements)||'').replace(/\s+/g,' ').trim();
+  const reqSummary=_jobRequirementSummary(pj.rec&&pj.rec.requirements);
   const hardRows=[];
-  hardRows.push(['学历门槛',degreeTxt]);
-  if(r.level_blocked&&r.level_blocked.length){
-    hardRows.push(['层级提示',r.level_blocked.slice(0,2).map(function(x){
-      return '「'+x.job+'」属'+x.level+'档，校招投不进';
-    }).join('；')]);
-  }
-  if(reqRaw) hardRows.push(['岗位原文',short(reqRaw,170)]);
-  const salaryHero='<div class="job-salary">'
-    + '<div class="js-main">'+e(sal.text)+'</div>'
-    + ((sal.source||sal.url)?'<div class="js-meta">'+e(sal.source||'')
-        +(sal.url?_srcLink(sal.url,'查看来源'):'')+'</div>':'')
-    + (sal.note?'<div class="js-note">'+e(sal.note)+'</div>':'')
-    + '</div>';
-  const notice=r.infer_notice
-    ? '<div class="notice-box">'+e(r.infer_notice)+'</div>' : '';
-  const jobCard='<section class="paper d-card" id="sec-job">'
-    + '<div class="card-head"><span class="eyebrow">在招岗位</span>'+fitBadgeHTML(r)+'</div>'
-    + '<h2 class="job-title">'+e(pj.title||(r.hits&&r.hits[0])||'岗位待确认')+'</h2>'
-    + '<div class="verdict-line">'+e(_verdictLine(r))+'</div>'
-    + salaryHero
-    + '<div class="job-tags">'
-    +   '<span class="tag">学历 '+e(degreeTxt)+'</span>'
-    +   (hc!=null&&String(hc)!==''?'<span class="tag">招 '+e(String(hc))+' 人</span>':'')
-    +   '<span class="tag">'+e(boothLabel(r.booth))+'</span>'
-    + '</div>'
-    + cityHtml
-    + '<div class="hard-box">'+hardRows.map(function(x){
-        return '<div class="hard-row"><b>'+e(x[0])+'</b><span>'+e(x[1])+'</span></div>';
-      }).join('')+'</div>'
-    + notice
-    + '<details class="more job-source"><summary>来源</summary>'
-    +   e(_srcText(ev)||'未提供')+' · '+e(ev.date||'日期未注明')
-    +   (ev.jobSource?' · '+e(ev.jobSource):'')
-    +   (ev.source?' '+_srcLink(ev.source,'查看来源'):'')
-    + '</details>'
-    + '</section>';
-  const qRow=function(x,i){
-    const src=(x.src&&_urlIsHttp(x.src))?'<div class="q-src">'+_srcLink(x.src,'出处')+'</div>':'';
-    const sub=(x.kind==='历史'&&x.sub)?'<span class="q-sub">'+e(x.sub)+'</span>':'';
-    return '<div class="qrow"><span class="qnum">'+(i+1<10?'0':'')+(i+1)+'</span>'
-      + '<div class="qbody"><div class="qtopic">'+e(x.label||'待确认')+sub+'</div>'
-      + '<p class="qtext">'+e(x.text)+'</p>'+src+'</div></div>';
+  if(reqSummary) hardRows.push(['岗位要求',reqSummary]);
+  if(r.infer_notice) hardRows.push(['补充说明',r.infer_notice]);
+  const _gradeOf=function(j){
+    const req=String((j&&j.requirements)||'');
+    const m=req.match(/20\d{2}\s*届|届次[:：]\s*[^；;]+/);
+    return m?m[0]:'';
   };
-  const qCard=items.length
-    ? '<section class="paper d-card" id="sec-questions">'
-      + '<div class="card-head"><span class="eyebrow">现场这样问</span></div>'
-      + directQ.map(function(x,i){ return qRow(x,i); }).join('')
-      + (moreQ.length
-          ? '<details class="more q-more"><summary>再看 '+moreQ.length+' 句</summary>'
-            + moreQ.map(function(x,j){ return qRow(x,directQ.length+j); }).join('')+'</details>'
-          : '')
-      + '</section>'
+  const _validHc=function(x){
+    const t=String(x==null?'':x).trim();
+    return t && !/未知|面议|^[-–—]+$/.test(t);
+  };
+  const jobRows=allJ.map(function(t,idx){
+    const main=idx===0;
+    const rec=main?pj.rec:_detailRecord(co,t);
+    const recWhere=main?cities:_jobCities(rec,co,r);
+    const recCities=recWhere.level==='job'?recWhere.cities:[];
+    const edu=rec?_eduOf(rec.requirements):(main?degreeTxt:'');
+    const hcj=rec&&_validHc(rec.headcount)?String(rec.headcount):(main&&_validHc(hc)?String(hc):'');
+    const grade=_gradeOf(rec);
+    const showCities=main?allCities:recCities;
+    const srcUrl=(rec&&rec.source_url&&_urlIsHttp(rec.source_url))?rec.source_url
+      :((ev.source&&_urlIsHttp(ev.source))?ev.source:'');
+    return '<div class="mj-item'+(main?' is-main':'')+'">'
+      + '<div class="mj-title"><b>'+e(t)+'</b>'+(main&&allJ.length>1?'<span class="mj-tag">首选</span>':'')+'</div>'
+      + '<div class="job-tags">'
+      +   (edu?'<span class="tag">学历 '+e(edu)+'</span>':'')
+      +   (hcj?'<span class="tag">招 '+e(hcj)+' 人</span>':'')
+      +   (!main&&showCities.length?'<span class="tag">地点 '+e(showCities.slice(0,3).join('、'))+'</span>':'')
+      +   (main?cityHtml:'')
+      +   (grade?'<span class="tag">'+e(grade)+'</span>':'')
+      + '</div>'
+      + (main?'':
+          (srcUrl?'<div class="mj-src">'+_srcLink(srcUrl,'查看公告')+'</div>':''))
+      + '</div>';
+  });
+  const boothTxt=boothLabel(r.booth);
+  const mainSource=(pj.rec&&pj.rec.source_url)||'';
+  const jobCard='<section class="paper d-card" id="sec-job">'
+    + '<div class="card-head"><span class="eyebrow">匹配岗位 · '+(allJ.length||1)+'</span>'
+    + (boothTxt?'<span class="job-booth">'+e(boothTxt)+'</span>':'')+'</div>'
+    + (jobRows[0]||('<h2 class="job-title">'+e(pj.title||'岗位待确认')+'</h2>'))
+    + '<div class="job-folds">'
+    + (jobRows.length>1?'<details class="extra-jobs"><summary>其余 '+(jobRows.length-1)+' 个匹配岗位</summary>'+jobRows.slice(1).join('')+'</details>':'')
+    + '<details class="job-source"><summary>岗位要求与出处</summary>'
+    + hardRows.map(function(x){
+        return '<div class="job-src-line"><b>'+e(x[0])+'</b><span>'+e(x[1])+'</span></div>';
+      }).join('')
+    + (mainSource&&mainSource!==ev.source&&_urlIsHttp(mainSource)?'<div class="job-src-line">'+_srcLink(mainSource,'查看岗位公告')+'</div>':'')
+    +   '<div class="job-src-line"><b>核对状态</b><span>'+(r.state==='hit'?'公告对口':'待核实')+'</span></div>'
+    +   '<div class="job-src-line"><b>资料日期</b><span>'+e(ev.date||'日期未注明')+'</span></div>'
+    +   '<div class="job-src-line"><b>公告出处</b><span>'+e(_srcText(ev)||'未提供')
+    +     (ev.jobSource?' · '+e(ev.jobSource):'')+(ev.source?' '+_srcLink(ev.source,'查看来源'):'')+'</span></div>'
+    + '</details></div>'
+    + '</section>';
+  const camIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v13H2V7Z"/><circle cx="12" cy="13" r="4"/></svg>';
+  const qRow=function(x,i,withSrc){
+    const src=(withSrc&&x.src&&_urlIsHttp(x.src))?'<div class="q-src">'+_srcLink(x.src,'出处')+'</div>':'';
+    return '<div class="qrow"><span class="qnum">'+(i+1<10?'0':'')+(i+1)+'</span>'
+      + '<div class="qbody"><p class="qtext">'+_markQuestion(x.text,r)+'</p>'+src+'</div></div>';
+  };
+  const qCard='<section class="paper d-card" id="sec-questions">'
+      + '<div class="card-head"><span class="eyebrow">现场问这三句</span></div>'
+      + (directQ.length
+          ? directQ.map(function(x,i){ return qRow(x,i,false); }).join('')
+          : '<p class="fine">这家暂时没有生成提问，现场可直接问工作内容、地点和名额。</p>')
+      + '<div class="photo-actions">'
+      +   '<button type="button" class="pa-btn pa-cam" data-site-cam="'+e(r.name)+'">'+camIcon+'拍照记录</button>'
+      +   '<button type="button" class="pa-btn pa-alb" data-site-alb="'+e(r.name)+'">从相册选</button>'
+      + '</div>'
+      + '<div class="photo-strip" data-photo-strip="'+e(r.name)+'" hidden></div>'
+      + '<form class="fform site-capture" data-site-form hidden data-company="'+e(r.name)+'">'
+      +   '<input type="file" name="photo" accept="image/*" capture="environment" data-site-input="cam">'
+      +   '<input type="file" name="photo_album" accept="image/*" data-site-input="alb">'
+      + '</form>'
+      + '</section>';
+  const moreQCard=moreQ.length
+    ? '<section class="paper d-card" id="sec-more-questions">'
+      + '<div class="card-head"><span class="eyebrow">更多问题与出处</span>'
+      +   '<span class="fine">'+moreQ.length+' 句</span></div>'
+      + '<details class="more q-more"><summary>展开查看（含出处）</summary>'
+      + moreQ.map(function(x,j){ return qRow(x,directQ.length+j,true); }).join('')
+      + '</details></section>'
     : '';
-  const nextLink=nextT
-    ? '<a class="btn btn-g" rel="next" href="'+e(nextHref)+'">下一家：'+e(short(nextT.name,14))+'</a>'
-    : '';
-  const nearbyHtml=(r.nearby&&r.nearby.length)
-    ? '<div class="nearby-line"><b>附近展位</b> '+e(r.nearby.join('、'))+'</div>' : '';
-  const actionsCard='<div class="paper d-card d-actions">'
-    + '<div class="act-row">'+nextLink
-    +   '<button type="button" class="btn btn-p" data-name="'+e(r.name)+'" data-done="'+position+'">聊完了</button>'
-    + '</div>'
-    + nearbyHtml
-    + (prevT||nextT
-        ? '<div class="dneighbors">'
-          + (prevT?'<a rel="prev" href="'+e(prevHref)+'">‹ 上一家</a>':'<span></span>')
-          + (nextT?'<a rel="next" href="'+e(nextHref)+'">下一家 ›</a>':'')
-          + '</div>'
-        : '')
-    + '</div>';
+  const reviewCard=goodHTML(r);
   const payCard='<section class="paper d-card" id="sec-pay">'
-    + '<div class="card-head"><span class="eyebrow">待遇与口碑</span>'
+    + '<div class="card-head"><span class="eyebrow">福利与待遇</span>'
     +   '</div>'
     + coreBlockHTML(r,P)
     + '</section>';
   const entCard=_enterpriseHTML(r,co,P,cities,pj);
   const scoreCard=_scoringHTML(r,P,parts);
-  const infoFold=infoHtml
+  const infoFold=(infoHtml && /[?&]demo=1(?:&|$)/.test(location.search||''))
     ? '<details class="more d-info"><summary>本页完整信息（统计 / 权重微调 / 筛选 / 现场进度）</summary>'
       + infoHtml+'</details>'
     : '';
-  const topbar='<header class="dhead">'
-    + '<a class="dback" href="'+e(backHref)+'" data-back-list aria-label="返回榜单">'
-    +   '<span class="chevron-left" aria-hidden="true"></span></a>'
-    + '<div class="dtitle">完整报告</div>'
-    + '<span class="dpos">'+(position>=0?('第 '+(position+1)+' / '+total+' 家'):'榜外档案')+'</span>'
-    + '</header>';
-  const navHtml='<nav class="dnav" aria-label="报告章节">'
-    + '<a href="#sec-job" class="is">岗位与提问</a>'
-    + '<a href="#sec-pay">待遇与口碑</a>'
-    + '<a href="#sec-ent">企业概况</a>'
-    + '<a href="#sec-score">评分依据</a>'
-    + '</nav>';
   const barHtml='<div class="dbar" role="group" aria-label="现场标记">'
     + markBtnHtml(r.name,'visited')+markBtnHtml(r.name,'applied')+'</div>';
   /* 上一场现场记录：只展示审核过的字段/值/来源，不参与本次打分与排名。
@@ -3156,12 +3591,50 @@ function detailPageHTML(r, position, total, prevT, nextT, P, infoHtml, pageOf){
         }).join('')
       + '</div>'
     : '';
-  const finalHtml='<div class="detail-page">'+topbar+navHtml
+  const activeTab=COMPANY_TABS.some(function(t){return t[0]===companyTab;})?companyTab:'jobs';
+  const tabsHtml='<div class="company-tabs" role="tablist" aria-label="企业详情标签">'
+    + COMPANY_TABS.map(function(t){
+        const on=t[0]===activeTab;
+        return '<button type="button" role="tab" id="company-tab-'+t[0]+'" data-company-tab="'+t[0]+'" aria-controls="company-panel-'+t[0]+'" aria-selected="'+(on?'true':'false')+'" tabindex="'+(on?'0':'-1')+'">'+t[1]+'</button>';
+      }).join('')+'</div>';
+  const panelOpen=function(key){
+    return '<div class="dtab-panel" role="tabpanel" id="company-panel-'+key+'" aria-labelledby="company-tab-'+key+'" data-company-panel="'+key+'"'+(activeTab===key?'':' hidden')+'>';
+  };
+  const profileBody=_hist
+    ? '<div class="dpanel-grid"><div class="dcol-main">'+entCard+'</div><div class="dcol-side">'+_hist+'</div></div>'+infoFold
+    : entCard+infoFold;
+  const scoreBody=scoreCard;
+  const jobsBody='<div class="dpanel-grid"><div class="dcol-main">'+jobCard+qCard+reviewCard+moreQCard+'</div><div class="dcol-side">'+payCard+'</div></div>';
+  const navIcon=function(direction){
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+      +(direction==='back'?'<path d="M19 12H5m7-7-7 7 7 7"/>':direction==='prev'?'<path d="m15 18-6-6 6-6"/>':'<path d="m9 18 6-6-6 6"/>')+'</svg>';
+  };
+  const navArrow=function(target,direction){
+    const label=direction==='prev'?'上一家':'下一家';
+    const icon=navIcon(direction);
+    if(target){
+      const href=reportHref(target.name, typeof pageOf==='function'?(direction==='prev'?pageOf(position-1):pageOf(position+1)):undefined);
+      return '<a class="company-nav-btn" data-company-nav="'+direction+'" rel="'+direction+'" href="'+e(href)+'" aria-label="'+label+'：'+e(target.name)+'" title="'+label+'：'+e(target.name)+'">'+icon+'<span>'+label+'</span></a>';
+    }
+    return '<span class="company-nav-btn" data-company-nav="'+direction+'" aria-disabled="true" aria-label="没有'+label+'" title="没有'+label+'">'+icon+'<span>'+label+'</span></span>';
+  };
+  const bottomNavHtml=position>=0
+    ? '<nav class="company-bottom-nav" aria-label="相邻企业导航">'
+      + navArrow(prevT,'prev')
+      + '<span class="company-position" aria-label="第 '+(position+1)+' 家，共 '+total+' 家"><strong>'+(position+1)+'</strong> / '+total+'</span>'
+      + navArrow(nextT,'next')
+      + '</nav>'
+    : '';
+  const fixedBottom='<div class="detail-fixed-bottom">'+barHtml+bottomNavHtml+'</div>';
+  const _coId=String((r.id!=null&&r.id!=='')?r.id:r.name);
+  const finalHtml='<div class="detail-page company-detail-row" data-company-id="'+e(_coId)+'">'
+    + ticket+tabsHtml
     + '<main class="ddetails">'
-    +   '<div class="dcol-main">'+ticket+jobCard+qCard+actionsCard+'</div>'
-    +   '<div class="dcol-side">'+payCard+_hist+entCard+scoreCard+infoFold+'</div>'
+    +   panelOpen('jobs')+jobsBody+'</div>'
+    +   panelOpen('score')+scoreBody+'</div>'
+    +   panelOpen('profile')+profileBody+'</div>'
     + '</main>'
-    + barHtml+sheetHtml+'</div>';
+    + fixedBottom+sheetHtml+'</div>';
   return finalHtml;
 }
 
@@ -3175,6 +3648,7 @@ function reportHref(detail, pageOverride){
   }
   q.delete('report');
   if(sortMode!=='hit') q.set('sort',sortMode); else q.delete('sort');
+  if(searchQuery) q.set('q',searchQuery); else q.delete('q');
   const _pg=(pageOverride!=null)?pageOverride:listPage;
   if(_pg>1) q.set('page',String(_pg)); else q.delete('page');
   return location.pathname+(q.toString()?'?'+q.toString():'')+location.hash;
@@ -3183,9 +3657,113 @@ function syncListPageUrl(){
   try{
     const q=new URLSearchParams(location.search);
     if(listPage>1) q.set('page',String(listPage)); else q.delete('page');
+    if(searchQuery) q.set('q',searchQuery); else q.delete('q');
     const qs=q.toString();
     history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);
   }catch(err){}
+}
+function saveListContext(){
+  try{
+    sessionStorage.setItem('fair_list_scroll', JSON.stringify({
+      href: location.pathname+location.search,
+      y: window.scrollY||window.pageYOffset||0,
+      filter: filter,
+      sortMode: sortMode,
+      listPage: listPage
+    }));
+  }catch(err){}
+}
+function detailNameFromHref(href){
+  try{ return new URL(href,location.href).searchParams.get('detail')||''; }catch(err){ return ''; }
+}
+function openCompanyDetail(name,opts){
+  opts=opts||{};
+  if(!name) return;
+  DETAIL_NAME=name;
+  const href=opts.href||reportHref(name);
+  try{
+    if(opts.historyMode==='replace') history.replaceState(null,'',href);
+    else history.pushState(null,'',href);
+  }catch(err){}
+  companyTab='jobs';
+  Object.keys(companyScrollState).forEach(function(k){ if(k.indexOf(name+'|')===0) delete companyScrollState[k]; });
+  window.__detailShown=null;
+  render();
+  try{ window.scrollTo(0,0); }catch(err){}
+}
+function returnToList(href){
+  const target=href||reportHref();
+  let saved=null;
+  try{ saved=JSON.parse(sessionStorage.getItem('fair_list_scroll')||'null'); }catch(err){}
+  try{
+    const u=new URL(target,location.href);
+    sortMode=parseSortMode(u.searchParams.get('sort'));
+    searchQuery=String(u.searchParams.get('q')||'').trim();
+    listPage=Math.max(1,parseInt(u.searchParams.get('page')||'1',10)||1);
+  }catch(err){}
+  if(saved && saved.href===target && (saved.filter==='all'||saved.filter==='gap'||saved.filter==='infer')) filter=saved.filter;
+  DETAIL_NAME='';
+  window.__detailShown=null;
+  try{ history.pushState(null,'',target); }catch(err){}
+  render();
+}
+function _syncStateFromUrl(){
+  const u=new URL(location.href);
+  DETAIL_NAME=u.searchParams.get('detail')||'';
+  sortMode=parseSortMode(u.searchParams.get('sort'));
+  searchQuery=String(u.searchParams.get('q')||'').trim();
+  listPage=Math.max(1,parseInt(u.searchParams.get('page')||'1',10)||1);
+  if(!DETAIL_NAME){
+    try{
+      const raw=sessionStorage.getItem('fair_list_scroll');
+      if(raw){
+        const st=JSON.parse(raw);
+        if(st && st.href===location.pathname+location.search && (st.filter==='all'||st.filter==='gap'||st.filter==='infer')) filter=st.filter;
+      }
+    }catch(err){}
+  }
+}
+function bindDetailInteractions(){
+  if(window.__detailUI) return;
+  window.__detailUI=1;
+  document.addEventListener('click',function(ev){
+    const t=ev.target;
+    if(!t||!t.closest) return;
+    if(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey) return;
+    const back=t.closest('[data-back-list]');
+    if(back){
+      ev.preventDefault();
+      returnToList(back.getAttribute('href')||reportHref());
+      return;
+    }
+    const rowEl=t.closest('[data-detail]');
+    if(rowEl){
+      saveListContext();
+      const name=rowEl.getAttribute('data-detail')||'';
+      if(!name) return;
+      ev.preventDefault();
+      openCompanyDetail(name,{href:rowEl.getAttribute('href')||reportHref(name),historyMode:'push'});
+      return;
+    }
+    const nav=t.closest('[data-company-nav]');
+    if(nav){
+      const target=nav.getAttribute('href');
+      if(!target) return;
+      ev.preventDefault();
+      const name=detailNameFromHref(target);
+      if(!name){ location.href=target; return; }
+      const curKey=window.__detailKey||DETAIL_NAME;
+      if(curKey) companyScrollState[curKey+'|'+companyTab]=window.scrollY||window.pageYOffset||0;
+      openCompanyDetail(name,{href:target,historyMode:'replace'});
+      return;
+    }
+  });
+  window.addEventListener('popstate',function(){
+    _syncStateFromUrl();
+    window.__detailShown=null;
+    render();
+  });
+  bindCompanyTabs();
 }
 function pageSeq(cur,total){
   if(total<=7){ const a=[]; for(let i=1;i<=total;i++) a.push(i); return a; }
@@ -3216,31 +3794,48 @@ function pagerHtml(totalPages,total,bottom){
     + '<span class="pager-info">第 '+from+'–'+to+' 家 · 共 '+total+' 家</span>'
     + '</nav>';
 }
+function rowMatchesSearch(r, q){
+  const raw=String(q||'').trim().toLowerCase();
+  if(!raw) return true;
+  const compact=raw.replace(/\s+/g,'');
+  const hay=[r.name,r.booth,boothLabel(r.booth)];
+  ((r.hits&&r.hits.length)?r.hits:(r.matched_jobs||[])).forEach(function(j){
+    hay.push(String(j&&j.title?j.title:j||''));
+  });
+  (r.matched_jobs||[]).forEach(function(j){ hay.push(String(j&&j.title?j.title:j||'')); });
+  (r.job_titles||[]).forEach(function(j){ hay.push(String(j&&j.title?j.title:j||'')); });
+  (r.intent_matches||[]).forEach(function(m){ if(m&&m.job) hay.push(String(m.job)); });
+  return hay.some(function(x){
+    const s=String(x==null?'':x).toLowerCase();
+    return s.indexOf(raw)>=0 || s.replace(/\s+/g,'').indexOf(compact)>=0;
+  });
+}
+/* 榜单行卡：名次 + 企业名 + 对口标签 + 岗位 + 标记按钮 + 分数。现场问只在详情显示。 */
 function rowBrief(r, idx, byBooth, P){
-  const rank=idx+1;
-  const rankClass=rank<=3?' rank-top rank-'+rank:' rank-standard';
+  const rank=(r&&r.rank!=null&&isFinite(Number(r.rank)))?Number(r.rank):(idx+1);
+  const rankClass=rank<=3?' rank-top medal m'+rank:' rank-standard';
   const _jobs=[];
   ((r.hits&&r.hits.length)?r.hits:(r.intent_matches||[]).map(function(m){return m.job;}))
     .forEach(function(j){ if(j&&_jobs.indexOf(j)<0) _jobs.push(j); });
-  const jobLine=_jobs.length?(_jobs[0]+(_jobs.length>1?' 等 '+_jobs.length+' 个岗位':'')):'';
-  const meta=[boothLabel(r.booth),jobLine].filter(Boolean).join(' · ');
-  const _first=firstQuestion(r,P||getProfile());
-  return '<a class="row'+rankClass+'" id="tri-'+idx+'" data-detail="'+e(r.name)+'"'
+  const _shortJob=function(j){ return String(j||'').replace(/[（(].*?[）)]/g,'').trim(); };
+  const jobLine=_jobs.length?(_shortJob(_jobs[0])+(_jobs.length>1?' · '+_shortJob(_jobs[1]):'')
+    +(_jobs.length>2?' 等 '+_jobs.length+' 个岗位':'')):'';
+  const meta=[boothLabel(r.booth),r.city,r.industry].filter(Boolean).join(' · ');
+  return '<a class="row'+rankClass+'" id="tri-'+idx+'" data-detail="'+e(r.name)+'" data-rank="'+rank+'"'
     + ' href="'+e(reportHref(r.name))+'">'
     + '<div class="rowhead">'
-    + '<span class="rank-label" aria-label="序号 '+rank+'">'+rank+'</span>'
+    + '<span class="rank-label num" aria-label="第 '+rank+' 名">'+rank+'</span>'
     + '<div class="nm">'
     + '<b>'+e(r.name)+'</b>'
     + '<span class="rank-meta">'+fitBadgeHTML(r)+'<span class="rank-meta-text">'+e(meta)+'</span></span>'
+    + (jobLine?'<span class="rank-jobs">'+e(jobLine)+'</span>':'')
     + '<div class="mkbtns">'+markBtnHtml(r.name,'visited')+markBtnHtml(r.name,'applied')+'</div>'
     + '</div>'
-    + '<div class="sc">'+r.score+'</div>'
+    + '<div class="sc">'+e(String(r.score==null?'—':r.score))+'</div>'
     + '<span class="rank-chevron" aria-hidden="true"></span>'
     + '</div>'
-    + (_first?'<div class="question"><b>现场问</b><span>'+e(_first)+'</span></div>':'')
     + '</a>';
 }
-
 /* ---------- v12 硬约束：条件必须可见 ---------- */
 // 硬约束会直接删企业，删了却不说等于骗人。这里把「因你的条件删掉了哪些」摆出来。
 function hardFilterNote(custom){
@@ -3308,11 +3903,9 @@ function endSessionBar(){
   return '<div style="margin:16px 0 6px;border-top:1px dashed #cfd6e4;padding-top:12px;'
     +'display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
     + '<button type="button" class="btn btn-p" data-end-session '
-    +   'style="font-size:13px;padding:8px 18px">结束使用</button>'
-    + '<span style="font-size:12px;color:#41506b">点这里把本次填写与排名结果存进测试记录'
-    + '（自动记录，不用填标签）</span>'
+    +   'style="font-size:13px;padding:8px 18px">结束并保存本次结果</button>'
     + testLink
-    + '<span id="end-msg" style="font-size:12px"></span>'
+    + '<span id="end-msg" role="status" style="font-size:12px"></span>'
     + '</div>';
 }
 function bindEndSession(box){
@@ -3338,7 +3931,7 @@ function bindEndSession(box){
     .then(function(r){return r.json();}).then(function(d){
       if(msg){
         msg.style.color=d&&d.ok?'#0f9960':'#c0392b';
-        msg.textContent=d&&d.ok?('已存入测试记录 #'+d.id+'（'+d.n_rows+' 家企业）')
+        msg.textContent=d&&d.ok?(canSeeTestRecords()?('已存入测试记录 #'+d.id+'（'+d.n_rows+' 家企业）'):'本次结果已保存')
           :('保存失败：'+((d&&d.error)||'未知原因'));
       }
       btn.disabled=false;
@@ -3477,6 +4070,17 @@ function bindTestSave(box){
 
 /* 「算不出来就不给看」的占位块。busy 类是等结果，failed 类给重试入口。
    这里绝不渲染任何企业行——旧榜一旦出现就会被当成本次结论。 */
+function _inheritedProfileNoticeHtml(){
+  if(!D.profile_inherited) return '';
+  const eid=(typeof fairEventId==='function')?fairEventId():'';
+  const src=D.profile_from_event_name||D.profile_from_event||'之前的场次';
+  const href='/fair.html'+(eid?'?event_id='+encodeURIComponent(eid):'');
+  return '<div class="note" style="margin:0 0 12px;padding:9px 12px;border:1px solid #cfe6da;'
+    +'border-radius:8px;background:#f2faf6;font-size:12.5px;line-height:1.8;color:#33404f">'
+    +'当前沿用你在「'+e(src)+'」填写的画像，可直接查看本场匹配；本场未单独保存画像。'
+    +'<a href="'+e(href)+'" style="color:#0f7c63;font-weight:600;margin-left:6px">'
+    +'要修改本场画像 →</a></div>';
+}
 function blockHtml(kind){
   var _back=isMatchView()
     ?'<div style="margin-top:12px"><button type="button" id="block-change-event" '
@@ -3552,17 +4156,22 @@ function blockHtml(kind){
   var accent=busy?'#0f7c63':'#c0392b';
   var border=busy?'#bfe0d4':'#ffd7d7';
   var bg=busy?'#f2faf6':'#fff8f8';
-  var title=busy?'正在生成你的匹配结果':'这次没算出来';
+  const pending=kind==='still-computing';
+  var title=busy?'正在生成你的匹配结果':(pending?'匹配仍在后台进行':'暂时没拿到匹配结果');
   var desc=busy
     ? '生成完成后会自动显示排行，请稍候。'
-    : '重算失败、超时或连不上服务，所以这里不显示排行。';
+    : (pending?'稍后可直接查看进度，无需重新提交画像。':'匹配结果没有生成成功，无需重新填写画像，点击下方再获取一次。');
   var btn=busy?''
     :'<button type="button" id="block-retry" style="margin-top:16px;padding:8px 20px;border:0;'
-     +'border-radius:8px;background:#0f7c63;color:#fff;font-size:14px;cursor:pointer">重新算一次</button>';
+     +'border-radius:8px;background:#0f7c63;color:#fff;font-size:14px;cursor:pointer">'+(pending?'查看进度':'重新获取结果')+'</button>';
+  var detail=(kind==='failed' && MATCH_LAST_ERROR)
+    ?'<div style="margin-top:10px;font-size:12.5px;color:#8a4b4b;line-height:1.6;word-break:break-all">'
+      +'原因：'+e(String(MATCH_LAST_ERROR).slice(0,180))+'</div>'
+    :'';
   return '<div style="max-width:560px;margin:56px auto;padding:30px 26px;border:1px solid '+border
     +';border-radius:14px;background:'+bg+';text-align:center;font-size:14px;color:#33404f;line-height:1.8">'
     +'<div style="font-size:17px;font-weight:700;margin-bottom:10px;color:'+accent+'">'+title+'</div>'
-    +'<div>'+desc+'</div>'+btn+_back+'</div>';
+    +'<div>'+desc+'</div>'+detail+btn+_back+'</div>';
 }
 function bindBlock(box){
   var back=box.querySelector('#block-change-event');
@@ -3583,8 +4192,11 @@ function bindBlock(box){
   b.onclick=function(){
     b.disabled=true; b.textContent='正在重试……';
     /* 清掉预览缓存再拉一次：signature 相同会被当成“已请求过”，必须重置。 */
-    PREVIEW=null; COMPUTE_STATE='idle'; lastSig='';
-    refreshFromServer(); render();
+    window.__payloadRetry=true;
+    cancelMatchRequests(); COMPUTE_STATE='busy'; lastSig=''; stopMatchingWait();
+    if(isMatchView()){ matchPreparing=true; payloadReady=false; }
+    render();
+    refreshFromServer();
   };
 }
 
@@ -3594,21 +4206,37 @@ function bindBlock(box){
    都会触发重绘——学生刚点开的「补充信息 / 细节与出处」过几秒就自己合上，
    甚至点开瞬间被冲掉，看着像「展开不动」。这里重绘前记下哪些是展开的，
    重绘后按同样位置恢复；默认折叠的仍然默认折叠，只有用户点过的才复原。 */
+var _foldPersist={};
 function foldKey(d){
   var row=d.closest?d.closest('.row'):null;
   var scope=(row&&row.id)?row.id:'root';
+  if(!row && d.closest){
+    var co=d.closest('.company-detail-row');
+    if(co){
+      var panel=d.closest('[data-company-panel]');
+      var sec=d.closest('section, .paper');
+      var cid=co.getAttribute('data-company-id')||window.__detailKey||DETAIL_NAME||'';
+      scope='detail:'+cid+':'+(panel?panel.getAttribute('data-company-panel'):'')+':'+(sec&&sec.id?sec.id:'');
+    }
+  }
   var sm=d.querySelector('summary');
   var label=sm?String(sm.textContent||'').replace(/\s+/g,' ').replace(/\d+/g,'#').trim().slice(0,60):'';
   return scope+'|'+label;
 }
 function captureFolds(box){
   var s={};
-  box.querySelectorAll('details').forEach(function(d){ if(d.open) s[foldKey(d)]=1; });
+  box.querySelectorAll('details').forEach(function(d){
+    var k=foldKey(d);
+    if(d.open){ s[k]=1; _foldPersist[k]=1; }
+    else { delete _foldPersist[k]; }
+  });
   return s;
 }
 function restoreFolds(box,s){
-  if(!s) return;
-  box.querySelectorAll('details').forEach(function(d){ if(s[foldKey(d)]) d.open=true; });
+  box.querySelectorAll('details').forEach(function(d){
+    var k=foldKey(d);
+    if((s&&s[k])||_foldPersist[k]) d.open=true;
+  });
 }
 
 function render(){
@@ -3617,18 +4245,19 @@ function render(){
   const _matchStart=isMatchStart();
   const _payloadWaiting=isMatchView() && matchEntered && !payloadReady
     && COMPUTE_STATE==='idle';
+  const _waitCard=isMatchView() && (matchPreparing || _payloadWaiting || COMPUTE_STATE==='busy');
   document.body.classList.toggle('match-landing',
-    isMatchView() && (_matchStart || matchPreparing || _payloadWaiting));
+    isMatchView() && (_matchStart || _waitCard));
   document.body.classList.toggle('detail-report', !!DETAIL_NAME);
   if(_matchStart){
+    stopMatchingWait();
     box.innerHTML=matchStartHtml();
     bindMatchStart(box);
     currentRows=[];
     return;
   }
-  if(isMatchView() && (matchPreparing || _payloadWaiting)){
-    box.innerHTML=matchPreparingHtml();
-    currentRows=[];
+  if(_waitCard){
+    showMatchingCard(box);
     return;
   }
   /* 报告视图（?report=1 / ?detail=）下，采集流程留下的「导入名单」卡片只剩一个
@@ -3675,18 +4304,28 @@ function render(){
     if(COMPUTE_STATE==='profile-missing') _block='profile-missing';
     else if(COMPUTE_STATE==='busy') _block='busy';
     else if(COMPUTE_STATE==='failed') _block='failed';
+    else if(COMPUTE_STATE==='still-computing') _block='still-computing';
     else if(COMPUTE_STATE==='roster-pending') _block='roster-pending';
     else if(COMPUTE_STATE==='roster-no-jobs') _block='roster-no-jobs';
     else if(COMPUTE_STATE==='no-match') _block='no-match';
+    else if(_customNow && _pvSame && PREVIEW.empty) _block='no-match';
     else if(_customNow && !_pvReady) _block=(_pvSame && !PREVIEW.inflight)?'preview-failed':'preview-busy';
     if(_block){
+      if(_block==='busy'||_block==='preview-busy'){
+        showMatchingCard(box);
+        return;
+      }
+      stopMatchingWait();
+      semNote('');
+      suppress=true;
       box.innerHTML=blockHtml(_block);
       bindBlock(box);
       currentRows=[];
+      setTimeout(function(){ suppress=false; },60);
       return;
     }
   }
-  const {rows,hiddenCount}=filterReportRows(allRows,filter,hideMarks,DETAIL_NAME);
+  const {rows,hiddenCount}=filterReportRows(allRows,filter,hideMarks,false);
   /* 复检判 no 的**总家数**：后端已撤出榜单、只留在 payload.biz_fit_no 的那批，
      加上换画像后本地才判出 no、还没被撤掉的那几行（去重后相加）。 */
   const _noArch=(D.biz_fit_no&&D.biz_fit_no.items)||[];
@@ -3702,6 +4341,16 @@ function render(){
     });
     // 导逛模式下补站位，避免卡片仍写「队列第 N 位」与实际位置不符。
     rows.forEach(function(r,i){ r.tour_pos=i+1; });
+  }
+  if(sortMode==='score'){
+    rows.sort(function(a,b){
+      const as=Number(a.score), bs=Number(b.score);
+      const av=isFinite(as)?as:-Infinity, bv=isFinite(bs)?bs:-Infinity;
+      return (bv-av)
+        || ((Number(a.rank)||9999)-(Number(b.rank)||9999))
+        || String(a.booth||'999').localeCompare(String(b.booth||'999'),'zh',{numeric:true})
+        || a.name.localeCompare(b.name);
+    });
   }
   if(sortMode==='hit'){
     // 「只看命中」模式：对口分层提到最前（2026-11-18），层内先排 state=hit，
@@ -3810,26 +4459,36 @@ function render(){
   const _mainRows = _noRows.length
     ? rows.filter(function(r){ return _noRows.indexOf(r)<0; })
     : rows;
-  const _totalPages=Math.max(1,Math.ceil(_mainRows.length/PAGE_SIZE));
+  const _searchText=String(searchQuery||'').trim();
+  const _searchActive=!!_searchText;
+  const _shownRows=_searchActive
+    ? _mainRows.filter(function(r){ return rowMatchesSearch(r,_searchText); })
+    : _mainRows;
+  const _totalPages=Math.max(1,Math.ceil(_shownRows.length/PAGE_SIZE));
   if(listPage>_totalPages) listPage=_totalPages;
   if(listPage<1) listPage=1;
   const _pageStart=(listPage-1)*PAGE_SIZE;
-  const _pageRows=_mainRows.slice(_pageStart,_pageStart+PAGE_SIZE);
+  const _pageRows=_shownRows.slice(_pageStart,_pageStart+PAGE_SIZE);
   const _pageOf=function(pos){ return Math.floor(pos/PAGE_SIZE)+1; };
   // 可见序号由 rowBrief 按下标生成，不覆盖匹配时的原始名次。
   if(DETAIL_NAME){
+    let detailRow=null;
     const t=rows.findIndex(function(r){return r.name===DETAIL_NAME;});
+    if(t>=0) detailRow=rows[t];
+    else{
+      const allForDetail=filterReportRows(allRows,filter,hideMarks,true).rows;
+      const ti=allForDetail.findIndex(function(r){return r.name===DETAIL_NAME;});
+      if(ti>=0) detailRow=allForDetail[ti];
+    }
     const position=_mainRows.findIndex(function(r){return r.name===DETAIL_NAME;});
     const prevT=position>0?_mainRows[position-1]:null;
-    const nextT=position>=0?_mainRows[position+1]:null;
+    const nextT=(position>=0&&position+1<_mainRows.length)?_mainRows[position+1]:null;
     const nav='<nav class="company-report-nav" aria-label="企业详情导航">'
-      + '<a class="report-back" href="'+e(reportHref())+'"><span class="chevron-left" aria-hidden="true"></span>返回榜单</a>'
-      + (position>=0?'<div class="report-neighbors"><span class="report-position">第 <strong>'+(position+1)+'</strong> / '+_mainRows.length+' 家</span>'
-        + (prevT?'<a rel="prev" href="'+e(reportHref(prevT.name,_pageOf(position-1)))+'" aria-label="上一家：'+e(prevT.name)+'"><span class="chevron-left" aria-hidden="true"></span><span class="neighbor-label">上一家</span></a>':'')
-        + (nextT?'<a rel="next" href="'+e(reportHref(nextT.name,_pageOf(position+1)))+'" aria-label="下一家：'+e(nextT.name)+'"><span class="neighbor-label">下一家</span><span class="rank-chevron" aria-hidden="true"></span></a>':'')
-        + '</div>':'')
+      + '<a class="report-back" href="'+e(reportHref())+'" data-back-list aria-label="返回榜单"><span class="chevron-left" aria-hidden="true"></span>返回榜单</a>'
+      + (detailRow?'<span class="dpos">'+(position>=0?('第 '+(position+1)+' / '+_mainRows.length+' 家'):'榜外档案')+'</span>':'')
       + '</nav>';
-    if(t<0){
+    if(!detailRow){
+      window.__detailKey='off:'+DETAIL_NAME;
       /* 榜单外：给简版档案（档案 + 岗位 + 补充线索），而不是一句「没找到企业」。
          这些公司确实不在当前画像的匹配结果里，但档案与线索照样该看得到。 */
       const off=offBoardCard(DETAIL_NAME);
@@ -3841,8 +4500,8 @@ function render(){
             + off)
         : ('<div class="note">没找到企业：'+e(DETAIL_NAME)+'。</div>'));
     }else{
-      const _dTotal=position>=0?_mainRows.length:rows.length;
-      html=detailPageHTML(rows[t], position>=0?position:t, _dTotal, prevT, nextT, P, _infoHtml, _pageOf);
+      window.__detailKey=String((detailRow.id!=null&&detailRow.id!=='')?detailRow.id:detailRow.name);
+      html=nav+detailPageHTML(detailRow, position, _mainRows.length, prevT, nextT, P, _infoHtml, _pageOf);
     }
   }else{
     /* 2026-12-06：顶部信息条只留学生决策要用的「共几家 / 命中几家 / 我的意向岗位」。
@@ -3852,23 +4511,38 @@ function render(){
        画像 ID / 命中统计 / 意向串 / 筛选说明 / 更多设置 / 实验记录 / 分组标题
        全部收进一个默认折叠（演示、验收、调试时才展开）。 */
     const _rosterPending = !!(D.roster && D.roster.pending && !rows.length);
+    const _activeHide=(hideMarks.applied?1:0)+(hideMarks.visited?1:0);
+    const _titleTxt=_rosterPending?'名单还没发布':
+      (_searchActive?'找到 '+_shownRows.length+' 家':
+        (hiddenCount && !_mainRows.length?'推荐企业已全部隐藏':'推荐 '+_mainRows.length+' 家'));
+    const _filterPanel=_rosterPending?'':'<details class="rank-filter" id="rank-filter">'
+      + '<summary'+(_activeHide?' data-count="'+_activeHide+'"':'')+'>筛选</summary>'
+      + '<div class="rank-filter-panel">'
+      + hideMarkBtnHtml('applied')
+      + hideMarkBtnHtml('visited')
+      + '</div></details>';
+    const _searchBox=_rosterPending?'':'<div class="rank-search">'
+      + '<input id="rank-search" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="搜企业/岗位/展位" aria-label="搜索企业、岗位或展位" value="'+e(searchQuery)+'">'
+      + '<button type="button" class="rank-search-clear" data-search-clear aria-label="清除搜索"'+(searchQuery?'':' hidden')+'>×</button>'
+      + '</div>';
     html='<header class="rank-heading">'
-      + '<div>'
-      + '<div class="rank-title">'+(_rosterPending?'名单还没发布':
-        (hiddenCount && !_mainRows.length?'推荐企业已全部隐藏':'推荐 '+_mainRows.length+' 家'))+'</div>'
-      + (_rosterPending?'':('<div class="rank-sorts" role="group" aria-label="榜单排序">'
+      + '<div class="rank-head-top">'
+      + '<div class="rank-title">'+_titleTxt+'</div>'
+      + _filterPanel
+      + '</div>'
+      + (_rosterPending?'':('<div class="rank-toolbar">'
+        + '<div class="rank-sorts" role="group" aria-label="榜单排序">'
         + '<button type="button" data-sort="hit" aria-pressed="'+(sortMode==='hit')+'">推荐顺序</button>'
         + '<button type="button" data-sort="booth" aria-pressed="'+(sortMode==='booth')+'">按展位</button>'
-        + '</div>'))
-      + '</div>'
-      + (_rosterPending?'':('<div class="rank-actions">'
-        + hideMarkBtnHtml('applied')
-        + hideMarkBtnHtml('visited')
+        + '<button type="button" data-sort="score" aria-pressed="'+(sortMode==='score')+'">按分数</button>'
+        + '</div>'
+        + _searchBox
         + '</div>'))
       + '</header>'
       + (hiddenCount?'<div class="rank-hidden" role="status">已隐藏 '+hiddenCount+' 家'
-        + '<button type="button" data-restore-marks>恢复显示</button></div>':'')
-      + matchHeaderEventHtml();
+        + '<button type="button" data-restore-marks>恢复显示</button></div>':'');
+    html+=matchHeaderEventHtml();
+    html+=_inheritedProfileNoticeHtml();
     /* 演示 / 验收入口：默认彻底不出现在学生页面，只有 URL 带 ?demo=1 才显示。 */
     if(/[?&]demo=1/.test(location.search||'')){
       html+='<details style="margin:0 0 12px"><summary style="cursor:pointer;font-size:11.5px;color:#8b94a3">'
@@ -3890,12 +4564,13 @@ function render(){
   // 岗位状态仍逐条显示在卡片上（展示，不影响名次）。
   const _rosterPendingList = !!(D.roster && D.roster.pending && !rows.length);
   if(!DETAIL_NAME){
-    if(_mainRows.length){
-      if(_totalPages>1) html+=pagerHtml(_totalPages,_mainRows.length,false);
+    if(_shownRows.length){
       html+='<div class="rank-list">';
       _pageRows.forEach(function(r,i){ html+=rowBrief(r,_pageStart+i,sortMode==='booth',P); });
       html+='</div>';
-      if(_totalPages>1) html+=pagerHtml(_totalPages,_mainRows.length,true);
+      if(_totalPages>1) html+=pagerHtml(_totalPages,_shownRows.length,true);
+    }else if(_searchActive){
+      html+='<p class="note rank-empty">没有找到匹配的企业，换个企业名、岗位名或展位号试试。</p>';
     }else if(!_rosterPendingList && !hiddenCount){
       html+='<p class="note rank-empty">当前条件下暂无上榜企业。</p>';
     }
@@ -3918,12 +4593,18 @@ function render(){
       _archive.push({name:r.name, why:(r.biz_fit&&r.biz_fit.basis)
         ? ('主营复核判方向不交叉：'+r.biz_fit.basis) : '主营复核判方向不交叉'});
     });
+    ((D.roster&&D.roster.missing)||[]).forEach(function(it){
+      const nm=it&&it.name;
+      if(!nm||_noSeen[nm]) return;
+      _noSeen[nm]=1;
+      _archive.push({name:nm, why:it.why||((it.reasons&&it.reasons[0])||'')||'未进推荐榜（不对口或待核实）'});
+    });
     if(_archive.length){
       html+='<details class="tier" style="margin:14px 0 0">'
         + '<summary class="tier-h" style="cursor:pointer">'
-        + '已撤出榜单 · 不在榜上 <em>'+_archive.length+' 家</em>'
+        + '不对口折起 · 未进推荐榜 <em>'+_archive.length+' 家</em>'
         + '<span style="font-weight:400;font-size:12px;color:#8a94a6;margin-left:8px">'
-        + '没有对口岗位，不给名次；展位与岗位数据照旧</span></summary>'
+        + '没有对口岗位或名单限制，不给名次；展位与岗位数据照旧</span></summary>'
         + '<div style="padding:8px 0 0;font-size:12.5px;line-height:1.9">';
       _archive.forEach(function(it){
         html+='<div style="color:#5c6675">· <b>'+e(it.name)+'</b> — '+e(short(it.why,120))+'</div>';
@@ -3934,6 +4615,7 @@ function render(){
     html+=endSessionBar();
   }
   currentRows=rows;
+  stopMatchingWait();
   /* 重绘前记住用户手动展开的折叠项；重绘后原位恢复。
      默认折叠项不受影响（没被点过就不在快照里）。 */
   var _foldState=captureFolds(box);
@@ -4036,15 +4718,74 @@ function render(){
       render();
     };
   });
+  (function bindRankSearch(){
+    const inp=box.querySelector('#rank-search');
+    if(!inp) return;
+    if(!window.__rankFilterOutside){
+      window.__rankFilterOutside=1;
+      document.addEventListener('click',function(ev){
+        const d=document.querySelector('#mres .rank-filter');
+        const inFilter=ev.target&&ev.target.closest&&ev.target.closest('.rank-filter');
+        if(d&&d.open&&!inFilter) d.open=false;
+      });
+    }
+    let composing=false, timer=null;
+    const commit=function(){
+      clearTimeout(timer);
+      const v=String(inp.value||'').trim();
+      if(v===searchQuery) return;
+      searchQuery=v; listPage=1;
+      try{
+        const q=new URLSearchParams(location.search);
+        if(searchQuery) q.set('q',searchQuery); else q.delete('q');
+        q.delete('page');
+        const qs=q.toString();
+        history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);
+      }catch(err){}
+      render();
+      requestAnimationFrame(function(){
+        const ni=box.querySelector('#rank-search');
+        if(!ni) return;
+        try{ ni.focus({preventScroll:true}); }catch(err){ ni.focus(); }
+        try{ ni.setSelectionRange(ni.value.length,ni.value.length); }catch(err){}
+      });
+    };
+    inp.addEventListener('compositionstart',function(){ composing=true; });
+    inp.addEventListener('compositionend',function(){ composing=false; commit(); });
+    inp.addEventListener('input',function(){
+      if(composing) return;
+      clearTimeout(timer);
+      timer=setTimeout(commit,160);
+    });
+    inp.addEventListener('keydown',function(ev){
+      if(ev.key==='Enter'){ ev.preventDefault(); clearTimeout(timer); commit(); }
+      else if(ev.key==='Escape' && inp.value){ ev.preventDefault(); inp.value=''; commit(); }
+    });
+    const cl=box.querySelector('[data-search-clear]');
+    if(cl){
+      cl.onclick=function(){
+        searchQuery=''; listPage=1;
+        try{
+          const q=new URLSearchParams(location.search);
+          q.delete('q'); q.delete('page');
+          const qs=q.toString();
+          history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);
+        }catch(err){}
+        render();
+        requestAnimationFrame(function(){ const ni=box.querySelector('#rank-search'); if(ni) ni.focus(); });
+      };
+    }
+  })();
   box.querySelectorAll('[data-sort]').forEach(function(b){
     b.onclick=function(){
-      const next=b.dataset.sort==='booth'?'booth':'hit';
+      const next=parseSortMode(b.dataset.sort);
       if(sortMode===next) return;
       sortMode=next;
       listPage=1;
       try{
         const q=new URLSearchParams(location.search);
-        if(sortMode==='booth') q.set('sort','booth'); else q.delete('sort');
+        if(sortMode!=='hit') q.set('sort',sortMode); else q.delete('sort');
+        if(searchQuery) q.set('q',searchQuery); else q.delete('q');
         q.delete('page');
         const qs=q.toString();
         history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);
@@ -4083,16 +4824,6 @@ function render(){
       if(target) target.focus({preventScroll:true});
     };
   });
-  box.querySelectorAll('[data-detail]').forEach(function(a){
-    a.addEventListener('click', function(){
-      try{
-        sessionStorage.setItem('fair_list_scroll', JSON.stringify({
-          href: location.pathname+location.search,
-          y: window.scrollY||window.pageYOffset||0
-        }));
-      }catch(err){}
-    });
-  });
   box.querySelectorAll('[data-city-open]').forEach(function(b){
     b.onclick=function(ev){
       if(ev&&ev.preventDefault) ev.preventDefault();
@@ -4121,39 +4852,23 @@ function render(){
     });
   });
   if(DETAIL_NAME){
-    box.querySelectorAll('.dnav a[href^="#"]').forEach(function(a){
-      a.addEventListener('click', function(ev){
-        const id=a.getAttribute('href').slice(1);
-        const el=id?document.getElementById(id):null;
-        if(!el) return;
-        ev.preventDefault();
-        try{ history.replaceState(null,'', '#'+id); }catch(err){}
-        el.scrollIntoView({behavior:'smooth',block:'start'});
-      });
-    });
     if(window.__dnavSpy){ window.removeEventListener('scroll', window.__dnavSpy); window.__dnavSpy=null; }
-    const navLinks=Array.prototype.slice.call(box.querySelectorAll('.dnav a[href^="#"]'));
-    const spy=function(){
-      if(!navLinks.length) return;
-      let cur=navLinks[0];
-      const y=(window.scrollY||window.pageYOffset||0)+140;
-      navLinks.forEach(function(a){
-        const id=a.getAttribute('href').slice(1);
-        const el=id?document.getElementById(id):null;
-        if(el && el.getBoundingClientRect().top + (window.scrollY||0) <= y) cur=a;
-      });
-      navLinks.forEach(function(a){ a.classList.toggle('is', a===cur); });
-    };
-    window.__dnavSpy=spy;
-    window.addEventListener('scroll', spy, {passive:true});
-    spy();
-    if(window.__detailShown!==DETAIL_NAME){
-      window.__detailShown=DETAIL_NAME;
-      if(!location.hash) window.scrollTo(0,0);
+    const _curCo=window.__detailKey||DETAIL_NAME;
+    try{
+      const _prow=document.querySelector('.detail-page.company-detail-row');
+      const _pform=_prow&&_prow.querySelector('[data-site-form]');
+      if(_pform && _pform.getAttribute('data-company')===DETAIL_NAME) renderSitePhotos(DETAIL_NAME,_pform);
+    }catch(err){}
+    if(window.__detailShown!==_curCo){
+      window.__detailShown=_curCo;
+      const _savedY=companyScrollState[_curCo+'|'+companyTab];
+      const _y=(typeof _savedY==='number'&&_savedY>0)?_savedY:0;
+      requestAnimationFrame(function(){ window.scrollTo(0,_y); });
     }
   }else{
     if(window.__dnavSpy){ window.removeEventListener('scroll', window.__dnavSpy); window.__dnavSpy=null; }
     window.__detailShown=null;
+    window.__detailKey=null;
     try{
       const raw=sessionStorage.getItem('fair_list_scroll');
       if(raw){
@@ -4209,6 +4924,16 @@ function render(){
 function schedule(){ if(suppress||isMatchStart()) return; clearTimeout(timer); timer=setTimeout(render,700); }
 
 /* #mres 出现后接管内容；同时持续监听采集端画像变化 */
+(function(){
+  try{
+    if(DETAIL_NAME) return;
+    const raw=sessionStorage.getItem('fair_list_scroll');
+    if(!raw) return;
+    const st=JSON.parse(raw);
+    if(st && st.href===location.pathname+location.search && (st.filter==='all'||st.filter==='gap'||st.filter==='infer')) filter=st.filter;
+  }catch(err){}
+})();
+bindDetailInteractions();
 let wait;
 wait=setInterval(function(){
   const box=document.getElementById('mres');
@@ -4216,7 +4941,7 @@ wait=setInterval(function(){
   clearInterval(wait);
   new MutationObserver(schedule).observe(box,{childList:true,subtree:true});
   setTimeout(function(){ if(!injected && !box.innerHTML.trim()) render(); },2500);
-  refreshFromServer();          // v6：服务模式下先取库里最新画像重建过的报告
+  if(!payloadReady) refreshFromServer();
   loadEvents();                 // 场次切换：登录后有多场才显示选择器
   loadMarks();                  // 用户级「已去 / 已投递」：跨场读取，未登录回退本机
   bindFieldUI();                // 2026-12-04：关注项切换 + 现场薪酬表单（全局委托）

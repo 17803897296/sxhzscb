@@ -312,7 +312,7 @@ def infer_missing(profile, rows, cfg, workers=5, verbose=True):
             intended_jobs="、".join(profile.get("intended_jobs", [])),
             companies=lines)
         try:
-            out = call_model(prompt, cfg, timeout=90)
+            out = call_model(prompt, cfg, timeout=20)
             if isinstance(out, dict):
                 out = out.get("results") or out.get("rows") or []
             got = {}
@@ -360,7 +360,7 @@ def run(profile, companies, cfg, batch=8, verbose=True, workers=4):
             region=profile.get("region", ""), home_city=profile.get("home_city", ""),
             companies=lines)
         try:
-            out = call_model(prompt, cfg, timeout=90)
+            out = call_model(prompt, cfg, timeout=20)
             if isinstance(out, dict):
                 out = out.get("results") or out.get("rows") or []
             got = []

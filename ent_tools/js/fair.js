@@ -124,25 +124,59 @@ function scrollBottom() {
   window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
 }
 
-function appendMsg(kind, html, cls) {
+function appendMsg(kind, html, cls, opts) {
+  const o = opts || {};
   const el = document.createElement('div');
-  el.className = 'msg ' + kind + (cls ? ' ' + cls : '');
+  el.className = 'msg ' + kind + (cls ? ' ' + cls : '') + (o.noAnim ? ' no-anim' : '');
   el.innerHTML = `<div class="avatar">${kind === 'bot' ? 'C' : '我'}</div><div class="bubble">${html}</div>`;
   $('chat').appendChild(el);
   scrollBottom();
   return el;
 }
 
+function appendTyping() {
+  const el = document.createElement('div');
+  el.className = 'msg bot';
+  el.innerHTML = '<div class="avatar">C</div><div class="bubble typing" role="status" aria-label="正在输入"><i></i><i></i><i></i></div>';
+  $('chat').appendChild(el);
+  scrollBottom();
+  return el;
+}
+
+function shakeEl(el) {
+  if (!el) return;
+  const seq = (el.__shakeSeq || 0) + 1;
+  el.__shakeSeq = seq;
+  if (el.__shakeTimer) { clearTimeout(el.__shakeTimer); el.__shakeTimer = null; }
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+  const clear = () => {
+    if (el.__shakeSeq !== seq) return;
+    el.classList.remove('shake');
+    if (el.__shakeTimer) { clearTimeout(el.__shakeTimer); el.__shakeTimer = null; }
+  };
+  const onEnd = (ev) => {
+    if (ev.target !== el || ev.animationName !== 'shake') return;
+    el.removeEventListener('animationend', onEnd);
+    clear();
+  };
+  el.addEventListener('animationend', onEnd);
+  el.__shakeTimer = setTimeout(clear, 460);
+}
+
+function shakeComposer() {
+  shakeEl($('composer'));
+}
+
 async function say(html, opts) {
   const o = opts || {};
-  const temp = document.createElement('div');
-  temp.className = 'msg bot';
-  temp.innerHTML = '<div class="avatar">C</div><div class="bubble typing"><i></i><i></i><i></i></div>';
-  $('chat').appendChild(temp);
-  scrollBottom();
+  const runId = state.runId;
+  const temp = appendTyping();
   await sleep(o.fast ? 120 : 240);
   temp.remove();
-  return appendMsg('bot', html, [o.wide ? 'wide' : '', o.cls || ''].filter(Boolean).join(' '));
+  if (state.runId !== runId) return null;
+  return appendMsg('bot', html, [o.wide ? 'wide' : '', o.cls || ''].filter(Boolean).join(' '), { noAnim: !!o.noAnim });
 }
 
 function note(kind, html) {
@@ -266,7 +300,7 @@ function sendTyped() {
 
   if (step.kind === 'text') {
     const parsed = step.parse ? step.parse(text) : { value: text };
-    if (parsed && parsed.error) { say(parsed.error, { fast: true }); return; }
+    if (parsed && parsed.error) { shakeComposer(); say(parsed.error, { fast: true }); return; }
     $('msg').value = '';
     answer({ value: parsed.value, label: text });
     return;
@@ -293,6 +327,7 @@ function sendTyped() {
     }
     const hit = matchSingle(step, text);
     if (!hit) {
+      shakeComposer();
       say(`没太听清。可以点下面的选项，或者换个说法（例如「${esc((typeof step.options[0] === 'string' ? step.options[0] : step.options[0].label))}」）。`, { fast: true });
       return;
     }
@@ -317,7 +352,7 @@ function sendTyped() {
       const hit = matchSingle(step, tok);
       if (hit) { state.multiSel.add(typeof hit === 'string' ? hit : hit.value); matched++; }
     });
-    if (!matched) { say('没匹配到选项。可以点下面的多选项，选完点「选好了」。', { fast: true }); return; }
+    if (!matched) { shakeComposer(); say('没匹配到选项。可以点下面的多选项，选完点「选好了」。', { fast: true }); return; }
     $('msg').value = '';
     renderQuick(step);
     $('hint').textContent = '已加入，继续选或点「选好了」。';
@@ -369,6 +404,7 @@ function identityFieldsStep(opts) {
           root.querySelectorAll('[data-k]').forEach(x => { v[x.dataset.k] = String(x.value || '').trim(); });
           if (!v.major) {                       // 专业必填：就地拦下，卡片不关闭、已填的学校和年级不丢
             if (errEl) errEl.style.display = '';
+            shakeEl(root.querySelector('.chat-card') || root);
             try { majorEl.focus(); } catch (e) {}
             return;
           }
@@ -423,8 +459,8 @@ function fairStep(id, ask, opts) {
 
 /* ---------------- 卡片 ---------------- */
 
-function makeCard(html, wire) {
-  const el = appendMsg('bot', html, 'wide');
+function makeCard(html, wire, opts) {
+  const el = appendMsg('bot', html, 'wide', opts);
   const root = el.querySelector('.bubble');
   state.awaitingEls = [el];
   return new Promise(resolve => {
@@ -980,6 +1016,7 @@ async function resumeSummaryCard() {
       const major = String(majorEl.value || '').trim();
       if (!major) {
         if (errEl) errEl.hidden = false;
+        shakeEl(root.querySelector('.rs-panel') || root.querySelector('.chat-card') || root);
         try { majorEl.focus(); } catch (e) {}
         return false;
       }
@@ -1116,6 +1153,7 @@ async function identityEditCard() {
       root.querySelectorAll('[data-k]').forEach(el => { state.answers.identity[el.dataset.k] = el.value.trim(); });
       if (!state.answers.identity.major) {   // 专业必填：清空了就拦住，不落一个空专业给后段
         const mi = root.querySelector('[data-k="major"]');
+        shakeEl(root.querySelector('.chat-card') || root);
         try { mi.style.borderColor = '#b91c1c'; mi.focus(); } catch (e) {}
         return;
       }
@@ -1437,13 +1475,13 @@ function profileBuilderStep() {
           const major = String(majorEl.value || '').trim();
           if (!major) {
             if (majorErr) majorErr.hidden = false;
+            shakeEl(majorEl.closest('.pb-panel') || root.querySelector('.pb-card') || root);
             try { majorEl.focus(); } catch (e) {}
             return;
           }
           if (!acceptValLocal) {
             if (acceptErr) acceptErr.hidden = false;
-            root.querySelector('#pb-accept-panel').classList.add('shake');
-            setTimeout(() => root.querySelector('#pb-accept-panel').classList.remove('shake'), 500);
+            shakeEl(root.querySelector('#pb-accept-panel'));
             return;
           }
           const got = expEditor.collect();
@@ -1804,6 +1842,9 @@ function goBack() {
   state.runId++;
   state.awaiting = null;
   state.awaitingEls = [];
+  state.generating = false;
+  state.typingEl = null;
+  $('chat').querySelectorAll('.bubble.typing').forEach(b => { const m = b.closest('.msg'); if (m) m.remove(); });
   disableComposer();
   $('composer').classList.remove('done');
   [...currentEls, ...last.els].forEach(el => el && el.remove());
@@ -1834,10 +1875,16 @@ async function generateProfile() {
     }
   } catch (e) { /* 读不到就不带，不影响提交 */ }
   applyResumeSkills();
-  const typing = appendMsg('bot', '<div class="bubble typing"><i></i><i></i><i></i></div>');
-  await sleep(320);
-  typing.remove();
+  const runId = state.runId;
+  const typing = appendTyping();
+  state.typingEl = typing;
+  state.generating = true;
   $('progress').textContent = '正在整理…';
+  const clearTyping = () => {
+    typing.remove();
+    if (state.typingEl === typing) state.typingEl = null;
+    state.generating = false;
+  };
   let r;
   try {
     r = await api('/api/fair/profile', {
@@ -1852,9 +1899,13 @@ async function generateProfile() {
       }),
     });
   } catch (e) {
+    clearTyping();
+    if (runId !== state.runId) return;
     await say(note('bad', '生成失败：网络或服务异常。'), { fast: true });
     return;
   }
+  clearTyping();
+  if (runId !== state.runId) return;
   if (!r.ok) { await say(note('bad', esc(r.error || '生成失败')), { fast: true }); return; }
   showDoc(r.document, r.saved);
 }
@@ -2071,7 +2122,7 @@ async function restoreCard(user, prof) {
       }
     };
     loadMarksUI();
-  });
+  }, { noAnim: true });
 }
 
 async function editStoredCard(doc) {
@@ -2097,6 +2148,7 @@ async function editStoredCard(doc) {
       const major = get('major');
       if (!major) {
         const mi = root.querySelector('[data-k="major"]');
+        shakeEl(root.querySelector('.chat-card') || root);
         try { mi.style.borderColor = '#b91c1c'; mi.focus(); } catch (e) {}
         return;
       }
